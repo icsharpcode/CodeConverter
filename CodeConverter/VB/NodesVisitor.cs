@@ -538,6 +538,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var modifiers = CommonConversions.ConvertModifiers(node.Modifiers, GetMemberContext(node));
         if (isIteratorState.IsIterator)
             modifiers = modifiers.Add(SyntaxFactory.Token(SyntaxKind.IteratorKeyword));
+        if (methodInfo is IMethodSymbol method && IsPrivateEntryPointCandidate(method))
+            modifiers = WithFriendInsteadOfPrivate(modifiers);
         if (node.ParameterList.Parameters.Count > 0 && node.ParameterList.Parameters[0].Modifiers.Any(CS.SyntaxKind.ThisKeyword)) {
             attributes = attributes.Insert(0, SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Attribute(null, SyntaxFactory.ParseTypeName("Extension"), SyntaxFactory.ArgumentList()))));
             if (!((CS.CSharpSyntaxTree)node.SyntaxTree).HasUsingDirective("System.Runtime.CompilerServices"))
@@ -631,6 +633,29 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         return !explicitImplementors.Any() ? null : CreateImplementsClauseSyntax(explicitImplementors, originalId);
+    }
+
+    /// <summary>
+    /// C# takes a private static Main as the entry point, VB reports BC30737 (No accessible 'Main') for a Private one.
+    /// Friend is accessible to the compiler without adding the method to the public API.
+    /// </summary>
+    /// <remarks>
+    /// The C# entry point signatures VB can also run: https://learn.microsoft.com/dotnet/csharp/fundamentals/program-structure/main-command-line
+    /// A partial method must stay Private in VB (BC31431), and an interface method can't be Friend (BC30270).
+    /// </remarks>
+    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method)
+    {
+        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, DeclaredAccessibility: Accessibility.Private, IsPartialDefinition: false, PartialDefinitionPart: null }
+               && method.ContainingType is { IsGenericType: false, TypeKind: not TypeKind.Interface }
+               && (method.ReturnsVoid || method.ReturnType.SpecialType == SpecialType.System_Int32)
+               && (method.Parameters.Length == 0 || method.Parameters.Length == 1 && method.Parameters[0] is { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_String } });
+    }
+
+    private static SyntaxTokenList WithFriendInsteadOfPrivate(SyntaxTokenList modifiers)
+    {
+        int privateIndex = modifiers.IndexOf(SyntaxKind.PrivateKeyword);
+        if (privateIndex < 0) return modifiers;
+        return modifiers.Replace(modifiers[privateIndex], SyntaxFactory.Token(SyntaxKind.FriendKeyword).WithTriviaFrom(modifiers[privateIndex]));
     }
 
     private ImplementsClauseSyntax CreateImplementsClauseSyntax(IEnumerable<ISymbol> implementors, SyntaxToken id) {
