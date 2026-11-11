@@ -12,8 +12,29 @@ internal class CsExpander : ISyntaxExpander
         Workspace workspace)
     {
         SyntaxNode expandedNode = Simplifier.Expand(node, semanticModel, workspace);
-        return WithNativeIntegerKeywords(WithoutGlobalOverqualification(expandedNode));
+        return WithoutCastsInNameOf(WithNativeIntegerKeywords(WithoutGlobalOverqualification(expandedNode)));
     }
+
+    /// <summary>
+    /// The operand of nameof only supplies a name, but the expansion may cast it, e.g. nameof(Style) within the class Style becomes
+    /// nameof((Style)Style), whose VB form NameOf(CType(Style, Style)) has no name (BC37244). Its qualification is kept.
+    /// </summary>
+    private static SyntaxNode WithoutCastsInNameOf(SyntaxNode expandedNode)
+    {
+        var castOperands = expandedNode.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+            .Where(invocation => invocation is { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments.Count: 1 })
+            .Select(invocation => invocation.ArgumentList.Arguments[0].Expression)
+            .Where(operand => operand is CastExpressionSyntax or ParenthesizedExpressionSyntax)
+            .ToArray();
+        if (!castOperands.Any()) return expandedNode;
+        return expandedNode.ReplaceNodes(castOperands, (_, rewritten) => WithoutCasts(rewritten).WithTriviaFrom(rewritten));
+    }
+
+    private static ExpressionSyntax WithoutCasts(ExpressionSyntax expression) => expression switch {
+        CastExpressionSyntax cast => WithoutCasts(cast.Expression),
+        ParenthesizedExpressionSyntax parenthesized => WithoutCasts(parenthesized.Expression),
+        _ => expression
+    };
 
     /// <summary>
     /// Roslyn displays System.IntPtr/UIntPtr with the C# keywords nint/nuint (the same types since C# 11), so the expansion

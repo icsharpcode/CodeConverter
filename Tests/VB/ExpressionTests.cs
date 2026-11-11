@@ -653,6 +653,48 @@ End Class");
     }
 
     [Fact]
+    public async Task NameOfContainingTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+
+class Style
+{
+    public int Length = nameof(Style).Length;
+    public string Upper = nameof(Style).ToUpper().Trim();
+    public int Wrapped = Wrap(nameof(Style)).Length;
+    public int Generic = nameof(List<int>).Length;
+    public int Interpolated = $""{nameof(Style)}"".Length;
+
+    static string Wrap(string s) => s;
+
+    void TestMethod(Style style)
+    {
+        string name = nameof(Style) + nameof(style) + nameof(Math) + nameof(Math.PI);
+        int lengths = Math.Max(nameof(Length).Length, nameof(TestMethod).Length);
+    }
+}", @"Imports System
+Imports System.Collections.Generic
+
+Friend Class Style
+    Public Length As Integer = NameOf(Style).Length
+    Public Upper As String = NameOf(Style).ToUpper().Trim()
+    Public Wrapped As Integer = Wrap(NameOf(Style)).Length
+    Public Generic As Integer = NameOf(List(Of Integer)).Length
+    Public Interpolated As Integer = $""{NameOf(Style)}"".Length
+
+    Private Shared Function Wrap(s As String) As String
+        Return s
+    End Function
+
+    Private Sub TestMethod(style As Style)
+        Dim name = NameOf(Style) & NameOf(style) & NameOf(Math) & NameOf(Math.PI)
+        Dim lengths = Math.Max(NameOf(Style.Length).Length, NameOf(TestMethod).Length)
+    End Sub
+End Class");
+    }
+
+    [Fact]
     public async Task NullCoalescingExpressionAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass
@@ -1731,6 +1773,25 @@ Public Class Node
         Name = Nothing
         Return text & [Next].Next.Name & suffix() & length.ToString() & viaConditionalAccess
     End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfTypeBesideMemberOfSameNameIgnoringCaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class TestClass
+{
+    int console;
+    Action action;
+    string s = nameof(Console.Out);
+}", @"Imports System
+
+Friend Class TestClass
+    Private console As Integer
+    Private action As Action
+    Private s As String = NameOf(System.Console.Out)
 End Class");
     }
 }
