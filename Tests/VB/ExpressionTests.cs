@@ -635,6 +635,88 @@ BC30451: 'CSharpImpl.__Throw' is not declared. It may be inaccessible due to its
     }
 
     [Fact]
+    public async Task NameOfEventAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.ComponentModel;
+
+class BaseClass
+{
+    public event EventHandler BaseChanged;
+}
+
+class TestClass : BaseClass
+{
+    public event EventHandler Changed;
+    public static event EventHandler StaticChanged;
+    public event EventHandler Custom { add { } remove { } }
+    public string Name = nameof(Changed);
+
+    [Description(nameof(Changed))]
+    void TestMethod(TestClass other)
+    {
+        string names = nameof(other.Changed) + nameof(StaticChanged) + nameof(TestClass.StaticChanged) + nameof(BaseChanged) + nameof(Custom);
+    }
+}", @"Imports System
+Imports System.ComponentModel
+
+Friend Class BaseClass
+    Public Event BaseChanged As EventHandler
+End Class
+
+Friend Class TestClass
+    Inherits BaseClass
+    Public Event Changed As EventHandler
+    Public Shared Event StaticChanged As EventHandler
+    Public Custom Event Custom As EventHandler
+        AddHandler(value As EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Name As String = NameOf(Changed)
+
+    <Description(NameOf(Changed))>
+    Private Sub TestMethod(other As TestClass)
+        Dim names = NameOf(other.Changed) & NameOf(StaticChanged) & NameOf(StaticChanged) & NameOf(BaseChanged) & NameOf(Custom)
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task EventAsValueAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class TestClass
+{
+    public event EventHandler Changed;
+
+    void TestMethod()
+    {
+        EventHandler handler = Changed;
+        bool hasHandlers = Changed != null;
+        Changed?.Invoke(this, EventArgs.Empty);
+        Changed += (s, e) => { };
+    }
+}", @"Imports System
+
+Friend Class TestClass
+    Public Event Changed As EventHandler
+
+    Private Sub TestMethod()
+        Dim handler = ChangedEvent
+        Dim hasHandlers = ChangedEvent IsNot Nothing
+        RaiseEvent Changed(Me, EventArgs.Empty)
+        AddHandler Changed, Sub(s, e)
+                            End Sub
+    End Sub
+End Class");
+    }
+
+    [Fact]
     public async Task NameOfAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass
