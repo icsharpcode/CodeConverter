@@ -101,4 +101,147 @@ End Namespace 'end namespace
 
 ' Last line comment");
     }
+
+    [Fact]
+    public async Task BlankLinesWithinStatementAreDroppedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+[Obsolete(""x"")]
+
+[Serializable]
+
+class TestClass
+{
+    [Obsolete]
+
+    public int TestMethod([Optional]
+
+        int p)
+    {
+        var list = new List<int> {
+            1,
+
+            2
+        };
+        var item = new Item {
+            First = 1,
+
+            Second = 2
+        };
+        Console.WriteLine(""{0}"",
+
+            p);
+        var functions = new List<Func<int>> {
+            () => 1,
+
+            () => 2
+        };
+        var actions = new List<Action> {
+            () => {
+                Console.WriteLine(1);
+
+                Console.WriteLine(2);
+            },
+
+            () => Console.WriteLine(3)
+        };
+        return list.Count;
+    }
+}
+
+class Item
+{
+    public int First;
+    public int Second;
+}", @"Imports System
+Imports System.Collections.Generic
+Imports System.Runtime.InteropServices
+
+<Obsolete(""x"")>
+<Serializable>
+Friend Class TestClass
+    <Obsolete>
+    Public Function TestMethod(
+        <[Optional]> p As Integer) As Integer
+        Dim list = New List(Of Integer) From {
+            1,
+            2
+        }
+        Dim item = New Item With {
+            .First = 1,
+            .Second = 2
+        }
+
+        Console.WriteLine(""{0}"", p)
+        Dim functions = New List(Of Func(Of Integer)) From {
+            Function() 1,
+            Function() 2
+        }
+        Dim actions = New List(Of Action) From {
+            Sub()
+                Console.WriteLine(1)
+
+                Console.WriteLine(2)
+            End Sub,
+            Sub() Console.WriteLine(3)
+        }
+        Return list.Count
+    End Function
+End Class
+
+Friend Class Item
+    Public First As Integer
+    Public Second As Integer
+End Class", hasLineCommentConversionIssue: true); // The harness's comment pass turns the blank lines into comment lines, which stay within the statement
+    }
+
+    [Fact]
+    public async Task BlankLinesBetweenStatementsAreKeptAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+class TestClass
+{
+    void TestMethod()
+    {
+        Console.WriteLine(1);
+
+        Action action = () => {
+            Console.WriteLine(2);
+
+            Console.WriteLine(3);
+        };
+        // comment
+
+        action();
+    }
+
+    void Other()
+    {
+    }
+}", @"Imports System
+
+Friend Class TestClass
+    Private Sub TestMethod()
+        Console.WriteLine(1)
+
+        Dim action As Action = Sub()
+                                   Console.WriteLine(2)
+
+                                   Console.WriteLine(3)
+                               End Sub
+        ' comment
+
+        action()
+    End Sub
+
+    Private Sub Other()
+    End Sub
+End Class");
+    }
 }

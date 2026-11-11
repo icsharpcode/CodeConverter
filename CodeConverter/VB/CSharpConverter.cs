@@ -1,5 +1,6 @@
 ﻿using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.VisualBasic;
+using ICSharpCode.CodeConverter.VB.Trivia;
 
 namespace ICSharpCode.CodeConverter.VB;
 
@@ -21,7 +22,8 @@ internal static class CSharpConverter
         var visualBasicSyntaxVisitor = new NodesVisitor((CS.CSharpCompilation)compilation, semanticModel, vbViewOfCsSymbols, vbSyntaxGenerator, outputWillBeOverflowChecked);
         var converted = (VBSyntax.CompilationUnitSyntax)root.Accept(visualBasicSyntaxVisitor.TriviaConvertingVisitor);
 
-        return optionalOperations.MapSourceTriviaToTargetHandled(root, converted, document);
+        var withSourceTrivia = optionalOperations.MapSourceTriviaToTargetHandled(root, converted, document);
+        return BlankLinesWithinStatements.Remove(withSourceTrivia);
     }
 
     private static string NullRootError(Document document)

@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
+* Drop blank lines within a statement, e.g. after an attribute or between initializer items, which ended the VB logical line (BC32035, BC30201)
 
 ## [10.0.2] - 2026-11-08
 
