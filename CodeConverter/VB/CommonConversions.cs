@@ -192,7 +192,7 @@ internal class CommonConversions
             var typeSymbol = _semanticModel.GetSymbolInfo(des.Type).ExtractBestMatch<ITypeSymbol>();
             typeSyntax = (TypeSyntax)VbSyntaxGenerator.TypeExpression(typeSymbol);
         } else {
-            typeSyntax = (TypeSyntax)des.Type.Accept(_nodesVisitor);
+            typeSyntax = (TypeSyntax)des.Type.Accept(_nodesVisitor, false);
         }
 
         var simpleAsClauseSyntax = typeSyntax != null ? SyntaxFactory.SimpleAsClause(typeSyntax) : null; //Gracefully degrade when no type information available

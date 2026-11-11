@@ -15,7 +15,6 @@ public class MemberTests : ConverterTestBase
     public string Text { get; private set; }
 }", @"Friend Class TestClass
     Private _Text As String
-
     Public Property Text As String
         Get
             Return _Text
@@ -25,6 +24,141 @@ public class MemberTests : ConverterTestBase
         End Set
     End Property
 End Class");
+    }
+
+    [Fact]
+    public async Task TestTriviaBeforePropertyWithModifierStaysWithPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+class TestClass {
+    public int First { get; private set; }
+#if !UNDEFINED_SYMBOL
+    void TestMethod() { Console.WriteLine(); }
+#endif
+    // comment for second
+    public int Second { get; private set; }
+
+    /// <summary>Doc</summary>
+    [Obsolete]
+    public static int Third { get; private set; }
+    #region Fourth
+    public int Fourth { get; protected set; }
+    #endregion
+    // comment for plain
+    public int Plain { get; set; }
+}", @"Imports System
+
+Friend Class TestClass
+    Private Shared _Third As Integer
+    Private _First As Integer, _Second As Integer, _Fourth As Integer
+    Public Property First As Integer
+        Get
+            Return _First
+        End Get
+        Private Set(value As Integer)
+            _First = value
+        End Set
+    End Property
+#If Not UNDEFINED_SYMBOL
+    Private Sub TestMethod()
+        Console.WriteLine()
+    End Sub
+#End If
+    ' comment for second
+    Public Property Second As Integer
+        Get
+            Return _Second
+        End Get
+        Private Set(value As Integer)
+            _Second = value
+        End Set
+    End Property
+
+    ''' <summary>Doc</summary>
+    <Obsolete>
+    Public Shared Property Third As Integer
+        Get
+            Return _Third
+        End Get
+        Private Set(value As Integer)
+            _Third = value
+        End Set
+    End Property
+#Region ""Fourth""
+    Public Property Fourth As Integer
+        Get
+            Return _Fourth
+        End Get
+        Protected Set(value As Integer)
+            _Fourth = value
+        End Set
+    End Property
+#End Region
+    ' comment for plain
+    Public Property Plain As Integer
+End Class", hasLineCommentConversionIssue: true); // Comments after #endif and #endregion are lost
+    }
+
+    [Fact]
+    public async Task TestTriviaBeforePropertyWithModifierInStructStaysWithPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+struct TestStruct {
+#if !UNDEFINED_SYMBOL
+    void TestMethod() { Console.WriteLine(); }
+#endif
+    public int Value { get; private set; }
+}", @"Imports System
+
+Friend Structure TestStruct
+    Private _Value As Integer
+#If Not UNDEFINED_SYMBOL
+    Private Sub TestMethod()
+        Console.WriteLine()
+    End Sub
+#End If
+    Public Property Value As Integer
+        Get
+            Return _Value
+        End Get
+        Private Set(value As Integer)
+            _Value = value
+        End Set
+    End Property
+End Structure", hasLineCommentConversionIssue: true); // Comments after #endif are lost
+    }
+
+    [Fact]
+    public async Task TestTriviaBeforePropertyWithModifierInModuleStaysWithPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+static class TestModule {
+    static void TestMethod() { Console.WriteLine(); }
+    // module comment
+    public static int Value { get; private set; }
+}", @"Imports System
+
+Friend Module TestModule
+    Private _Value As Integer
+    Private Sub TestMethod()
+        Console.WriteLine()
+    End Sub
+    ' module comment
+    Public Property Value As Integer
+        Get
+            Return _Value
+        End Get
+        Private Set(value As Integer)
+            _Value = value
+        End Set
+    End Property
+End Module");
     }
 
     [Fact]
@@ -38,7 +172,6 @@ End Class");
             @"Friend Class TestClass
     Friend Class InnerClass
         Private _Text As String
-
         Public Property Text As String
             Get
                 Return _Text
@@ -61,7 +194,6 @@ End Class");
             @"Friend Class TestClass
     Private Shared _Text As String
     Private _Count As Integer
-
     Public Shared Property Text As String
         Get
             Return _Text
@@ -70,7 +202,6 @@ End Class");
             _Text = value
         End Set
     End Property
-
     Public Property Count As Integer
         Get
             Return _Count
@@ -93,7 +224,6 @@ CS1597: Semicolon after method or accessor block is not valid");
 }",
             @"Friend Module TestClass
     Private _Text As String
-
     Public Property Text As String
         Get
             Return _Text
