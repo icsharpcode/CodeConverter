@@ -78,12 +78,44 @@ Namespace ANamespace 'namespace
             argument3 = Nothing '3
 #Else 'ElseDirective keeps comments
             argument = new object();
-#End If
+#End If 'EndIfDirective keeps comments
             Console.Write(3)
         End Sub 'End of method
     End Class 'End of class
 End Namespace
 ' Last line comment");
+    }
+
+    [Fact]
+    public async Task ConditionalDirectivesKeepTrailingCommentsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class TestClass
+{
+#if !UNDEFINED_SYMBOL //if comment
+    public const bool UseAsync = true;
+#elif OTHER_SYMBOL //elif comment
+#else //else comment
+#endif //endif comment
+#if !UNDEFINED_SYMBOL//no space
+#if !OTHER_SYMBOL // nested
+    public const bool Nested = true;
+#endif // nested endif
+#endif//no space
+}", @"Friend Class TestClass
+#If Not UNDEFINED_SYMBOL 'if comment
+    Public Const UseAsync As Boolean = True
+
+#ElseIf OTHER_SYMBOL 'elif comment
+#Else 'else comment
+#End If 'endif comment
+#If Not UNDEFINED_SYMBOL'no space
+#If Not OTHER_SYMBOL ' nested
+    Public Const Nested As Boolean = True
+
+#End If ' nested endif
+#End If'no space
+End Class");
     }
 
     [Fact]
