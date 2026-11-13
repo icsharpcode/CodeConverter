@@ -1037,7 +1037,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         if (node.IsKind(CS.SyntaxKind.NullLiteralExpression)) {
-            return VisualBasicSyntaxFactory.NothingExpression;
+            return ConvertNullLiteral(node);
         }
 
         if (node.IsKind(CS.SyntaxKind.StringLiteralExpression) && CS.CSharpExtensions.IsVerbatimStringLiteral(node.Token) && (int)LanguageVersion >= 14) {
@@ -1428,6 +1428,42 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         return CreateTypedNothing(node);
     }
+
+    /// <summary>
+    /// C# null doesn't convert to a non-nullable value type, but VB's Nothing converts to any type, and VB overload resolution
+    /// prefers a value type over Object or over its Nullable, so an untyped Nothing passed to a member can pick another overload
+    /// than C# did. Like a default literal, it gets the type C# gave it, and the simplifier removes the cast where it changes nothing
+    /// (no conversion test expectation changed when every such Nothing got its cast).
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/procedures/overload-resolution
+    /// </summary>
+    private VisualBasicSyntaxNode ConvertNullLiteral(CSSyntax.LiteralExpressionSyntax node)
+    {
+        CSSyntax.ExpressionSyntax nullValue = node;
+        while (nullValue.Parent is CSSyntax.ParenthesizedExpressionSyntax parenthesized) nullValue = parenthesized;
+        var type = _semanticModel.GetTypeInfo(nullValue).ConvertedType;
+        if (type is IDynamicTypeSymbol) type = _semanticModel.Compilation.ObjectType;
+        var nothing = VisualBasicSyntaxFactory.NothingExpression;
+        return IsPassedToMember(nullValue) && CanBeNamedInVb(type) ? (VisualBasicSyntaxNode)_commonConversions.VbSyntaxGenerator.CastExpression(type, nothing) : nothing;
+    }
+
+    private static bool IsPassedToMember(CSSyntax.ExpressionSyntax value) =>
+        value.Parent is CSSyntax.ArgumentSyntax
+        || value.Parent.IsKind(CS.SyntaxKind.CollectionInitializerExpression)
+        || value.Parent.IsKind(CS.SyntaxKind.ComplexElementInitializerExpression);
+
+    /// <remarks>
+    /// VB can't name an anonymous type or a pointer, and the converter doesn't convert dynamic. A dynamic parameter is Object to VB
+    /// (C# marks it with DynamicAttribute), so the caller casts to Object instead.
+    /// </remarks>
+    private static bool CanBeNamedInVb(ITypeSymbol type) =>
+        type is not (null or IPointerTypeSymbol or IFunctionPointerTypeSymbol) && !type.ContainsAnonymousType() && !ContainsDynamic(type);
+
+    private static bool ContainsDynamic(ITypeSymbol type) => type switch {
+        IDynamicTypeSymbol => true,
+        IArrayTypeSymbol array => ContainsDynamic(array.ElementType),
+        INamedTypeSymbol named => named.GetAllTypeArguments().Any(ContainsDynamic),
+        _ => false
+    };
 
     private VisualBasicSyntaxNode CreateTypedNothing(CSSyntax.ExpressionSyntax node)
     {

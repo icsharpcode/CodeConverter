@@ -418,4 +418,293 @@ End Class");
     End Function
 End Class");
     }
+
+    [Fact]
+    public async Task NullArgumentKeepsOverloadWithReferenceTypeParameterAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public Target(int i) { }
+    public Target(object o) { }
+    public Target(string s, string t) : this(null) { }
+    public static string F(int i) { return ""int""; }
+    public static string F(object o) { return ""object""; }
+    public static string G(int? i, string s) { return ""int?""; }
+    public static string G(object o, string s) { return ""object""; }
+    public static string H(string s) { return ""string""; }
+    public static string H(object o) { return ""object""; }
+    public static string Single(string s) { return s; }
+    public string this[int i] { get { return ""int""; } }
+    public string this[object o] { get { return ""object""; } }
+}
+public class Derived : Target {
+    public Derived() : base(null) { }
+}
+public class Usage {
+    public string Run(Target t) {
+        return Target.F(null) + Target.F((null)) + Target.G(null, null) + Target.G(s: null, o: null) + Target.H(null) + Target.Single(null)
+            + t[null] + Target.F(default) + Target.F(default(object));
+    }
+}",
+            @"Public Class Target
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(o As Object)
+    End Sub
+    Public Sub New(s As String, t As String)
+        Me.New(DirectCast(Nothing, Object))
+    End Sub
+    Public Shared Function F(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function F(o As Object) As String
+        Return ""object""
+    End Function
+    Public Shared Function G(i As Integer?, s As String) As String
+        Return ""int?""
+    End Function
+    Public Shared Function G(o As Object, s As String) As String
+        Return ""object""
+    End Function
+    Public Shared Function H(s As String) As String
+        Return ""string""
+    End Function
+    Public Shared Function H(o As Object) As String
+        Return ""object""
+    End Function
+    Public Shared Function [Single](s As String) As String
+        Return s
+    End Function
+    Default Public ReadOnly Property Item(i As Integer) As String
+        Get
+            Return ""int""
+        End Get
+    End Property
+    Default Public ReadOnly Property Item(o As Object) As String
+        Get
+            Return ""object""
+        End Get
+    End Property
+End Class
+
+Public Class Derived
+    Inherits Target
+    Public Sub New()
+        MyBase.New(DirectCast(Nothing, Object))
+    End Sub
+End Class
+
+Public Class Usage
+    Public Function Run(t As Target) As String
+        Return Target.F(DirectCast(Nothing, Object)) & Target.F(DirectCast(Nothing, Object)) & Target.G(Nothing, Nothing) & Target.G(s:=Nothing, o:=Nothing) & Target.H(Nothing) & Target.Single(Nothing) & t(DirectCast(Nothing, Object)) & Target.F(Nothing) & Target.F(DirectCast(Nothing, Object))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentOnItsOwnLineKeepsItsCommentAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public static string F(int i) { return ""int""; }
+    public static string F(object o) { return ""object""; }
+    public static string Run() {
+        return F(
+            null // the object overload
+        );
+    }
+}",
+            @"Public Class Target
+    Public Shared Function F(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function F(o As Object) As String
+        Return ""object""
+    End Function
+    Public Shared Function Run() As String
+        Return F(DirectCast(Nothing, Object)) ' the object overload
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentKeepsParamsOverloadInNormalFormAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public static string P(int i) { return ""int""; }
+    public static string P(params int[] values) { return ""params""; }
+    public static string Q(params int[] values) { return ""params""; }
+    public static string Run() { return P(null) + Q(null); }
+}",
+            @"Public Class Target
+    Public Shared Function P(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function P(ParamArray values As Integer()) As String
+        Return ""params""
+    End Function
+    Public Shared Function Q(ParamArray values As Integer()) As String
+        Return ""params""
+    End Function
+    Public Shared Function Run() As String
+        Return P(DirectCast(Nothing, Integer())) & Q(Nothing)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentKeepsExtensionMethodOverloadWithReferenceTypeParameterAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public static class Extensions {
+    public static string E(this string s, System.DateTime d) { return ""DateTime""; }
+    public static string E(this string s, object o) { return ""object""; }
+}
+public class Usage {
+    public string Run(string s) { return s.E(null); }
+}",
+            @"Imports System.Runtime.CompilerServices
+
+Public Module Extensions
+    <Extension()>
+    Public Function E(s As String, d As Date) As String
+        Return ""DateTime""
+    End Function
+    <Extension()>
+    Public Function E(s As String, o As Object) As String
+        Return ""object""
+    End Function
+End Module
+
+Public Class Usage
+    Public Function Run(s As String) As String
+        Return s.E(DirectCast(Nothing, Object))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentCastToTypeNamedLikeKeywordAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Property { }
+public class Target {
+    public static string F(int i) { return ""int""; }
+    public static string F(Property p) { return ""Property""; }
+    public static string Run() { return F(null); }
+}",
+            @"Public Class [Property]
+End Class
+
+Public Class Target
+    Public Shared Function F(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function F(p As [Property]) As String
+        Return ""Property""
+    End Function
+    Public Shared Function Run() As String
+        Return F(DirectCast(Nothing, [Property]))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentBesideAnonymousTypeStaysNothingAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public static string F<T>(T a, T b) { return ""T""; }
+    public static string F(int a, int b) { return ""int""; }
+    public static string Run() { return F(new { X = 1 }, null); }
+}",
+            @"Public Class Target
+    Public Shared Function F(Of T)(a As T, b As T) As String
+        Return ""T""
+    End Function
+    Public Shared Function F(a As Integer, b As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function Run() As String
+        Return F(New With {
+            .X = 1
+        }, Nothing)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentBesideTypeParameterOverloadAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class C<T> {
+    public string Add(T x) { return ""T""; }
+    public string Add(object o) { return ""object""; }
+    public string M() { return Add(null); }
+}",
+            @"Public Class C(Of T)
+    Public Function Add(x As T) As String
+        Return ""T""
+    End Function
+    Public Function Add(o As Object) As String
+        Return ""object""
+    End Function
+    Public Function M() As String
+        Return Add(DirectCast(Nothing, Object))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullNamedArgumentMatchesParameterCaseInsensitivelyAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public static string F(int value) { return ""int""; }
+    public static string F(object Value) { return ""object""; }
+    public static string Run() { return F(Value: null); }
+}",
+            @"Public Class Target
+    Public Shared Function F(value As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function F(Value As Object) As String
+        Return ""object""
+    End Function
+    Public Shared Function Run() As String
+        Return F(Value:=DirectCast(Nothing, Object))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullInCollectionInitializerAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Collections;
+public class Bag : IEnumerable {
+    public string Last;
+    public void Add(int i) { Last = ""int""; }
+    public void Add(object o) { Last = ""object""; }
+    public IEnumerator GetEnumerator() { return null; }
+}
+public class Usage {
+    public string Run() { return new Bag { null }.Last; }
+}",
+            @"Imports System.Collections
+
+Public Class Bag
+    Implements IEnumerable
+    Public Last As String
+    Public Sub Add(i As Integer)
+        Last = ""int""
+    End Sub
+    Public Sub Add(o As Object)
+        Last = ""object""
+    End Sub
+    Public Function GetEnumerator() As IEnumerator Implements IEnumerable.GetEnumerator
+        Return Nothing
+    End Function
+End Class
+
+Public Class Usage
+    Public Function Run() As String
+        Return New Bag From {
+            DirectCast(Nothing, Object)
+        }.Last
+    End Function
+End Class");
+    }
 }

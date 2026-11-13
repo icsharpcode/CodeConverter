@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
+* Keep the overload C# chose for a `null` passed to a method, indexer, constructor initializer or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
 
 ## [10.0.2] - 2026-11-08
 
