@@ -526,6 +526,76 @@ End Class");
     }
 
     [Fact]
+    public async Task TestNamedIndexerImplementingInterfaceIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public interface IByKey
+{
+    int this[string key] { get; }
+}
+
+public class Sheet : IByKey
+{
+    [IndexerName(""Cell"")]
+    public int this[string key] { get { return 1; } }
+}
+
+public class BaseGrid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[int i] { get { return i; } }
+}
+
+public class DerivedGrid : BaseGrid, IByKey
+{
+    public override int this[int i] { get { return 0; } }
+
+    public int this[string key] { get { return 2; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Interface IByKey
+    Default ReadOnly Property Item(key As String) As Integer
+End Interface
+
+Public Class Sheet
+    Implements IByKey
+    <IndexerName(""Cell"")>
+    Default Public ReadOnly Property Cell(key As String) As Integer Implements IByKey.Item
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+Public Class BaseGrid
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class DerivedGrid
+    Inherits BaseGrid
+    Implements IByKey
+    Default Public Overrides ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+
+    Default Public Overloads ReadOnly Property Cell(key As String) As Integer Implements IByKey.Item
+        Get
+            Return 2
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
     public async Task TestOverridingIndexerWithoutOverriddenIndexerAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

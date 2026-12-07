@@ -73,6 +73,17 @@ public class OverloadsTestKeywordNamedIndexer
     public string this[int index] => "property " + index;
 }
 
+public interface IOverloadsTestByKey
+{
+    string this[string key] { get; }
+}
+
+public class OverloadsTestNamedIndexerImplementation : IOverloadsTestByKey
+{
+    [System.Runtime.CompilerServices.IndexerName("Cell")]
+    public string this[string key] => "cell " + key;
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -132,6 +143,13 @@ public class OverloadsTests
         var indexer = new OverloadsTestKeywordNamedIndexer();
         Assert.Equal("property 1", indexer[1]);
         Assert.NotNull(typeof(OverloadsTestKeywordNamedIndexer).GetProperty("Property"));
+    }
+
+    [Fact]
+    public void NamedIndexerImplementsInterfaceIndexer()
+    {
+        IOverloadsTestByKey byKey = new OverloadsTestNamedIndexerImplementation();
+        Assert.Equal("cell a", byKey["a"]);
     }
 
     [Fact]

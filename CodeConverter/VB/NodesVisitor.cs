@@ -641,7 +641,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private ImplementsClauseSyntax CreateImplementsClauseSyntax(IEnumerable<ISymbol> implementors, SyntaxToken id) {
         return SyntaxFactory.ImplementsClause(implementors.Select(x => {
                 NameSyntax nameSyntax = _commonConversions.GetFullyQualifiedNameSyntax(x.ContainingSymbol as INamedTypeSymbol);
-                return SyntaxFactory.QualifiedName(nameSyntax, SyntaxFactory.IdentifierName(id));
+                return SyntaxFactory.QualifiedName(nameSyntax, SyntaxFactory.IdentifierName(ImplementedMemberName(x, id)));
             }).ToArray()
         );
     }
@@ -675,6 +675,12 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (name == id.ValueText) return id;
         return id.CopyAnnotationsTo(CommonConversions.IdentifierEscapedIfKeyword(name).WithLeadingTrivia(id.LeadingTrivia).WithTrailingTrivia(id.TrailingTrivia));
     }
+
+    /// <remarks>
+    /// The implementing indexer's own name can differ from the interface indexer's.
+    /// </remarks>
+    private SyntaxToken ImplementedMemberName(ISymbol interfaceMember, SyntaxToken implementingMemberId) =>
+        VbMemberNames.IsNonExplicitIndexer(interfaceMember) ? CommonConversions.IdentifierEscapedIfKeyword(_vbMemberNames.Of(interfaceMember)) : implementingMemberId;
 
     private VisualBasicSyntaxNode ConvertPropertyBlock(CSSyntax.BasePropertyDeclarationSyntax node,
         SyntaxToken id, SyntaxTokenList modifiers,
