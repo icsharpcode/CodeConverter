@@ -684,9 +684,234 @@ Public MustInherit Class GridWithSealedOverride
     Inherits DerivedGrid
     Default Public NotOverridable Overrides ReadOnly Property Cell(i As Integer) As Integer
         Get
-            Return MyBase(i)
+            Return MyBase.Cell(i)
         End Get
     End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestAccessToInheritedIndexerWithAnotherNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Grid
+{
+    [IndexerName(""Cell"")]
+    public int this[string key] { get { return key.Length; } set { } }
+}
+
+public class Leaf : Grid
+{
+    public int this[double d] { get { return 0; } set { } }
+
+    public int M(Leaf x)
+    {
+        this[""a""] = 5;
+        this[""a""] += 2;
+        this[""a""]++;
+        x[""b""] = base[""a""];
+        return this[""a""] + (x?[""b""] ?? 0) + this[1.5];
+    }
+}
+
+public class RowLeaf : Grid
+{
+    [IndexerName(""Row"")]
+    public int this[double d] { get { return 0; } set { } }
+
+    public int M() { return this[""a""] + this[1.5]; }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Grid
+    <IndexerName(""Cell"")>
+    Default Public Property Cell(key As String) As Integer
+        Get
+            Return key.Length
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+Public Class Leaf
+    Inherits Grid
+    Default Public Property Item(d As Double) As Integer
+        Get
+            Return 0
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+
+    Public Function M(x As Leaf) As Integer
+        Cell(""a"") = 5
+        Cell(""a"") += 2
+        Cell(""a"") += 1
+        x.Cell(""b"") = Cell(""a"")
+        Return Cell(""a"") + If(x?.Cell(""b""), 0) + Me(1.5)
+    End Function
+End Class
+
+Public Class RowLeaf
+    Inherits Grid
+    <IndexerName(""Row"")>
+    Default Public Property Row(d As Double) As Integer
+        Get
+            Return 0
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+
+    Public Function M() As Integer
+        Return Cell(""a"") + Me(1.5)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestAccessToPrivateIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Grid
+{
+    [IndexerName(""Cell"")]
+    public int this[string key] { get { return 0; } }
+}
+
+public class Leaf : Grid
+{
+    private int this[double d] { get { return 1; } }
+
+    public int M() { return this[1.5]; }
+}
+
+public class Lone
+{
+    private int this[int i] { get { return i; } }
+
+    public int M() { return this[1]; }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Grid
+    <IndexerName(""Cell"")>
+    Default Public ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+Public Class Leaf
+    Inherits Grid
+    Private ReadOnly Property Item(d As Double) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Public Function M() As Integer
+        Return Item(1.5)
+    End Function
+End Class
+
+Public Class Lone
+    Private ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+
+    Public Function M() As Integer
+        Return Item(1)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestAccessToIndexerOfInterfacesWithDifferentNamesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public interface IByIndex
+{
+    [IndexerName(""Cell"")]
+    int this[int i] { get; }
+}
+
+public interface IByKey
+{
+    [IndexerName(""Row"")]
+    int this[string key] { get; }
+}
+
+public interface IByBoth : IByIndex, IByKey { }
+
+public static class User
+{
+    public static int M(IByBoth both, IByIndex index) { return both[1] + both[""a""] + index[2]; }
+
+    public static int G<T>(T both) where T : IByBoth { return both[1]; }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Interface IByIndex
+    <IndexerName(""Cell"")>
+    Default ReadOnly Property Cell(i As Integer) As Integer
+End Interface
+
+Public Interface IByKey
+    <IndexerName(""Row"")>
+    Default ReadOnly Property Row(key As String) As Integer
+End Interface
+
+Public Interface IByBoth
+    Inherits IByIndex, IByKey
+End Interface
+
+Public Module User
+    Public Function M(both As IByBoth, index As IByIndex) As Integer
+        Return both.Cell(1) + both.Row(""a"") + index(2)
+    End Function
+
+    Public Function G(Of T As IByBoth)(both As T) As Integer
+        Return both.Cell(1)
+    End Function
+End Module");
+    }
+
+    [Fact]
+    public async Task TestAccessToIndexerByDefaultNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Collections.Generic;
+
+public class Table
+{
+    public int this[int i] { get { return i; } }
+
+    public char M(List<int> list, string text, int[] array, Dictionary<string, int> map, Table other)
+    {
+        var sum = this[0] + list[0] + array[0] + map[""a""] + other[1];
+        return text[sum];
+    }
+}", @"Imports System.Collections.Generic
+
+Public Class Table
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+
+    Public Function M(list As List(Of Integer), text As String, array As Integer(), map As Dictionary(Of String, Integer), other As Table) As Char
+        Dim sum = Me(0) + list(0) + array(0) + map(""a"") + other(1)
+        Return text(sum)
+    End Function
 End Class");
     }
 

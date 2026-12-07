@@ -84,6 +84,64 @@ public class OverloadsTestNamedIndexerImplementation : IOverloadsTestByKey
     public string this[string key] => "cell " + key;
 }
 
+public class OverloadsTestKeyedGrid
+{
+    private string _stored = "";
+
+    [System.Runtime.CompilerServices.IndexerName("Cell")]
+    public string this[string key] { get => "grid " + key + _stored; set => _stored = value; }
+}
+
+public class OverloadsTestNumberedLeaf : OverloadsTestKeyedGrid
+{
+    public string this[double d] => "leaf " + d;
+
+    public string ReadThroughThis() => this["a"];
+
+    public string ReadThroughBase() => base["b"];
+
+    public void Write(string value) => this["c"] = value;
+
+    public static string ReadConditional(OverloadsTestNumberedLeaf leaf) => leaf?["d"];
+}
+
+public interface IOverloadsTestCellIndex
+{
+    [System.Runtime.CompilerServices.IndexerName("Cell")]
+    string this[int index] { get; }
+}
+
+public interface IOverloadsTestRowKey
+{
+    [System.Runtime.CompilerServices.IndexerName("Row")]
+    string this[string key] { get; }
+}
+
+public interface IOverloadsTestCellAndRow : IOverloadsTestCellIndex, IOverloadsTestRowKey { }
+
+public class OverloadsTestCellAndRow : IOverloadsTestCellAndRow
+{
+    [System.Runtime.CompilerServices.IndexerName("Cell")]
+    public string this[int index] => "cell " + index;
+
+    [System.Runtime.CompilerServices.IndexerName("Cell")]
+    public string this[string key] => "row " + key;
+}
+
+public class OverloadsTestPrivateIndexerLeaf : OverloadsTestKeyedGrid
+{
+    private string this[double d] => "private " + d;
+
+    public string ReadPrivate() => this[1.5];
+}
+
+public class OverloadsTestLonePrivateIndexer
+{
+    private string this[int i] => "lone " + i;
+
+    public string ReadPrivate() => this[1];
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -150,6 +208,33 @@ public class OverloadsTests
     {
         IOverloadsTestByKey byKey = new OverloadsTestNamedIndexerImplementation();
         Assert.Equal("cell a", byKey["a"]);
+    }
+
+    [Fact]
+    public void InheritedIndexerWithAnotherNameIsCalled()
+    {
+        var leaf = new OverloadsTestNumberedLeaf();
+        Assert.Equal("grid a", leaf.ReadThroughThis());
+        Assert.Equal("grid b", leaf.ReadThroughBase());
+        Assert.Equal("grid d", OverloadsTestNumberedLeaf.ReadConditional(leaf));
+        Assert.Equal("leaf 2", leaf[2]);
+        leaf.Write("!");
+        Assert.Equal("grid e!", leaf["e"]);
+    }
+
+    [Fact]
+    public void IndexersOfInterfacesWithDifferentNamesAreCalled()
+    {
+        IOverloadsTestCellAndRow both = new OverloadsTestCellAndRow();
+        Assert.Equal("cell 1", both[1]);
+        Assert.Equal("row a", both["a"]);
+    }
+
+    [Fact]
+    public void PrivateIndexerIsCalled()
+    {
+        Assert.Equal("private 1.5", new OverloadsTestPrivateIndexerLeaf().ReadPrivate());
+        Assert.Equal("lone 1", new OverloadsTestLonePrivateIndexer().ReadPrivate());
     }
 
     [Fact]

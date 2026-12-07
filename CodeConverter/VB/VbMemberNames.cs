@@ -10,6 +10,8 @@ internal class VbMemberNames
 
     private readonly Compilation _compilation;
     private readonly Dictionary<INamedTypeSymbol, string> _indexerNames = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, IReadOnlyCollection<string>> _defaultPropertyNames = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeParameterSymbol> _typeParametersInProgress = new(SymbolEqualityComparer.Default);
 
     public VbMemberNames(Compilation compilation)
     {
@@ -24,6 +26,25 @@ internal class VbMemberNames
             IPropertySymbol { IsIndexer: true } indexer => IsNonExplicitIndexer(indexer) ? IndexerNameOf(indexer.ContainingType) : DefaultIndexerName,
             _ => member.MetadataName
         };
+
+    /// <summary>
+    /// Whether a VB default property access on the receiver type, like <c>x(1)</c>, can reach the indexer: VB looks it up under the
+    /// receiver type's default property name, which is the nearest default property up the class hierarchy, or for an interface
+    /// the one its base interfaces declare, ambiguous when they disagree (BC30686).
+    /// </summary>
+    public bool IsReachedByDefaultAccess(IPropertySymbol indexer, ITypeSymbol receiverType)
+    {
+        if (!IsDefaultProperty(indexer)) return false;
+        var defaultPropertyNames = DefaultPropertyNames(receiverType);
+        return defaultPropertyNames.Count == 0
+               || defaultPropertyNames.Count == 1 && CaseInsensitiveComparison.Equals(defaultPropertyNames.Single(), Of(indexer));
+    }
+
+    /// <summary>
+    /// A private indexer is declared without Default, as VB doesn't allow a private default property.
+    /// </summary>
+    public static bool IsDefaultProperty(IPropertySymbol indexer) =>
+        IsNonExplicitIndexer(indexer) && indexer.DeclaredAccessibility is not (Accessibility.Private or Accessibility.ProtectedAndInternal);
 
     public static bool IsNonExplicitIndexer(ISymbol member) =>
         member is IPropertySymbol { IsIndexer: true, ExplicitInterfaceImplementations.IsEmpty: true };
@@ -56,6 +77,38 @@ internal class VbMemberNames
         if (IsConverted(type) && OverriddenTypeOrNull(type, ownIndexers) is { } overriddenType) return IndexerNameOf(overriddenType);
         return OwnIndexerName(type);
     }
+
+    private IReadOnlyCollection<string> DefaultPropertyNames(ITypeSymbol type) =>
+        type switch {
+            INamedTypeSymbol namedType => DefaultPropertyNames(namedType),
+            ITypeParameterSymbol typeParameter => DefaultPropertyNames(typeParameter),
+            _ => Array.Empty<string>()
+        };
+
+    /// <remarks>
+    /// Marked in progress first: C# with errors can have a cyclic base type.
+    /// </remarks>
+    private IReadOnlyCollection<string> DefaultPropertyNames(INamedTypeSymbol type)
+    {
+        if (_defaultPropertyNames.TryGetValue(type, out var names)) return names;
+        _defaultPropertyNames.Add(type, Array.Empty<string>());
+        names = OwnIndexers(type).Any(IsDefaultProperty) ? new[] { IndexerNameOf(type) }
+            : type.TypeKind == TypeKind.Interface ? DistinctNames(type.Interfaces.SelectMany(DefaultPropertyNames))
+            : type.BaseType is { } baseType ? DefaultPropertyNames(baseType)
+            : Array.Empty<string>();
+        _defaultPropertyNames[type] = names;
+        return names;
+    }
+
+    private IReadOnlyCollection<string> DefaultPropertyNames(ITypeParameterSymbol typeParameter)
+    {
+        if (!_typeParametersInProgress.Add(typeParameter)) return Array.Empty<string>();
+        var names = DistinctNames(typeParameter.ConstraintTypes.SelectMany(DefaultPropertyNames));
+        _typeParametersInProgress.Remove(typeParameter);
+        return names;
+    }
+
+    private static IReadOnlyCollection<string> DistinctNames(IEnumerable<string> names) => names.Distinct(CaseInsensitiveComparison.Comparer).ToArray();
 
     private static IEnumerable<IPropertySymbol> OwnIndexers(INamedTypeSymbol type) =>
         type.GetMembers().Where(IsNonExplicitIndexer).Cast<IPropertySymbol>();

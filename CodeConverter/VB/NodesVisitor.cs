@@ -660,8 +660,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var indexer = _semanticModel.GetDeclaredSymbol(node) as IPropertySymbol;
         var id = WithIndexerName(_commonConversions.ConvertIdentifier(node.ThisKeyword), indexer);
         var modifiers = WithOverloadsIfNeeded(CommonConversions.ConvertModifiers(node.Modifiers, GetMemberContext(node)), node, indexer);
-        if (modifiers.Any(x => x.IsKind(SyntaxKind.PrivateKeyword))) {
-        } else {
+        if (indexer != null ? VbMemberNames.IsDefaultProperty(indexer) : !modifiers.Any(x => x.IsKind(SyntaxKind.PrivateKeyword))) {
             modifiers = modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.DefaultKeyword));
         }
         var parameterListSyntax = (ParameterListSyntax) node.ParameterList?.Accept(TriviaConvertingVisitor);
@@ -1384,10 +1383,37 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitElementAccessExpression(CSSyntax.ElementAccessExpressionSyntax node)
     {
+        var receiver = (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor);
+        var indexerName = IndexerNameForAccessOrNull(node, node.Expression);
         return SyntaxFactory.InvocationExpression(
-            (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor),
+            indexerName == null ? receiver : SyntaxFactory.SimpleMemberAccessExpression(receiver, SyntaxFactory.IdentifierName(indexerName.Value)),
             (ArgumentListSyntax)node.ArgumentList.Accept(TriviaConvertingVisitor)
         );
+    }
+
+    public override VisualBasicSyntaxNode VisitElementBindingExpression(CSSyntax.ElementBindingExpressionSyntax node)
+    {
+        var conditionalAccess = node.Ancestors().OfType<CSSyntax.ConditionalAccessExpressionSyntax>().First(a => a.WhenNotNull.Span.Contains(node.Span));
+        var indexerName = IndexerNameForAccessOrNull(node, conditionalAccess.Expression);
+        return SyntaxFactory.InvocationExpression(
+            indexerName == null ? null : SyntaxFactory.SimpleMemberAccessExpression(SyntaxFactory.IdentifierName(indexerName.Value)),
+            (ArgumentListSyntax)node.ArgumentList.Accept(TriviaConvertingVisitor)
+        );
+    }
+
+    /// <summary>
+    /// VB binds a default property access to the receiver type's default property, which can be another indexer than the one C# chose,
+    /// and MyBase has no default access at all (BC32027). Then the access names the indexer.
+    /// </summary>
+    private SyntaxToken? IndexerNameForAccessOrNull(CSSyntax.ExpressionSyntax access, CSSyntax.ExpressionSyntax receiver)
+    {
+        if (_semanticModel.GetSymbolInfo(access).Symbol is not IPropertySymbol { IsIndexer: true } indexer) return null;
+        if (receiver is not CSSyntax.BaseExpressionSyntax) {
+            var receiverType = _semanticModel.GetTypeInfo(receiver).Type;
+            if (receiverType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) receiverType = nullable.TypeArguments[0];
+            if (receiverType == null || _vbMemberNames.IsReachedByDefaultAccess(indexer, receiverType)) return null;
+        }
+        return CommonConversions.IdentifierEscapedIfKeyword(_vbMemberNames.Of(indexer));
     }
 
     public override VisualBasicSyntaxNode VisitMemberBindingExpression(CSSyntax.MemberBindingExpressionSyntax node)
