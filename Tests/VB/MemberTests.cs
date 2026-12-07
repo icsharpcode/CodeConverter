@@ -504,6 +504,101 @@ End Class");
     }
 
     [Fact]
+    public async Task TestOverridingIndexerWithoutOverriddenIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class NothingToOverride
+{
+    public override int this[int i] { get { return 0; } }
+}
+
+public class UnresolvedBase : Missing
+{
+    public override int this[int i] { get { return 0; } }
+}", @"Public Class NothingToOverride
+    Default Public Overrides ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+Public Class UnresolvedBase
+    Inherits Missing
+    Default Public Overrides ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+2 source compilation errors:
+CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)
+CS0115: 'NothingToOverride.this[int]': no suitable method found to override
+2 target compilation errors:
+BC30299: 'UnresolvedBase' cannot inherit from class 'Missing' because 'Missing' is declared 'NotInheritable'.
+BC30284: property 'Item' cannot be declared 'Overrides' because it does not override a property in a base class.");
+    }
+
+    [Fact]
+    public async Task TestIndexerOverridingNamedIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class BaseGrid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[int i] { get { return i; } }
+}
+
+public class DerivedGrid : BaseGrid
+{
+    public override int this[int i] { get { return 0; } }
+
+    public int this[string key] { get { return this[key.Length]; } }
+}
+
+public abstract class GridWithSealedOverride : DerivedGrid
+{
+    public sealed override int this[int i] { get { return base[i]; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class BaseGrid
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class DerivedGrid
+    Inherits BaseGrid
+    Default Public Overrides ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+
+    Default Public Overloads ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return Me(key.Length)
+        End Get
+    End Property
+End Class
+
+Public MustInherit Class GridWithSealedOverride
+    Inherits DerivedGrid
+    Default Public NotOverridable Overrides ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return MyBase(i)
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
     public async Task TestMethodNotOverloadingInheritedMethodHasNoOverloadsAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

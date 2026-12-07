@@ -54,6 +54,19 @@ public class OverloadsTestNamedIndexerDerived : OverloadsTestNamedIndexerBase
     public string LookupText() => this["key"];
 }
 
+public class OverloadsTestNamedVirtualIndexerBase
+{
+    [System.Runtime.CompilerServices.IndexerName("Cell")]
+    public virtual string this[int index] => "base " + index;
+}
+
+public class OverloadsTestNamedVirtualIndexerOverride : OverloadsTestNamedVirtualIndexerBase
+{
+    public override string this[int index] => "override " + index;
+
+    public string this[string key] => this[key.Length];
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -97,6 +110,15 @@ public class OverloadsTests
 
     [Fact]
     public void NamedIndexerKeepsItsName() => Assert.NotNull(typeof(OverloadsTestNamedIndexerBase).GetProperty("Value"));
+
+    [Fact]
+    public void OverrideOfNamedIndexerIsCalledThroughBase()
+    {
+        var derived = new OverloadsTestNamedVirtualIndexerOverride();
+        OverloadsTestNamedVirtualIndexerBase grid = derived;
+        Assert.Equal("override 1", grid[1]);
+        Assert.Equal("override 3", derived["abc"]);
+    }
 
     [Fact]
     public void BaseStaticMethodStaysCallable() => Assert.Equal("base create", OverloadsTestDerived.CreateDefault());

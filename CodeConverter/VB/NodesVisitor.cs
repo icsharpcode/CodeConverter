@@ -72,7 +72,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         _compilation = compilation;
         _semanticModel = semanticModel;
-        _vbMemberNames = new VbMemberNames();
+        _vbMemberNames = new VbMemberNames(semanticModel.Compilation);
         _vbViewOfCsSymbols = vbViewOfCsSymbols;
         _vbSyntaxGenerator = vbSyntaxGenerator;
         _outputWillBeOverflowChecked = outputWillBeOverflowChecked;
