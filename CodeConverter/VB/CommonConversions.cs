@@ -554,12 +554,15 @@ internal class CommonConversions
         return keywordRequiresEscaping ? SyntaxFactory.BracketedIdentifier(idText) : SyntaxFactory.Identifier(idText);
     }
 
+    private static bool IsVbReservedWord(string idText)
+    {
+        var keywordKind = SyntaxFacts.GetKeywordKind(idText);
+        return keywordKind != SyntaxKind.None && (SyntaxFacts.IsPredefinedType(keywordKind) || SyntaxFacts.IsReservedKeyword(keywordKind));
+    }
+
     private static bool KeywordRequiresEscaping(SyntaxToken id)
     {
-        var keywordKind = SyntaxFacts.GetKeywordKind(id.ValueText);
-
-        if (keywordKind == SyntaxKind.None) return false;
-        if (SyntaxFacts.IsPredefinedType(keywordKind) || SyntaxFacts.IsReservedKeyword(keywordKind))
+        if (IsVbReservedWord(id.ValueText))
             return true;
 
         // List of the kinds that end in declaration and can have names attached
