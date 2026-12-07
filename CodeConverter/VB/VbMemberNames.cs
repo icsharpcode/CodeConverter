@@ -1,3 +1,5 @@
+using ICSharpCode.CodeConverter.Util.FromRoslyn;
+
 namespace ICSharpCode.CodeConverter.VB;
 
 /// <summary>
@@ -12,6 +14,7 @@ internal class VbMemberNames
     private readonly Dictionary<INamedTypeSymbol, string> _indexerNames = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<INamedTypeSymbol, IReadOnlyCollection<string>> _defaultPropertyNames = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeParameterSymbol> _typeParametersInProgress = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, ISet<string>> _inheritedMemberNames = new(SymbolEqualityComparer.Default);
 
     public VbMemberNames(Compilation compilation)
     {
@@ -38,6 +41,22 @@ internal class VbMemberNames
         var defaultPropertyNames = DefaultPropertyNames(receiverType);
         return defaultPropertyNames.Count == 0
                || defaultPropertyNames.Count == 1 && CaseInsensitiveComparison.Equals(defaultPropertyNames.Single(), Of(indexer));
+    }
+
+    /// <summary>
+    /// A VB default property with another name than one its type inherits gets a warning that it should be declared Shadows (BC40007).
+    /// Shadows changes nothing else as long as no inherited member has that name: then it hides nothing, and Overloads isn't needed.
+    /// </summary>
+    public bool NeedsShadows(IPropertySymbol indexer)
+    {
+        if (!IsDefaultProperty(indexer)) return false;
+        var type = indexer.ContainingType;
+        if (OwnIndexers(type).Any(i => i.IsOverride)) return false;
+        var name = Of(indexer);
+        var inheritedDefaultPropertyNames = type.TypeKind == TypeKind.Interface ? type.Interfaces.SelectMany(DefaultPropertyNames)
+            : type.BaseType is { } baseType ? DefaultPropertyNames(baseType)
+            : Array.Empty<string>();
+        return inheritedDefaultPropertyNames.Any(n => !CaseInsensitiveComparison.Equals(n, name)) && !InheritedMemberNames(type).Contains(name);
     }
 
     /// <summary>
@@ -105,6 +124,18 @@ internal class VbMemberNames
         if (!_typeParametersInProgress.Add(typeParameter)) return Array.Empty<string>();
         var names = DistinctNames(typeParameter.ConstraintTypes.SelectMany(DefaultPropertyNames));
         _typeParametersInProgress.Remove(typeParameter);
+        return names;
+    }
+
+    private ISet<string> InheritedMemberNames(INamedTypeSymbol type)
+    {
+        if (!_inheritedMemberNames.TryGetValue(type, out var names)) {
+            IEnumerable<INamedTypeSymbol> inheritedTypes = type.TypeKind == TypeKind.Interface ? type.AllInterfaces : type.GetBaseTypes();
+            names = new HashSet<string>(inheritedTypes.SelectMany(t => t.GetMembers())
+                .Where(m => !m.IsImplicitlyDeclared && _compilation.IsSymbolAccessibleWithin(m, type))
+                .Select(Of), CaseInsensitiveComparison.Comparer);
+            _inheritedMemberNames.Add(type, names);
+        }
         return names;
     }
 

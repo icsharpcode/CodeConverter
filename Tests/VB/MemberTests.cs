@@ -737,7 +737,7 @@ End Class
 
 Public Class Leaf
     Inherits Grid
-    Default Public Property Item(d As Double) As Integer
+    Default Public Shadows Property Item(d As Double) As Integer
         Get
             Return 0
         End Get
@@ -757,7 +757,7 @@ End Class
 Public Class RowLeaf
     Inherits Grid
     <IndexerName(""Row"")>
-    Default Public Property Row(d As Double) As Integer
+    Default Public Shadows Property Row(d As Double) As Integer
         Get
             Return 0
         End Get
@@ -768,6 +768,97 @@ Public Class RowLeaf
     Public Function M() As Integer
         Return Cell(""a"") + Me(1.5)
     End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestDefaultPropertyWithAnotherNameThanInheritedOneAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public interface IByKey
+{
+    [IndexerName(""Cell"")]
+    int this[string key] { get; }
+}
+
+public interface IByKeyAndNumber : IByKey
+{
+    int this[double d] { get; }
+}
+
+public class Grid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[string key] { get { return 1; } }
+}
+
+public class GridWithItemMethod : Grid
+{
+    public int Item() { return 2; }
+}
+
+public class NumberedAfterItemMethod : GridWithItemMethod
+{
+    public int this[double d] { get { return 3; } }
+}
+
+public class OverridingAndNumbered : Grid
+{
+    public override int this[string key] { get { return 4; } }
+
+    public int this[double d] { get { return 5; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Interface IByKey
+    <IndexerName(""Cell"")>
+    Default ReadOnly Property Cell(key As String) As Integer
+End Interface
+
+Public Interface IByKeyAndNumber
+    Inherits IByKey
+    Default Shadows ReadOnly Property Item(d As Double) As Integer
+End Interface
+
+Public Class Grid
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+Public Class GridWithItemMethod
+    Inherits Grid
+    Public Function Item() As Integer
+        Return 2
+    End Function
+End Class
+
+Public Class NumberedAfterItemMethod
+    Inherits GridWithItemMethod
+    Default Public ReadOnly Property Item(d As Double) As Integer
+        Get
+            Return 3
+        End Get
+    End Property
+End Class
+
+Public Class OverridingAndNumbered
+    Inherits Grid
+    Default Public Overrides ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return 4
+        End Get
+    End Property
+
+    Default Public Overloads ReadOnly Property Cell(d As Double) As Integer
+        Get
+            Return 5
+        End Get
+    End Property
 End Class");
     }
 
@@ -829,6 +920,52 @@ Public Class Lone
     Public Function M() As Integer
         Return Item(1)
     End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNewIndexerWithAnotherNameThanInheritedOneAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Table
+{
+    public int this[int i] { get { return 0; } }
+}
+
+public class RowTable : Table
+{
+    [IndexerName(""Row"")]
+    public new int this[int i] { get { return 1; } }
+
+    [IndexerName(""Row"")]
+    public int this[string key] { get { return 2; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Table
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+Public Class RowTable
+    Inherits Table
+    <IndexerName(""Row"")>
+    Default Public Shadows ReadOnly Property Row(i As Integer) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    <IndexerName(""Row"")>
+    Default Public Shadows ReadOnly Property Row(key As String) As Integer
+        Get
+            Return 2
+        End Get
+    End Property
 End Class");
     }
 

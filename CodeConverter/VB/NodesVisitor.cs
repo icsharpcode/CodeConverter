@@ -660,12 +660,20 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var indexer = _semanticModel.GetDeclaredSymbol(node) as IPropertySymbol;
         var id = WithIndexerName(_commonConversions.ConvertIdentifier(node.ThisKeyword), indexer);
         var modifiers = WithOverloadsIfNeeded(CommonConversions.ConvertModifiers(node.Modifiers, GetMemberContext(node)), node, indexer);
+        if (indexer != null && _vbMemberNames.NeedsShadows(indexer)) modifiers = WithShadowsInsteadOfOverloads(modifiers);
         if (indexer != null ? VbMemberNames.IsDefaultProperty(indexer) : !modifiers.Any(x => x.IsKind(SyntaxKind.PrivateKeyword))) {
             modifiers = modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.DefaultKeyword));
         }
         var parameterListSyntax = (ParameterListSyntax) node.ParameterList?.Accept(TriviaConvertingVisitor);
         return ConvertPropertyBlock(node, id, modifiers, parameterListSyntax, node.ExpressionBody, null);
     }
+
+    /// <remarks>
+    /// When the default property needs Shadows, no inherited member has its name, so an Overloads from a C# <c>new</c> overloads nothing,
+    /// and VB doesn't allow both (BC31408).
+    /// </remarks>
+    private static SyntaxTokenList WithShadowsInsteadOfOverloads(SyntaxTokenList modifiers) =>
+        SyntaxFactory.TokenList(modifiers.Where(m => !m.IsKind(SyntaxKind.OverloadsKeyword))).Add(SyntaxFactory.Token(SyntaxKind.ShadowsKeyword));
 
     private SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer)
     {

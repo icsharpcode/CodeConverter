@@ -142,6 +142,20 @@ public class OverloadsTestLonePrivateIndexer
     public string ReadPrivate() => this[1];
 }
 
+public class OverloadsTestItemTable
+{
+    public string this[int i] => "table " + i;
+}
+
+public class OverloadsTestRowTable : OverloadsTestItemTable
+{
+    [System.Runtime.CompilerServices.IndexerName("Row")]
+    public new string this[int i] => "row " + i;
+
+    [System.Runtime.CompilerServices.IndexerName("Row")]
+    public string this[string key] => "row " + key;
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -235,6 +249,16 @@ public class OverloadsTests
     {
         Assert.Equal("private 1.5", new OverloadsTestPrivateIndexerLeaf().ReadPrivate());
         Assert.Equal("lone 1", new OverloadsTestLonePrivateIndexer().ReadPrivate());
+    }
+
+    [Fact]
+    public void NewIndexerWithAnotherNameHidesBaseOne()
+    {
+        var rows = new OverloadsTestRowTable();
+        OverloadsTestItemTable table = rows;
+        Assert.Equal("row 1", rows[1]);
+        Assert.Equal("row a", rows["a"]);
+        Assert.Equal("table 1", table[1]);
     }
 
     [Fact]
