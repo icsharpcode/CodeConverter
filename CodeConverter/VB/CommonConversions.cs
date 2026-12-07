@@ -523,7 +523,7 @@ internal class CommonConversions
                 idText = "Global";
                 break;
             case CSSyntaxKind.ThisKeyword:
-                idText = "Item";
+                idText = VbMemberNames.DefaultIndexerName;
                 break;
         }
         var identifier = Identifier(idText, keywordRequiresEscaping);

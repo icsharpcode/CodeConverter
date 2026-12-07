@@ -55,6 +55,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private readonly NativeIntegerOperators _nativeIntegerOperators;
     private readonly HashSet<string> _addedNames = new();
     private readonly Dictionary<INamedTypeSymbol, ILookup<string, ISymbol>> _inheritedOverloadableMembers = new(SymbolEqualityComparer.Default);
+    private readonly VbMemberNames _vbMemberNames;
 
     private int _placeholder = 1;
     private readonly bool _outputWillBeOverflowChecked;
@@ -71,6 +72,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         _compilation = compilation;
         _semanticModel = semanticModel;
+        _vbMemberNames = new VbMemberNames();
         _vbViewOfCsSymbols = vbViewOfCsSymbols;
         _vbSyntaxGenerator = vbSyntaxGenerator;
         _outputWillBeOverflowChecked = outputWillBeOverflowChecked;
@@ -586,9 +588,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private static bool IsOverloadable(ISymbol member) =>
         member is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol { ExplicitInterfaceImplementations.IsEmpty: true };
 
-    /// <remarks>Compares metadata names, which are the VB names: an indexer is "this[]" in C#.</remarks>
+    /// <remarks>Compares the names VB declares: an indexer is "this[]" in C#.</remarks>
     private bool HasAccessibleInheritedNamesake(ISymbol member) =>
-        GetAccessibleInheritedOverloadableMembers(member.ContainingType)[member.MetadataName].Any(m => m.Kind == member.Kind);
+        GetAccessibleInheritedOverloadableMembers(member.ContainingType)[_vbMemberNames.Of(member)].Any(m => m.Kind == member.Kind);
 
     /// <remarks>Cached per type, so a type with many members reads its base types once.</remarks>
     private ILookup<string, ISymbol> GetAccessibleInheritedOverloadableMembers(INamedTypeSymbol type)
@@ -598,7 +600,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             members = inheritedTypes
                 .SelectMany(t => t.GetMembers())
                 .Where(m => IsOverloadable(m) && _semanticModel.Compilation.IsSymbolAccessibleWithin(m, type))
-                .ToLookup(m => m.MetadataName, CaseInsensitiveComparison.Comparer);
+                .ToLookup(_vbMemberNames.Of, CaseInsensitiveComparison.Comparer);
             _inheritedOverloadableMembers.Add(type, members);
         }
         return members;
@@ -666,14 +668,12 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return ConvertPropertyBlock(node, id, modifiers, parameterListSyntax, node.ExpressionBody, null);
     }
 
-    /// <summary>
-    /// VB declares an indexer as a default property under its metadata name, which [IndexerName] changes from "Item".
-    /// An explicit implementation keeps "Item": its metadata name is qualified, and Implements does the binding.
-    /// </summary>
-    private static SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer)
+    private SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer)
     {
-        if (indexer == null || !indexer.ExplicitInterfaceImplementations.IsEmpty || indexer.MetadataName == id.ValueText) return id;
-        return id.CopyAnnotationsTo(SyntaxFactory.Identifier(id.LeadingTrivia, indexer.MetadataName, id.TrailingTrivia));
+        if (indexer == null) return id;
+        var name = _vbMemberNames.Of(indexer);
+        if (name == id.ValueText) return id;
+        return id.CopyAnnotationsTo(SyntaxFactory.Identifier(id.LeadingTrivia, name, id.TrailingTrivia));
     }
 
     private VisualBasicSyntaxNode ConvertPropertyBlock(CSSyntax.BasePropertyDeclarationSyntax node,
