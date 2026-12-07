@@ -673,7 +673,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (indexer == null) return id;
         var name = _vbMemberNames.Of(indexer);
         if (name == id.ValueText) return id;
-        return id.CopyAnnotationsTo(SyntaxFactory.Identifier(id.LeadingTrivia, name, id.TrailingTrivia));
+        return id.CopyAnnotationsTo(CommonConversions.IdentifierEscapedIfKeyword(name).WithLeadingTrivia(id.LeadingTrivia).WithTrailingTrivia(id.TrailingTrivia));
     }
 
     private VisualBasicSyntaxNode ConvertPropertyBlock(CSSyntax.BasePropertyDeclarationSyntax node,

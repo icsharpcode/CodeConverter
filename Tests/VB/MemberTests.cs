@@ -504,6 +504,28 @@ End Class");
     }
 
     [Fact]
+    public async Task TestIndexerNamedLikeKeywordAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Log
+{
+    [IndexerName(""Error"")]
+    public string this[int i] { get { return """"; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Log
+    <IndexerName(""Error"")>
+    Default Public ReadOnly Property [Error](i As Integer) As String
+        Get
+            Return """"
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
     public async Task TestOverridingIndexerWithoutOverriddenIndexerAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

@@ -554,6 +554,8 @@ internal class CommonConversions
         return keywordRequiresEscaping ? SyntaxFactory.BracketedIdentifier(idText) : SyntaxFactory.Identifier(idText);
     }
 
+    public static SyntaxToken IdentifierEscapedIfKeyword(string idText) => Identifier(idText, IsVbReservedWord(idText));
+
     private static bool IsVbReservedWord(string idText)
     {
         var keywordKind = SyntaxFacts.GetKeywordKind(idText);

@@ -67,6 +67,12 @@ public class OverloadsTestNamedVirtualIndexerOverride : OverloadsTestNamedVirtua
     public string this[string key] => this[key.Length];
 }
 
+public class OverloadsTestKeywordNamedIndexer
+{
+    [System.Runtime.CompilerServices.IndexerName("Property")]
+    public string this[int index] => "property " + index;
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -118,6 +124,14 @@ public class OverloadsTests
         OverloadsTestNamedVirtualIndexerBase grid = derived;
         Assert.Equal("override 1", grid[1]);
         Assert.Equal("override 3", derived["abc"]);
+    }
+
+    [Fact]
+    public void KeywordNamedIndexerKeepsItsName()
+    {
+        var indexer = new OverloadsTestKeywordNamedIndexer();
+        Assert.Equal("property 1", indexer[1]);
+        Assert.NotNull(typeof(OverloadsTestKeywordNamedIndexer).GetProperty("Property"));
     }
 
     [Fact]
