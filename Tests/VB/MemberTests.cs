@@ -970,6 +970,116 @@ End Class");
     }
 
     [Fact]
+    public async Task TestPrivateIndexerBesideDefaultPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Mixed
+{
+    public int this[int i] { get { return 0; } }
+    private int this[string s] { get { return 1; } }
+
+    public int M() { return this[1] + this[""a""]; }
+}
+
+public class MixedWithItem1
+{
+    public int this[int i] { get { return 0; } }
+    private protected int this[string s] { get { return 1; } }
+
+    public int Item1() { return this[""a""]; }
+}
+
+public class OnlyPrivate
+{
+    private int this[int i] { get { return 0; } }
+    private int this[string s] { get { return 1; } }
+}", @"Public Class Mixed
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item1(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Public Function M() As Integer
+        Return Me(1) + Item1(""a"")
+    End Function
+End Class
+
+Public Class MixedWithItem1
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private Protected ReadOnly Property Item2(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Public Function Item1() As Integer
+        Return Item2(""a"")
+    End Function
+End Class
+
+Public Class OnlyPrivate
+    Private ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestPrivateIndexerBesideDefaultPropertyAndExplicitImplementationAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public interface IFoo
+{
+    int Item1();
+}
+
+public class C : IFoo
+{
+    public int this[int i] { get { return 0; } }
+    private int this[string s] { get { return 1; } }
+
+    int IFoo.Item1() { return this[""a""]; }
+}", @"Public Interface IFoo
+    Function Item1() As Integer
+End Interface
+
+Public Class C
+    Implements IFoo
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item2(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Private Function Item1() As Integer Implements IFoo.Item1
+        Return Item2(""a"")
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task TestAccessToIndexerOfInterfacesWithDifferentNamesAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

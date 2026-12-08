@@ -616,9 +616,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (explicitImplementors.Any()) {
             //https://github.com/icsharpcode/CodeConverter/issues/492
 #pragma warning disable RS1024 // Compare symbols correctly - analyzer bug, I'm using a string not the default ambiguous comparer
-            var memberNames = memberInfo.ContainingType.GetMembers().ToLookup(s => UndottedMemberName(s.Name), StringComparer.OrdinalIgnoreCase);
+            var memberNames = memberInfo.ContainingType.GetMembers().ToLookup(s => VbMemberNames.UndottedMemberName(s.Name), StringComparer.OrdinalIgnoreCase);
 #pragma warning restore RS1024 // Compare symbols correctly
-            string explicitMemberName = UndottedMemberName(memberInfo.Name);
+            string explicitMemberName = VbMemberNames.UndottedMemberName(memberInfo.Name);
             var hasDuplicateNames = memberNames[explicitMemberName].Count() > 1;
             if (hasDuplicateNames) id = SyntaxFactory.Identifier(NameGenerator.Generic.GenerateUniqueName(explicitMemberName, n => !memberNames.Contains(n) && _addedNames.Add(n)));
         } else {
@@ -631,11 +631,6 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         return !explicitImplementors.Any() ? null : CreateImplementsClauseSyntax(explicitImplementors, originalId);
-    }
-
-    private static string UndottedMemberName(string n)
-    {
-        return n.Split('.').Last();
     }
 
     private ImplementsClauseSyntax CreateImplementsClauseSyntax(IEnumerable<ISymbol> implementors, SyntaxToken id) {

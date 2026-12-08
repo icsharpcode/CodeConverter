@@ -15,6 +15,7 @@ internal class VbMemberNames
     private readonly Dictionary<INamedTypeSymbol, IReadOnlyCollection<string>> _defaultPropertyNames = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeParameterSymbol> _typeParametersInProgress = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<INamedTypeSymbol, ISet<string>> _inheritedMemberNames = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, string> _nonDefaultIndexerNames = new(SymbolEqualityComparer.Default);
 
     public VbMemberNames(Compilation compilation)
     {
@@ -26,7 +27,9 @@ internal class VbMemberNames
     /// </remarks>
     public string Of(ISymbol member) =>
         member switch {
-            IPropertySymbol { IsIndexer: true } indexer => IsNonExplicitIndexer(indexer) ? IndexerNameOf(indexer.ContainingType) : DefaultIndexerName,
+            IPropertySymbol { IsIndexer: true } indexer when !IsNonExplicitIndexer(indexer) => DefaultIndexerName,
+            IPropertySymbol { IsIndexer: true } indexer when IsBesideDefaultProperty(indexer) => NonDefaultIndexerNameOf(indexer.ContainingType),
+            IPropertySymbol { IsIndexer: true } indexer => IndexerNameOf(indexer.ContainingType),
             _ => member.MetadataName
         };
 
@@ -64,6 +67,11 @@ internal class VbMemberNames
     /// </summary>
     public static bool IsDefaultProperty(IPropertySymbol indexer) =>
         IsNonExplicitIndexer(indexer) && indexer.DeclaredAccessibility is not (Accessibility.Private or Accessibility.ProtectedAndInternal);
+
+    /// <remarks>
+    /// The name VB declares an explicit implementation under (if no other member has it), e.g. Item1 for IFoo.Item1.
+    /// </remarks>
+    public static string UndottedMemberName(string name) => name.Split('.').Last();
 
     public static bool IsNonExplicitIndexer(ISymbol member) =>
         member is IPropertySymbol { IsIndexer: true, ExplicitInterfaceImplementations.IsEmpty: true };
@@ -125,6 +133,25 @@ internal class VbMemberNames
         var names = DistinctNames(typeParameter.ConstraintTypes.SelectMany(DefaultPropertyNames));
         _typeParametersInProgress.Remove(typeParameter);
         return names;
+    }
+
+    /// <summary>
+    /// A property can't overload a default property unless it's Default too (BC30361), and a private indexer can't be,
+    /// so beside a default property it gets a name of its own, which no other member of the type has or inherits.
+    /// </summary>
+    private bool IsBesideDefaultProperty(IPropertySymbol indexer) =>
+        !IsDefaultProperty(indexer) && OwnIndexers(indexer.ContainingType).Any(IsDefaultProperty);
+
+    private string NonDefaultIndexerNameOf(INamedTypeSymbol type)
+    {
+        if (!_nonDefaultIndexerNames.TryGetValue(type, out var name)) {
+            var defaultPropertyName = IndexerNameOf(type);
+            var takenNames = new HashSet<string>(type.GetMembers().Where(m => m is not IPropertySymbol { IsIndexer: true }).Select(m => UndottedMemberName(m.Name))
+                .Append(defaultPropertyName).Concat(InheritedMemberNames(type)), CaseInsensitiveComparison.Comparer);
+            name = NameGenerator.Generic.GenerateUniqueName(defaultPropertyName, n => !takenNames.Contains(n));
+            _nonDefaultIndexerNames.Add(type, name);
+        }
+        return name;
     }
 
     private ISet<string> InheritedMemberNames(INamedTypeSymbol type)

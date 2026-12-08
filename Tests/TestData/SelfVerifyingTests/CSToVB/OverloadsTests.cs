@@ -156,6 +156,21 @@ public class OverloadsTestRowTable : OverloadsTestItemTable
     public string this[string key] => "row " + key;
 }
 
+public class OverloadsTestMixedAccessIndexers
+{
+    public string this[int i] => "public " + i;
+    private string this[string s] => "private " + s;
+
+    public string ReadPrivate() => this["a"];
+}
+
+public class OverloadsTestPrivateIndexerOverloadingInherited : OverloadsTestItemTable
+{
+    private string this[string s] => "private " + s;
+
+    public string ReadBoth() => this[1] + " " + this["a"];
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -259,6 +274,15 @@ public class OverloadsTests
         Assert.Equal("row 1", rows[1]);
         Assert.Equal("row a", rows["a"]);
         Assert.Equal("table 1", table[1]);
+    }
+
+    [Fact]
+    public void PrivateIndexerBesideDefaultPropertyIsCalled()
+    {
+        var mixed = new OverloadsTestMixedAccessIndexers();
+        Assert.Equal("public 1", mixed[1]);
+        Assert.Equal("private a", mixed.ReadPrivate());
+        Assert.Equal("table 1 private a", new OverloadsTestPrivateIndexerOverloadingInherited().ReadBoth());
     }
 
     [Fact]
