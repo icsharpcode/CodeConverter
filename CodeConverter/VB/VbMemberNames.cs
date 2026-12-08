@@ -1,0 +1,185 @@
+using ICSharpCode.CodeConverter.Util.FromRoslyn;
+
+namespace ICSharpCode.CodeConverter.VB;
+
+/// <summary>
+/// The name a C# member is declared under in VB, which is the name VB lookup finds it by (case-insensitively).
+/// It differs from the C# name for an indexer, which VB declares as a default property.
+/// </summary>
+internal class VbMemberNames
+{
+    public const string DefaultIndexerName = "Item";
+
+    private readonly Compilation _compilation;
+    private readonly Dictionary<INamedTypeSymbol, string> _indexerNames = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, IReadOnlyCollection<string>> _defaultPropertyNames = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeParameterSymbol> _typeParametersInProgress = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, ISet<string>> _inheritedMemberNames = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, string> _nonDefaultIndexerNames = new(SymbolEqualityComparer.Default);
+
+    public VbMemberNames(Compilation compilation)
+    {
+        _compilation = compilation;
+    }
+
+    /// <remarks>
+    /// An explicit implementation of an indexer keeps "Item": its metadata name is qualified, and Implements does the binding.
+    /// </remarks>
+    public string Of(ISymbol member) =>
+        member switch {
+            IPropertySymbol { IsIndexer: true } indexer when !IsNonExplicitIndexer(indexer) => DefaultIndexerName,
+            IPropertySymbol { IsIndexer: true } indexer when IsBesideDefaultProperty(indexer) => NonDefaultIndexerNameOf(indexer.ContainingType),
+            IPropertySymbol { IsIndexer: true } indexer => IndexerNameOf(indexer.ContainingType),
+            _ => member.MetadataName
+        };
+
+    /// <summary>
+    /// Whether a VB default property access on the receiver type, like <c>x(1)</c>, can reach the indexer: VB looks it up under the
+    /// receiver type's default property name, which is the nearest default property up the class hierarchy, or for an interface
+    /// the one its base interfaces declare, ambiguous when they disagree (BC30686).
+    /// </summary>
+    public bool IsReachedByDefaultAccess(IPropertySymbol indexer, ITypeSymbol receiverType)
+    {
+        if (!IsDefaultProperty(indexer)) return false;
+        var defaultPropertyNames = DefaultPropertyNames(receiverType);
+        return defaultPropertyNames.Count == 0
+               || defaultPropertyNames.Count == 1 && CaseInsensitiveComparison.Equals(defaultPropertyNames.Single(), Of(indexer));
+    }
+
+    /// <summary>
+    /// A VB default property with another name than one its type inherits gets a warning that it should be declared Shadows (BC40007).
+    /// Shadows changes nothing else as long as no inherited member has that name: then it hides nothing, and Overloads isn't needed.
+    /// </summary>
+    public bool NeedsShadows(IPropertySymbol indexer)
+    {
+        if (!IsDefaultProperty(indexer)) return false;
+        var type = indexer.ContainingType;
+        if (OwnIndexers(type).Any(i => i.IsOverride)) return false;
+        var name = Of(indexer);
+        var inheritedDefaultPropertyNames = type.TypeKind == TypeKind.Interface ? type.Interfaces.SelectMany(DefaultPropertyNames)
+            : type.BaseType is { } baseType ? DefaultPropertyNames(baseType)
+            : Array.Empty<string>();
+        return inheritedDefaultPropertyNames.Any(n => !CaseInsensitiveComparison.Equals(n, name)) && !InheritedMemberNames(type).Contains(name);
+    }
+
+    /// <summary>
+    /// A private indexer is declared without Default, as VB doesn't allow a private default property.
+    /// </summary>
+    public static bool IsDefaultProperty(IPropertySymbol indexer) =>
+        IsNonExplicitIndexer(indexer) && indexer.DeclaredAccessibility is not (Accessibility.Private or Accessibility.ProtectedAndInternal);
+
+    /// <remarks>
+    /// The name VB declares an explicit implementation under (if no other member has it), e.g. Item1 for IFoo.Item1.
+    /// </remarks>
+    public static string UndottedMemberName(string name) => name.Split('.').Last();
+
+    public static bool IsNonExplicitIndexer(ISymbol member) =>
+        member is IPropertySymbol { IsIndexer: true, ExplicitInterfaceImplementations.IsEmpty: true };
+
+    /// <summary>
+    /// The default properties of a VB type share one name, the name VB looks up a default property access by.
+    /// <list type="bullet">
+    /// <item>[IndexerName] sets it, as in C#.</item>
+    /// <item>A VB Overrides must use the overridden name, whereas a C# override can have another metadata name (C# binds it with a MethodImpl),
+    /// so a type with an overriding indexer takes the name of the indexer its override chain starts from.</item>
+    /// </list>
+    /// A type from another assembly, even a project referenced from this one, isn't converted with it and keeps its metadata names.
+    /// </summary>
+    /// <remarks>
+    /// C# with errors can make the rules come back to the type they started from (an override of nothing, an unresolved base type);
+    /// such a type keeps its own name.
+    /// </remarks>
+    private string IndexerNameOf(INamedTypeSymbol type)
+    {
+        if (_indexerNames.TryGetValue(type, out var name)) return name ?? OwnIndexerName(type);
+        _indexerNames.Add(type, null);
+        name = ChooseIndexerName(type);
+        _indexerNames[type] = name;
+        return name;
+    }
+
+    private string ChooseIndexerName(INamedTypeSymbol type)
+    {
+        var ownIndexers = OwnIndexers(type).ToArray();
+        if (IsConverted(type) && OverriddenTypeOrNull(type, ownIndexers) is { } overriddenType) return IndexerNameOf(overriddenType);
+        return OwnIndexerName(type);
+    }
+
+    private IReadOnlyCollection<string> DefaultPropertyNames(ITypeSymbol type) =>
+        type switch {
+            INamedTypeSymbol namedType => DefaultPropertyNames(namedType),
+            ITypeParameterSymbol typeParameter => DefaultPropertyNames(typeParameter),
+            _ => Array.Empty<string>()
+        };
+
+    /// <remarks>
+    /// Marked in progress first: C# with errors can have a cyclic base type.
+    /// </remarks>
+    private IReadOnlyCollection<string> DefaultPropertyNames(INamedTypeSymbol type)
+    {
+        if (_defaultPropertyNames.TryGetValue(type, out var names)) return names;
+        _defaultPropertyNames.Add(type, Array.Empty<string>());
+        names = OwnIndexers(type).Any(IsDefaultProperty) ? new[] { IndexerNameOf(type) }
+            : type.TypeKind == TypeKind.Interface ? DistinctNames(type.Interfaces.SelectMany(DefaultPropertyNames))
+            : type.BaseType is { } baseType ? DefaultPropertyNames(baseType)
+            : Array.Empty<string>();
+        _defaultPropertyNames[type] = names;
+        return names;
+    }
+
+    private IReadOnlyCollection<string> DefaultPropertyNames(ITypeParameterSymbol typeParameter)
+    {
+        if (!_typeParametersInProgress.Add(typeParameter)) return Array.Empty<string>();
+        var names = DistinctNames(typeParameter.ConstraintTypes.SelectMany(DefaultPropertyNames));
+        _typeParametersInProgress.Remove(typeParameter);
+        return names;
+    }
+
+    /// <summary>
+    /// A property can't overload a default property unless it's Default too (BC30361), and a private indexer can't be,
+    /// so beside a default property it gets a name of its own, which no other member of the type has or inherits.
+    /// </summary>
+    private bool IsBesideDefaultProperty(IPropertySymbol indexer) =>
+        !IsDefaultProperty(indexer) && OwnIndexers(indexer.ContainingType).Any(IsDefaultProperty);
+
+    private string NonDefaultIndexerNameOf(INamedTypeSymbol type)
+    {
+        if (!_nonDefaultIndexerNames.TryGetValue(type, out var name)) {
+            var defaultPropertyName = IndexerNameOf(type);
+            var takenNames = new HashSet<string>(type.GetMembers().Where(m => m is not IPropertySymbol { IsIndexer: true }).Select(m => UndottedMemberName(m.Name))
+                .Append(defaultPropertyName).Concat(InheritedMemberNames(type)), CaseInsensitiveComparison.Comparer);
+            name = NameGenerator.Generic.GenerateUniqueName(defaultPropertyName, n => !takenNames.Contains(n));
+            _nonDefaultIndexerNames.Add(type, name);
+        }
+        return name;
+    }
+
+    private ISet<string> InheritedMemberNames(INamedTypeSymbol type)
+    {
+        if (!_inheritedMemberNames.TryGetValue(type, out var names)) {
+            IEnumerable<INamedTypeSymbol> inheritedTypes = type.TypeKind == TypeKind.Interface ? type.AllInterfaces : type.GetBaseTypes();
+            names = new HashSet<string>(inheritedTypes.SelectMany(t => t.GetMembers())
+                .Where(m => !m.IsImplicitlyDeclared && _compilation.IsSymbolAccessibleWithin(m, type))
+                .Select(Of), CaseInsensitiveComparison.Comparer);
+            _inheritedMemberNames.Add(type, names);
+        }
+        return names;
+    }
+
+    private static IReadOnlyCollection<string> DistinctNames(IEnumerable<string> names) => names.Distinct(CaseInsensitiveComparison.Comparer).ToArray();
+
+    private static IEnumerable<IPropertySymbol> OwnIndexers(INamedTypeSymbol type) =>
+        type.GetMembers().Where(IsNonExplicitIndexer).Cast<IPropertySymbol>();
+
+    private bool IsConverted(INamedTypeSymbol type) => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
+
+    private static string OwnIndexerName(INamedTypeSymbol type) => OwnIndexers(type).FirstOrDefault()?.MetadataName ?? DefaultIndexerName;
+
+    /// <returns>The type declaring the indexer that the type's overriding indexer's override chain starts from</returns>
+    private static INamedTypeSymbol OverriddenTypeOrNull(INamedTypeSymbol type, IEnumerable<IPropertySymbol> ownIndexers)
+    {
+        if (ownIndexers.FirstOrDefault(i => i.IsOverride) is not { } overridden) return null;
+        while (overridden.OverriddenProperty is { } next) overridden = next;
+        return SymbolEqualityComparer.Default.Equals(overridden.ContainingType, type) ? null : overridden.ContainingType;
+    }
+}
