@@ -596,15 +596,10 @@ End Class");
     }
 
     [Fact]
-    public async Task TestOverridingIndexerWithoutOverriddenIndexerAsync()
+    public async Task TestOverridingIndexerWithNothingToOverrideAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
             @"public class NothingToOverride
-{
-    public override int this[int i] { get { return 0; } }
-}
-
-public class UnresolvedBase : Missing
 {
     public override int this[int i] { get { return 0; } }
 }", @"Public Class NothingToOverride
@@ -615,7 +610,20 @@ public class UnresolvedBase : Missing
     End Property
 End Class
 
-Public Class UnresolvedBase
+1 source compilation errors:
+CS0115: 'NothingToOverride.this[int]': no suitable method found to override
+1 target compilation errors:
+BC30284: property 'Item' cannot be declared 'Overrides' because it does not override a property in a base class.");
+    }
+
+    [Fact]
+    public async Task TestOverridingIndexerOfUnresolvedBaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class UnresolvedBase : Missing
+{
+    public override int this[int i] { get { return 0; } }
+}", @"Public Class UnresolvedBase
     Inherits Missing
     Default Public Overrides ReadOnly Property Item(i As Integer) As Integer
         Get
@@ -624,9 +632,8 @@ Public Class UnresolvedBase
     End Property
 End Class
 
-2 source compilation errors:
+1 source compilation errors:
 CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)
-CS0115: 'NothingToOverride.this[int]': no suitable method found to override
 2 target compilation errors:
 BC30299: 'UnresolvedBase' cannot inherit from class 'Missing' because 'Missing' is declared 'NotInheritable'.
 BC30284: property 'Item' cannot be declared 'Overrides' because it does not override a property in a base class.");
