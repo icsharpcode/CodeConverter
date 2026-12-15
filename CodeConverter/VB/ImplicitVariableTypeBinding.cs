@@ -49,13 +49,23 @@ internal static class ImplicitVariableTypeBinding
         var errorsWithout = new StatementErrors(await withoutAsClauses.GetSemanticModelAsync(cancellationToken));
         var errorsWith = new StatementErrors(semanticModel);
         var toRestore = newRoot.GetAnnotatedNodes(RemovedAsClauseKind)
-            .Where(n => errorsWithout.GetIds(n) is { Count: > 0 } newErrors
-                        && newErrors.Except(errorsWith.GetIds(withAsClauses[n.GetAnnotations(RemovedAsClauseKind).Single()].Original)).Any())
+            .Where(n => errorsWithout.GetIds(n) is { Count: > 0 } errorIds
+                        && HasMoreOfAnyId(errorIds, errorsWith.GetIds(withAsClauses[n.GetAnnotations(RemovedAsClauseKind).Single()].Original)))
             .ToArray();
         return toRestore.Any()
-            ? withoutAsClauses.WithSyntaxRoot(newRoot.ReplaceNodes(toRestore, (original, _) => withAsClauses[original.GetAnnotations(RemovedAsClauseKind).Single()].Rewritten.WithAdditionalAnnotations(NeededAsClause)))
+            ? withoutAsClauses.WithSyntaxRoot(newRoot.ReplaceNodes(toRestore, (original, rewritten) =>
+                WithAsClause(withAsClauses[original.GetAnnotations(RemovedAsClauseKind).Single()].Rewritten, rewritten).WithAdditionalAnnotations(NeededAsClause)))
             : withoutAsClauses;
     }
+
+    private static bool HasMoreOfAnyId(IReadOnlyList<string> errorIds, IReadOnlyList<string> previousErrorIds) =>
+        errorIds.GroupBy(id => id).Any(ids => ids.Count() > previousErrorIds.Count(id => id == ids.Key));
+
+    /// <remarks>Keeps the restorations within <paramref name="withoutAsClause"/>, e.g. in a lambda of its initializer.</remarks>
+    private static SyntaxNode WithAsClause(SyntaxNode withAsClause, SyntaxNode withoutAsClause) =>
+        withoutAsClause is VBSyntax.VariableDeclaratorSyntax declarator
+            ? declarator.WithAsClause(((VBSyntax.VariableDeclaratorSyntax)withAsClause).AsClause)
+            : withAsClause;
 
     private const string RemovedAsClauseKind = "CodeConverter.RemovedInferredAsClause";
     private static readonly SyntaxAnnotation NeededAsClause = new("CodeConverter.NeededInferredAsClause");
@@ -71,7 +81,7 @@ internal static class ImplicitVariableTypeBinding
 
         public StatementErrors(SemanticModel semanticModel) => _semanticModel = semanticModel;
 
-        public IReadOnlyCollection<string> GetIds(SyntaxNode declaratorOrControlVariable)
+        public IReadOnlyList<string> GetIds(SyntaxNode declaratorOrControlVariable)
         {
             if (declaratorOrControlVariable.FirstAncestorOrSelf<VBSyntax.StatementSyntax>() is not { } statement) return Array.Empty<string>();
             var member = (SyntaxNode)statement.FirstAncestorOrSelf<VBSyntax.MethodBlockBaseSyntax>() ?? statement;
@@ -79,7 +89,7 @@ internal static class ImplicitVariableTypeBinding
                 errors = _semanticModel.GetDiagnostics(member.Span).Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
                 _errorsByMember.Add(member, errors);
             }
-            return new HashSet<string>(errors.Where(d => statement.Span.Contains(d.Location.SourceSpan)).Select(d => d.Id));
+            return errors.Where(d => statement.Span.Contains(d.Location.SourceSpan)).Select(d => d.Id).ToArray();
         }
     }
 
