@@ -1087,6 +1087,53 @@ End Class");
     }
 
     [Fact]
+    public async Task TestExplicitIndexerImplementationsBesideDefaultPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public interface IByIndex
+{
+    int this[int i] { get; }
+}
+
+public interface IByKey
+{
+    int this[string s] { get; }
+}
+
+public class C : IByIndex, IByKey
+{
+    int IByIndex.this[int i] { get { return 0; } }
+    int IByKey.this[string s] { get { return 1; } }
+    public int this[double d] { get { return 2; } }
+}", @"Public Interface IByIndex
+    Default ReadOnly Property Item(i As Integer) As Integer
+End Interface
+
+Public Interface IByKey
+    Default ReadOnly Property Item(s As String) As Integer
+End Interface
+
+Public Class C
+    Implements IByIndex, IByKey
+    Private ReadOnly Property Item1(i As Integer) As Integer Implements IByIndex.Item
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item2(s As String) As Integer Implements IByKey.Item
+        Get
+            Return 1
+        End Get
+    End Property
+    Default Public ReadOnly Property Item(d As Double) As Integer
+        Get
+            Return 2
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
     public async Task TestAccessToIndexerOfInterfacesWithDifferentNamesAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

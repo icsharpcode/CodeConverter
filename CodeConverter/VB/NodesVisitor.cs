@@ -616,9 +616,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (explicitImplementors.Any()) {
             //https://github.com/icsharpcode/CodeConverter/issues/492
 #pragma warning disable RS1024 // Compare symbols correctly - analyzer bug, I'm using a string not the default ambiguous comparer
-            var memberNames = memberInfo.ContainingType.GetMembers().ToLookup(s => VbMemberNames.UndottedMemberName(s.Name), StringComparer.OrdinalIgnoreCase);
+            var memberNames = memberInfo.ContainingType.GetMembers().ToLookup(_vbMemberNames.UndottedNameOf, StringComparer.OrdinalIgnoreCase);
 #pragma warning restore RS1024 // Compare symbols correctly
-            string explicitMemberName = VbMemberNames.UndottedMemberName(memberInfo.Name);
+            string explicitMemberName = _vbMemberNames.UndottedNameOf(memberInfo);
             var hasDuplicateNames = memberNames[explicitMemberName].Count() > 1;
             if (hasDuplicateNames) id = SyntaxFactory.Identifier(NameGenerator.Generic.GenerateUniqueName(explicitMemberName, n => !memberNames.Contains(n) && _addedNames.Add(n)));
         } else {

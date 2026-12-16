@@ -171,6 +171,25 @@ public class OverloadsTestPrivateIndexerOverloadingInherited : OverloadsTestItem
     public string ReadBoth() => this[1] + " " + this["a"];
 }
 
+public interface IOverloadsTestByNumber
+{
+    string this[int i] { get; }
+}
+
+public class OverloadsTestExplicitIndexersBesideDefaultProperty : IOverloadsTestByNumber, IOverloadsTestByKey
+{
+    string IOverloadsTestByNumber.this[int i] => "explicit number " + i;
+    string IOverloadsTestByKey.this[string key] => "explicit key " + key;
+
+    public string this[double d] => "public " + d;
+}
+
+public class OverloadsTestExplicitIndexersOnly : IOverloadsTestByNumber, IOverloadsTestByKey
+{
+    string IOverloadsTestByNumber.this[int i] => "explicit number " + i;
+    string IOverloadsTestByKey.this[string key] => "explicit key " + key;
+}
+
 public interface IOverloadsTestBase
 {
     string Run(int i);
@@ -283,6 +302,18 @@ public class OverloadsTests
         Assert.Equal("public 1", mixed[1]);
         Assert.Equal("private a", mixed.ReadPrivate());
         Assert.Equal("table 1 private a", new OverloadsTestPrivateIndexerOverloadingInherited().ReadBoth());
+    }
+
+    [Fact]
+    public void ExplicitIndexerImplementationsBesideDefaultPropertyAreCalled()
+    {
+        var mixed = new OverloadsTestExplicitIndexersBesideDefaultProperty();
+        Assert.Equal("public 1.5", mixed[1.5]);
+        Assert.Equal("explicit number 1", ((IOverloadsTestByNumber)mixed)[1]);
+        Assert.Equal("explicit key a", ((IOverloadsTestByKey)mixed)["a"]);
+        var explicitOnly = new OverloadsTestExplicitIndexersOnly();
+        Assert.Equal("explicit number 1", ((IOverloadsTestByNumber)explicitOnly)[1]);
+        Assert.Equal("explicit key a", ((IOverloadsTestByKey)explicitOnly)["a"]);
     }
 
     [Fact]

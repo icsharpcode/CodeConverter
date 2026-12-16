@@ -73,6 +73,13 @@ internal class VbMemberNames
     /// </remarks>
     public static string UndottedMemberName(string name) => name.Split('.').Last();
 
+    /// <remarks>
+    /// An indexer goes by its VB name, so that an explicit implementation of one is told apart from the type's other indexers
+    /// and gets a name of its own beside them, as a property can't overload a default property unless it's Default too (BC30361).
+    /// </remarks>
+    public string UndottedNameOf(ISymbol member) =>
+        UndottedMemberName(member is IPropertySymbol { IsIndexer: true } ? Of(member) : member.Name);
+
     public static bool IsNonExplicitIndexer(ISymbol member) =>
         member is IPropertySymbol { IsIndexer: true, ExplicitInterfaceImplementations.IsEmpty: true };
 
