@@ -2012,9 +2012,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return SyntaxFactory.PredefinedType(SyntaxFactory.Token(CS.CSharpExtensions.Kind(node.Keyword).ConvertToken()));
     }
 
+    /// <remarks>
+    /// For a reference type or an unconstrained type parameter, C#'s ? is a nullable annotation, not System.Nullable(Of T).
+    /// VB has no such annotation and only allows ? on a value type (BC33101), so the annotation is dropped.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/nullable-references
+    /// </remarks>
     public override VisualBasicSyntaxNode VisitNullableType(CSSyntax.NullableTypeSyntax node)
     {
-        return SyntaxFactory.NullableType((TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor));
+        var elementType = (TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor);
+        return _semanticModel.GetTypeInfo(node).Type is { TypeKind: not TypeKind.Error } type && !type.IsNullable()
+            ? elementType
+            : SyntaxFactory.NullableType(elementType);
     }
 
     public override VisualBasicSyntaxNode VisitOmittedTypeArgument(CSSyntax.OmittedTypeArgumentSyntax node)

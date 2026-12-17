@@ -2583,4 +2583,75 @@ CS0246: The type or namespace name 'IEnumerable<>' could not be found (are you m
 End Class");
     }
 
+    [Fact]
+    public async Task TestNullableReferenceTypeAnnotationAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Linq.Expressions;
+
+public class Category { }
+
+public class Product {
+    public string? Name { get; set; }
+    public Category? Category { get; set; }
+    public int? Count { get; set; }
+    public T? Find<T>(T? value) where T : class => value;
+    public U? First<U>(U? value) where U : struct => value;
+    public static void HasOne<TRelated>(Expression<Func<Product, TRelated?>> navigation) where TRelated : class { }
+    public static void Configure() {
+        HasOne(p => p.Category);
+    }
+}", @"Imports System
+Imports System.Linq.Expressions
+
+Public Class Category
+End Class
+
+Public Class Product
+    Public Property Name As String
+    Public Property Category As Category
+    Public Property Count As Integer?
+    Public Function Find(Of T As Class)(value As T) As T
+        Return value
+    End Function
+    Public Function First(Of U As Structure)(value As U?) As U?
+        Return value
+    End Function
+    Public Shared Sub HasOne(Of TRelated As Class)(navigation As Expression(Of Func(Of Product, TRelated)))
+    End Sub
+    Public Shared Sub Configure()
+        HasOne(Function(p) p.Category)
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNullableAnnotationOfUnconstrainedTypeParameterAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Box {
+    public T? Get<T>(T? value) => value;
+}", @"Public Class Box
+    Public Function [Get](Of T)(value As T) As T
+        Return value
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNullableAnnotationOfUnresolvedTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Box {
+    public Missing? Value { get; set; }
+}", @"Public Class Box
+    Public Property Value As Missing?
+End Class
+
+1 source compilation errors:
+CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)
+1 target compilation errors:
+BC33101: Type 'Missing' must be a value type or a type argument constrained to 'Structure' in order to be used with 'Nullable' or nullable modifier '?'.", expectCompilationErrors: true);
+    }
 }

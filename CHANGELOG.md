@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
+* Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 
 ## [10.0.2] - 2026-11-08
 
