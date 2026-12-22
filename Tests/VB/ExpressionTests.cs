@@ -1037,6 +1037,111 @@ End Class");
     }
 
     [Fact]
+    public async Task CoalesceAssignmentAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+public class Settings
+{
+    private static string _path;
+    private string _name;
+    private int? _count;
+    private Settings _parent;
+    private readonly string[] _items = new string[1];
+    private List<int> _list;
+
+    public object State { get; set; }
+
+    public static void SetPath() { _path ??= ""default""; }
+
+    public void Fill(string local)
+    {
+        local ??= ""none"";
+        _name ??= local;
+        _parent._name ??= _name;
+        this._count ??= 0;
+        _items[0] ??= local;
+        State ??= new object();
+        Action reset = () => _name ??= ""reset"";
+        reset();
+    }
+
+    public void Init() => _list ??= new List<int>();
+
+    public async Task InitAsync() => State ??= await Task.FromResult(new object());
+
+    public string GetName() { return _name ??= ""name""; }
+
+    public int GetCount(int value) { return _count ??= value; }
+
+    public int? GetNullableCount(int? value) { return _count ??= value; }
+}", @"Imports System
+Imports System.Collections.Generic
+Imports System.Threading.Tasks
+
+Public Class Settings
+    Private Shared _path As String
+    Private _name As String
+    Private _count As Integer?
+    Private _parent As Settings
+    Private ReadOnly _items As String() = New String(0) {}
+    Private _list As List(Of Integer)
+
+    Public Property State As Object
+
+    Public Shared Sub SetPath()
+        If _path Is Nothing Then _path = ""default""
+    End Sub
+
+    Public Sub Fill(local As String)
+        If local Is Nothing Then local = ""none""
+        If _name Is Nothing Then _name = local
+        If _parent._name Is Nothing Then _parent._name = _name
+        If _count Is Nothing Then _count = 0
+        If _items(0) Is Nothing Then _items(0) = local
+        If State Is Nothing Then State = New Object()
+        Dim reset As Action = Sub()
+                                  If _name Is Nothing Then _name = ""reset""
+                              End Sub
+        reset()
+    End Sub
+
+    Public Sub Init()
+        If _list Is Nothing Then _list = New List(Of Integer)()
+    End Sub
+
+    Public Async Function InitAsync() As Task
+        If State Is Nothing Then State = Await Task.FromResult(New Object())
+    End Function
+
+    Public Function GetName() As String
+        Return If(_name, CSharpImpl.__Assign(_name, ""name""))
+    End Function
+
+    Public Function GetCount(value As Integer) As Integer
+        Return If(_count, CSharpImpl.__Assign(_count, value))
+    End Function
+
+    Public Function GetNullableCount(value As Integer?) As Integer?
+        Return If(_count, CSharpImpl.__Assign(_count, value))
+    End Function
+
+    Private Class CSharpImpl
+        <Obsolete(""Please refactor calling code to use normal Visual Basic assignment"")>
+        Shared Function __Assign(Of T)(ByRef target As T, value As T) As T
+            target = value
+            Return value
+        End Function
+    End Class
+End Class
+
+1 target compilation errors:
+BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+    }
+
+    [Fact]
     public async Task CompoundAssignmentTestAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

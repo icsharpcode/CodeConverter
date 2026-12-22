@@ -1183,6 +1183,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         var left = (ExpressionSyntax)node.Left.Accept(TriviaConvertingVisitor);
         var right = (ExpressionSyntax)node.Right.Accept(TriviaConvertingVisitor);
+        if (node.IsKind(CS.SyntaxKind.CoalesceAssignmentExpression)) {
+            return ConvertCoalesceAssignment(node, left, right);
+        }
         if (IsReturnValueDiscarded(node)) {
             if (_semanticModel.GetTypeInfo(node.Right).ConvertedType.IsDelegateType() && node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken, CS.SyntaxKind.MinusEqualsToken)) {
                 if (_semanticModel.GetSymbolInfo(node.Left).Symbol?.Kind != SymbolKind.Event) {
@@ -1253,6 +1256,51 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return lhs;
     }
+
+    /// <summary>
+    /// <c>a ??= b</c> evaluates and assigns b only when a is null, and its value is a afterwards
+    /// (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-coalescing-operator); VB has no such operator.
+    /// The VB form reads the target twice, so a target that may have side effects to evaluate is not supported.
+    /// </summary>
+    private VisualBasicSyntaxNode ConvertCoalesceAssignment(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
+    {
+        if (!CanEvaluateTwice(node.Left)) {
+            throw new NotSupportedException("A ??= whose target may have side effects is not supported");
+        }
+        if (IsCoalesceAssignmentValueDiscarded(node)) {
+            return SyntaxFactory.SingleLineIfStatement(
+                SyntaxFactory.IsExpression(left, VisualBasicSyntaxFactory.NothingExpression),
+                SyntaxFactory.SingletonList<StatementSyntax>(SyntaxFactory.SimpleAssignmentStatement(left, right)),
+                null);
+        }
+        return SyntaxFactory.BinaryConditionalExpression(left, CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node)));
+    }
+
+    private bool IsCoalesceAssignmentValueDiscarded(CSSyntax.AssignmentExpressionSyntax node) =>
+        IsReturnValueDiscarded(node) || node.Parent switch {
+            CSSyntax.ForStatementSyntax => true,
+            CSSyntax.ArrowExpressionClauseSyntax arrow => _semanticModel.GetDeclaredSymbol(arrow.Parent) is IMethodSymbol member && ReturnsNoValue(member),
+            CSSyntax.AnonymousFunctionExpressionSyntax lambda => _semanticModel.GetSymbolInfo(lambda).Symbol is IMethodSymbol function && ReturnsNoValue(function),
+            _ => false
+        };
+
+    /// <remarks>
+    /// An async method returning a non-generic Task or ValueTask returns no value either.
+    /// </remarks>
+    private static bool ReturnsNoValue(IMethodSymbol method) =>
+        method.ReturnsVoid
+        || method.IsAsync && method.ReturnType is INamedTypeSymbol { IsGenericType: false, Name: "Task" or "ValueTask" } returnType
+            && returnType.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
+
+    private static bool CanEvaluateTwice(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.IdentifierNameSyntax or CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax => true,
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => CanEvaluateTwice(memberAccess.Expression),
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => CanEvaluateTwice(parenthesized.Expression),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => CanEvaluateTwice(elementAccess.Expression)
+                && elementAccess.ArgumentList.Arguments.All(a => a.Expression is CSSyntax.LiteralExpressionSyntax or CSSyntax.IdentifierNameSyntax),
+            _ => false
+        };
 
     private ExpressionSyntax CreateInlineAssignmentExpression(ExpressionSyntax left, ExpressionSyntax right, INamedTypeSymbol containingType)
     {
