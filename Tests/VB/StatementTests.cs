@@ -1229,6 +1229,131 @@ End Class");
     }
 
     [Fact]
+    public async Task LoopVariableNamedLikeSetterValueIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"class C
+{
+    int total;
+    int[] values = new int[0];
+    public int P
+    {
+        set
+        {
+            foreach (var Value in values) total += Value;
+            total += value;
+        }
+    }
+}", @"Friend Class C
+    Private total As Integer
+    Private values As Integer() = New Integer(-1) {}
+    Public WriteOnly Property P As Integer
+        Set(value As Integer)
+            For Each lValue In values
+                total += lValue
+            Next
+            total += value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task LoopVariableNamedLikeIndexerParameterInSetterIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"class C
+{
+    int total;
+    int[] values = new int[0];
+    public int this[int Index]
+    {
+        set
+        {
+            foreach (var index in values) total += index + Index + value;
+        }
+    }
+}", @"Friend Class C
+    Private total As Integer
+    Private values As Integer() = New Integer(-1) {}
+    Default Public WriteOnly Property Item(Index As Integer) As Integer
+        Set(value As Integer)
+            For Each lIndex In values
+                total += lIndex + Index + value
+            Next
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task LambdaParameterNamedLikeSetterValueIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class C
+{
+    int total;
+    public int P
+    {
+        set
+        {
+            Action<int> add = Value => { total += Value; };
+            add(value);
+        }
+    }
+}", @"Imports System
+
+Friend Class C
+    Private total As Integer
+    Public WriteOnly Property P As Integer
+        Set(value As Integer)
+            Dim add As Action(Of Integer) = Sub(pValue) total += pValue
+            add(value)
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task LoopVariableNamedLikeAddHandlerValueIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class C
+{
+    EventHandler handlers;
+    EventHandler[] all = new EventHandler[0];
+    public event EventHandler E
+    {
+        add
+        {
+            foreach (var Value in all) handlers += Value;
+            handlers += value;
+        }
+        remove { handlers -= value; }
+    }
+}", @"Imports System
+
+Friend Class C
+    Private handlers As EventHandler
+    Private all As EventHandler() = New EventHandler(-1) {}
+    Public Custom Event E As EventHandler
+        AddHandler(value As EventHandler)
+            For Each lValue In all
+                handlers = [Delegate].Combine(handlers, lValue)
+            Next
+            handlers = [Delegate].Combine(handlers, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            handlers = [Delegate].Remove(handlers, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            handlers?(sender, e)
+        End RaiseEvent
+    End Event
+End Class");
+    }
+
+    [Fact]
     public async Task VariablesWithoutAnotherMeaningStayInferredAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System.Linq;
