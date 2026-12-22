@@ -37,7 +37,7 @@ When asked to "fix bug X" or "implement Y", follow these phases unless told othe
 - Red, green, refactor. Write the failing test first, from the issue's exact repro, and confirm it fails for the right reason.
 - Take inspiration from the existing tests and the shape of the surrounding code.
 - Use both kinds of test where behaviour is at stake (see Tests/Readme.md):
-  - conversion tests (`TestConversionVisualBasicToCSharpAsync`) pin the output. The harness reports compile errors of the syntax tree, but doesn't reparse the text.
+  - conversion tests (`TestConversionVisualBasicToCSharpAsync`) pin the output. The harness reports the compile errors of the converted text.
   - self-verifying tests (`Tests/TestData/SelfVerifyingTests/VBToCS/*.vb`) run the VB and the converted C# and compare results. They also catch text-only compile errors. For evaluation order and side effects, log the calls and assert on the log.
 - Test the interesting edge cases beyond the issue as well: nulls, `Nothing`, side effects, shadowing, nesting.
 - Commits are atomic and each one builds. Do refactors in their own commits before the behaviour change ("pure refactor first, then new code"). Don't mix them.

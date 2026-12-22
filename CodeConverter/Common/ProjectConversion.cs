@@ -186,14 +186,18 @@ public class ProjectConversion
         var firstPassResults = _documentsToConvert.ParallelSelectAwaitAsync(d => FirstPassLoggedAsync(d, phaseProgress), Env.MaxDop, _cancellationToken);
         var (proj1, docs1) = await _projectContentsConverter.GetConvertedProjectAsync(await firstPassResults.ToArraySafeAsync(_cancellationToken));
 
-        var warnings = await GetProjectWarningsAsync(_projectContentsConverter.SourceProject, proj1);
-        if (!string.IsNullOrWhiteSpace(warnings)) {
-            var warningPath = Path.Combine(_projectContentsConverter.SourceProject.GetDirectoryPath(), "ConversionWarnings.txt");
-            yield return new ConversionResult { SourcePathOrNull = warningPath, Exceptions = new[] { warnings } };
-        }
-
         phaseProgress = StartPhase(progress, "Phase 2 of 2:");
         var secondPassResults = proj1.GetDocuments(docs1).ParallelSelectAwaitAsync(d => SecondPassLoggedAsync(d, phaseProgress), Env.MaxDop, _cancellationToken);
+        if (_showCompilationErrors) {
+            var convertedDocuments = await secondPassResults.ToArraySafeAsync(_cancellationToken);
+            var warnings = await GetProjectWarningsAsync(_projectContentsConverter.SourceProject, WithConvertedText(proj1, convertedDocuments));
+            if (!string.IsNullOrWhiteSpace(warnings)) {
+                var warningPath = Path.Combine(_projectContentsConverter.SourceProject.GetDirectoryPath(), "ConversionWarnings.txt");
+                yield return new ConversionResult { SourcePathOrNull = warningPath, Exceptions = new[] { warnings } };
+            }
+            secondPassResults = convertedDocuments.AsAsyncEnumerable();
+        }
+
         await foreach (var result in secondPassResults.SelectSafe(d => CreateConversionResult(d.Output)).WithCancellation(_cancellationToken)) {
             yield return result;
         }
@@ -207,6 +211,19 @@ public class ProjectConversion
     /// and the whole <paramref name="ConvertedRoot"/> it's part of (null if the first pass failed).
     /// </summary>
     private readonly record struct SecondPassResult(WipFileConversion<SyntaxNode> Output, DocumentId DocumentId, SyntaxNode ConvertedRoot);
+
+    /// <summary>
+    /// The project as its converted files will be read back from disk. The first pass project isn't what's output: the second pass can fix or break it,
+    /// and only parsing the text finds a tree that doesn't round-trip.
+    /// </summary>
+    private static Project WithConvertedText(Project firstPassProject, IEnumerable<SecondPassResult> convertedDocuments)
+    {
+        var solution = firstPassProject.Solution;
+        foreach (var converted in convertedDocuments.Where(d => d.ConvertedRoot != null)) {
+            solution = solution.WithDocumentText(converted.DocumentId, SourceText.From(converted.ConvertedRoot.ToFullString()));
+        }
+        return solution.GetProject(firstPassProject.Id);
+    }
 
     private ConversionResult CreateConversionResult(WipFileConversion<SyntaxNode> r)
     {
@@ -247,7 +264,7 @@ public class ProjectConversion
                 selectedNode = _projectContentsConverter.OptionalOperations.Format(selectedNode, document);
                 if (extraLeadingTrivia.Any(t => !t.IsWhitespaceOrEndOfLine())) selectedNode = selectedNode.WithPrependedLeadingTrivia(extraLeadingTrivia);
                 if (extraTrailingTrivia.Any(t => !t.IsWhitespaceOrEndOfLine())) selectedNode = selectedNode.WithAppendedTrailingTrivia(extraTrailingTrivia);
-                convertedRoot = await document.GetSyntaxRootAsync(_cancellationToken);
+                if (_showCompilationErrors) convertedRoot = _projectContentsConverter.OptionalOperations.Format(await document.GetSyntaxRootAsync(_cancellationToken), document);
             } else {
                 selectedNode = await document.GetSyntaxRootAsync(_cancellationToken);
                 selectedNode = _projectContentsConverter.OptionalOperations.Format(selectedNode, document);

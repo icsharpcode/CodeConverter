@@ -24,10 +24,7 @@ public class MemberTests : ConverterTestBase
             _Text = value
         End Set
     End Property
-End Class
-
-1 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -51,10 +48,7 @@ BC30451: '_Text' is not declared. It may be inaccessible due to its protection l
             End Set
         End Property
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -88,10 +82,7 @@ BC30451: '_Text' is not declared. It may be inaccessible due to its protection l
 End Class
 
 1 source compilation errors:
-CS1597: Semicolon after method or accessor block is not valid
-2 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.
-BC30451: '_Count' is not declared. It may be inaccessible due to its protection level.");
+CS1597: Semicolon after method or accessor block is not valid");
     }
 
     [Fact]
@@ -111,10 +102,7 @@ BC30451: '_Count' is not declared. It may be inaccessible due to its protection 
             _Text = value
         End Set
     End Property
-End Module
-
-1 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.");
+End Module");
     }
 
     [Fact]
@@ -1960,9 +1948,6 @@ internal class Resources
 <Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute()>
 Friend Class Resources
 End Class
-
-1 target compilation errors:
-BC30002: Type 'Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute' is not defined.
 ");
     }
 
@@ -2118,11 +2103,7 @@ Friend Class TestClass
     Public Sub Reset()
         backingField = Nothing
     End Sub
-End Class
-
-2 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
     [Fact]
     public async Task TestCustomEvent_VB11_Async() {
@@ -2156,10 +2137,7 @@ Friend Class TestClass
             End If
         End RaiseEvent
     End Event
-End Class
-
-1 target compilation errors:
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.", conversionOptions: VisualBasic11);
+End Class", conversionOptions: VisualBasic11);
     }
     [Fact]
     public async Task MultilineStringLiteral_VB11_Async() {
@@ -2201,11 +2179,7 @@ Friend Class TestClass
             _backingField?(sender, e)
         End RaiseEvent
     End Event
-End Class
-
-2 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
     [Fact]
     public async Task TestCustomEventUsingFieldEventAsync() {

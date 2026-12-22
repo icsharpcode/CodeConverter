@@ -210,10 +210,7 @@ End Class");
             Return value
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -248,10 +245,7 @@ BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to it
             Return value
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -341,10 +335,7 @@ End Class");
             Return value
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -597,10 +588,7 @@ Friend Class TestClass
             Throw e
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Throw' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -627,10 +615,7 @@ class TestClass2 { }",
 End Class
 
 Friend Class TestClass2
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Throw' is not declared. It may be inaccessible due to its protection level.",
+End Class",
             conversionOptions: EmptyNamespaceOptionStrictOff);
     }
 

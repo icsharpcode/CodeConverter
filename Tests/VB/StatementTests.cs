@@ -1112,7 +1112,6 @@ End Class");
     [Fact]
     public async Task GenericTypeNamedLikeVariableKeepsItsQualifierAsync()
     {
-        // The compilation error is reported for the first pass, before the name is qualified (the self-verifying VariableNameBindingTests compile the result)
         await TestConversionCSharpToVisualBasicAsync(@"class Item<T>
 {
     public static Item<T> Create() { return null; }
@@ -1138,10 +1137,7 @@ Friend Class TestClass
         Dim other = Global.Item(Of String).Create()
         Return other
     End Function
-End Class
-
-1 target compilation errors:
-BC32045: 'item' has no type parameters and so cannot have type arguments.");
+End Class");
     }
 
     [Fact]
