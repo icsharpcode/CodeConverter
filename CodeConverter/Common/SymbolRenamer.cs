@@ -12,12 +12,11 @@ internal static class SymbolRenamer
     {
         var symbolsWithNewNames = toRename.OrderByDescending(x => x.DeclaredAccessibility).ThenByDescending(x => x.Kind == SymbolKind.Parameter || x.Kind == SymbolKind.Property).Skip(canKeepOne ? 1 :0).Select(tr =>
         {
-            return (Original: tr, NewName: GetNewName(tr, canUse));
+            string newName = NameGenerator.GenerateUniqueName(GetBaseForNewName(tr), canUse);
+            return (Original: tr, NewName: newName);
         });
         return symbolsWithNewNames;
     }
-
-    public static string GetNewName(ISymbol toRename, Func<string, bool> canUse) => NameGenerator.GenerateUniqueName(GetBaseForNewName(toRename), canUse);
 
     public static string GetName(ISymbol m) {
         if (m.CanBeReferencedByName)
