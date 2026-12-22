@@ -1212,8 +1212,16 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         );
     }
 
+    /// <remarks>
+    /// C#'s null-forgiving operator only silences nullable warnings and has no effect at run time, so its operand is converted alone.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-forgiving
+    /// </remarks>
     public override VisualBasicSyntaxNode VisitPostfixUnaryExpression(CSSyntax.PostfixUnaryExpressionSyntax node)
     {
+        if (node.IsKind(CS.SyntaxKind.SuppressNullableWarningExpression)) {
+            return node.Operand.Accept(TriviaConvertingVisitor);
+        }
+
         var kind = CS.CSharpExtensions.Kind(node).ConvertToken(TokenContext.Local);
         if (IsReturnValueDiscarded(node)) {
             return SyntaxFactory.AssignmentStatement(CS.CSharpExtensions.Kind(node).ConvertToken(TokenContext.Local),
