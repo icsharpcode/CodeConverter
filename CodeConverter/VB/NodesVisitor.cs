@@ -54,7 +54,6 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private readonly CommonConversions _commonConversions;
     private readonly NativeIntegerOperators _nativeIntegerOperators;
     private readonly HashSet<string> _addedNames = new();
-    private readonly Dictionary<INamedTypeSymbol, ILookup<string, ISymbol>> _inheritedOverloadableMembers = new(SymbolEqualityComparer.Default);
     private readonly VbMemberNames _vbMemberNames;
 
     private int _placeholder = 1;
@@ -590,21 +589,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     /// <remarks>Compares the names VB declares: an indexer is "this[]" in C#.</remarks>
     private bool HasAccessibleInheritedNamesake(ISymbol member) =>
-        GetAccessibleInheritedOverloadableMembers(member.ContainingType)[_vbMemberNames.Of(member)].Any(m => m.Kind == member.Kind);
-
-    /// <remarks>Cached per type, so a type with many members reads its base types once.</remarks>
-    private ILookup<string, ISymbol> GetAccessibleInheritedOverloadableMembers(INamedTypeSymbol type)
-    {
-        if (!_inheritedOverloadableMembers.TryGetValue(type, out var members)) {
-            IEnumerable<INamedTypeSymbol> inheritedTypes = type.TypeKind == TypeKind.Interface ? type.AllInterfaces : type.GetBaseTypes();
-            members = inheritedTypes
-                .SelectMany(t => t.GetMembers())
-                .Where(m => IsOverloadable(m) && _semanticModel.Compilation.IsSymbolAccessibleWithin(m, type))
-                .ToLookup(_vbMemberNames.Of, CaseInsensitiveComparison.Comparer);
-            _inheritedOverloadableMembers.Add(type, members);
-        }
-        return members;
-    }
+        _vbMemberNames.InheritedMembersByName(member.ContainingType)[_vbMemberNames.Of(member)].Any(m => m.Kind == member.Kind && IsOverloadable(m));
 
     /// <remarks>
     /// PERF: Computational complexity high due to starting with all members and narrowing down
