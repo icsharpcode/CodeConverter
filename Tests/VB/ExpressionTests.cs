@@ -806,6 +806,41 @@ End Class");
     }
 
     [Fact]
+    public async Task NameOfPublicMemberOfPrivateBaseClassBeforeLocalNamedLikeTheTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class TestClass
+{
+    private class Base
+    {
+        public string Name;
+    }
+
+    private class Item : Base
+    {
+        public string TestMethod()
+        {
+            string key = nameof(Name);
+            string item = ""i"";
+            return key + item;
+        }
+    }
+}", @"Public Class TestClass
+    Private Class Base
+        Public Name As String
+    End Class
+
+    Private Class Item
+        Inherits Base
+        Public Function TestMethod() As String
+            Dim key = NameOf(Name)
+            Dim item = ""i""
+            Return key & item
+        End Function
+    End Class
+End Class");
+    }
+
+    [Fact]
     public async Task CallOfDelegateNamedNameOfKeepsCastAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System;

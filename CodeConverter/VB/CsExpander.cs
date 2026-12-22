@@ -56,8 +56,10 @@ internal class CsExpander : ISyntaxExpander
         if (symbol is not { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method }) return expanded;
         if (original != leftMost) return original;
 
-        var isAccessibleAnywhere = semanticModel.Compilation.IsSymbolAccessibleWithin(symbol, semanticModel.Compilation.Assembly);
-        return !isAccessibleAnywhere && expanded is MemberAccessExpressionSyntax qualified && InheritingTypeName(symbol.ContainingType, semanticModel.GetEnclosingSymbol(original.SpanStart)) is { } typeName
+        // A protected internal member is accessible through its declaring type within its assembly
+        var needsInheritingType = symbol.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedAndInternal ||
+            symbol.DeclaredAccessibility == Accessibility.ProtectedOrInternal && !SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, semanticModel.Compilation.Assembly);
+        return needsInheritingType && expanded is MemberAccessExpressionSyntax qualified && InheritingTypeName(symbol.ContainingType, semanticModel.GetEnclosingSymbol(original.SpanStart)) is { } typeName
             ? qualified.WithExpression(typeName)
             : expanded;
     }
