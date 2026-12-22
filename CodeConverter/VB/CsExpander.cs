@@ -39,27 +39,27 @@ internal class CsExpander : ISyntaxExpander
 
     private static ExpressionSyntax OnlyArgument(InvocationExpressionSyntax invocation) => invocation.ArgumentList.Arguments[0].Expression;
 
+    private static ExpressionSyntax NameableOperand(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel) =>
+        NameableOperandWithoutTrivia(WithoutCasts(expanded), original, semanticModel).WithTriviaFrom(expanded);
+
     /// <remarks>
     /// The expansion replaces an alias by the name of its target, and qualifies an instance member with its declaring type. VB allows that for
     /// NameOf(Style.Font), but not for NameOf(Style.Font.Size) (BC30469). A protected member has to be accessed through the current type (BC30389).
     /// </remarks>
-    private static ExpressionSyntax NameableOperand(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel)
+    private static ExpressionSyntax NameableOperandWithoutTrivia(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel)
     {
-        var nameable = WithoutCasts(expanded);
+        if (original is IdentifierNameSyntax name && semanticModel.GetAliasInfo(name) != null) return original;
+
         var leftMost = original.FollowProperty(e => (e as MemberAccessExpressionSyntax)?.Expression).Last();
         var symbolInfo = semanticModel.GetSymbolInfo(leftMost);
         var symbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
-        if (original is IdentifierNameSyntax alias && semanticModel.GetAliasInfo(alias) != null) {
-            nameable = original;
-        } else if (symbol is { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method }) {
-            if (original != leftMost) {
-                nameable = original;
-            } else if (nameable is MemberAccessExpressionSyntax qualified &&
-                symbol.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal) {
-                nameable = qualified.WithExpression(InheritingTypeName(symbol.ContainingType, semanticModel.GetEnclosingSymbol(original.SpanStart)) ?? qualified.Expression);
-            }
-        }
-        return nameable.WithTriviaFrom(expanded);
+        if (symbol is not { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method }) return expanded;
+        if (original != leftMost) return original;
+
+        var isAccessibleAnywhere = semanticModel.Compilation.IsSymbolAccessibleWithin(symbol, semanticModel.Compilation.Assembly);
+        return !isAccessibleAnywhere && expanded is MemberAccessExpressionSyntax qualified && InheritingTypeName(symbol.ContainingType, semanticModel.GetEnclosingSymbol(original.SpanStart)) is { } typeName
+            ? qualified.WithExpression(typeName)
+            : expanded;
     }
 
     /// <returns>The name of the innermost type around the position that inherits from the type, null if that is the type itself</returns>

@@ -836,6 +836,7 @@ End Class");
 public class Base
 {
     protected Font Inherited { get; set; }
+    protected internal Font Shared { get; set; }
     protected void Run() { }
 }
 
@@ -847,7 +848,7 @@ public class Style : Base
     public string TestMethod(Style other)
     {
         return nameof(Font.Size).ToUpper() + nameof(other.Font.Size).ToUpper() + nameof(Default.Size).ToUpper()
-            + nameof(Inherited.Size).ToUpper() + nameof(Inherited).ToUpper() + nameof(Inherited) + nameof(Run).ToUpper();
+            + nameof(Inherited.Size).ToUpper() + nameof(Inherited).ToUpper() + nameof(Inherited) + nameof(Shared) + nameof(Run).ToUpper();
     }
 }", @"Public Class Font
     Public Size As Integer
@@ -855,6 +856,7 @@ End Class
 
 Public Class Base
     Protected Property Inherited As Font
+    Protected Friend Property [Shared] As Font
     Protected Sub Run()
     End Sub
 End Class
@@ -865,7 +867,7 @@ Public Class Style
     Public Shared [Default] As Font
 
     Public Function TestMethod(other As Style) As String
-        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Style.Inherited).ToUpper() & NameOf(Style.Inherited) & NameOf(Run).ToUpper()
+        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Style.Inherited).ToUpper() & NameOf(Style.Inherited) & NameOf(Base.Shared) & NameOf(Run).ToUpper()
     End Function
 End Class");
     }
