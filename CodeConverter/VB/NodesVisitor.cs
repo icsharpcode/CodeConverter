@@ -1780,10 +1780,14 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitAnonymousObjectCreationExpression(CSSyntax.AnonymousObjectCreationExpressionSyntax node)
     {
+        var fields = node.Initializers.Select(i => (FieldInitializerSyntax)i.Accept(TriviaConvertingVisitor)).ToArray();
+        var commas = fields.Skip(1).Select(field => SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.CommaToken, LineBreakBefore(field)));
         return SyntaxFactory.AnonymousObjectCreationExpression(
-            SyntaxFactory.ObjectMemberInitializer(SyntaxFactory.SeparatedList(
-                node.Initializers.Select(i => (FieldInitializerSyntax)i.Accept(TriviaConvertingVisitor))
-            ))
+            SyntaxFactory.ObjectMemberInitializer(
+                SyntaxFactory.Token(SyntaxKind.WithKeyword),
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.OpenBraceToken, fields.Length > 0 ? LineBreakBefore(fields[0]) : SyntaxFactory.TriviaList()),
+                SyntaxFactory.SeparatedList(fields, commas),
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.CarriageReturnLineFeed), SyntaxKind.CloseBraceToken, SyntaxFactory.TriviaList()))
         );
     }
 
@@ -1805,9 +1809,13 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     }
 
     /// <summary>
-    /// Roslyn's VB formatter forces a line break before the dot of a field initializer between elastic trivia, which after Key is a syntax
-    /// error (ElasticTriviaFormattingRule), so neither Key nor the dot has elastic trivia between them.
+    /// Roslyn's VB formatter starts a line at the dot of a named field initializer, and puts the closing brace on a line of its own, where
+    /// the trivia around them is elastic (ElasticTriviaFormattingRule). After Key a line break before the dot is a syntax error, so Key and
+    /// the dot have no elastic trivia, and the line breaks that rule would make are explicit, before Key.
     /// </summary>
+    private static SyntaxTriviaList LineBreakBefore(FieldInitializerSyntax field) =>
+        field is NamedFieldInitializerSyntax ? SyntaxFactory.TriviaList(SyntaxFactory.CarriageReturnLineFeed) : SyntaxFactory.TriviaList(SyntaxFactory.Space);
+
     private static SyntaxToken KeyKeywordWithoutElasticSpace() =>
         SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.ElasticMarker), SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
 

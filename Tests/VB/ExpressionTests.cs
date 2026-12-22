@@ -1126,7 +1126,8 @@ End Class");
     }
 }", @"Public Class C
     Public Function Run(x As Integer) As Object
-        Return New With {Key x, Key .Name = ""a""
+        Return New With {Key x,
+Key .Name = ""a""
         }
     End Function
 End Class");
@@ -1146,8 +1147,10 @@ End Class");
     }
 }", @"Friend Class TestClass
     Private Sub TestMethod(str As String)
-        Dim student2 = New With {Key .FirstName = ""Craig"", Key .LastName = ""Playstead""
-}
+        Dim student2 = New With {
+            Key .FirstName = ""Craig"",
+            Key .LastName = ""Playstead""
+        }
     End Sub
 End Class");
     }
@@ -1537,7 +1540,9 @@ End Sub");
             @"Public Shared Sub Linq40()
     Dim numbers = {5, 4, 1, 3, 9, 8, 6, 7, 2, 0}
 
-    Dim numberGroups = From n In numbers Group n By __groupByKey1__ = n Mod 5 Into g = Group Select New With {Key .Remainder = __groupByKey1__, Key .Numbers = g
+    Dim numberGroups = From n In numbers Group n By __groupByKey1__ = n Mod 5 Into g = Group Select New With {
+Key .Remainder = __groupByKey1__,
+Key .Numbers = g
 }
 
     For Each g In numberGroups
@@ -1593,7 +1598,8 @@ Friend Class Test
 
         Dim products As Product() = GetProductList()
 
-        Dim q = From c In categories Join p In products On c Equals p.Category Select New With {Key .Category = c, Key p.ProductName
+        Dim q = From c In categories Join p In products On c Equals p.Category Select New With {
+Key .Category = c, Key p.ProductName
 }
 
         For Each v In q
@@ -1645,7 +1651,9 @@ BC30451: 'GetProductList' is not declared. It may be inaccessible due to its pro
 
     Dim products = GetProductList()
 
-    Dim q = From c In categories Group Join p In products On c Equals p.Category Into ps = Group Select New With {Key .Category = c, Key .Products = ps
+    Dim q = From c In categories Group Join p In products On c Equals p.Category Into ps = Group Select New With {
+Key .Category = c,
+Key .Products = ps
 }
 
     For Each v In q
