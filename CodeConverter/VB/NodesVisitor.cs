@@ -1972,14 +1972,31 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
         // copy generic constraints
         var clause = FindClauseForParameter(node);
+        if (clause != null && !GetConstraintsWithVbEquivalent(clause).Any()) clause = null;
         return SyntaxFactory.TypeParameter(variance, _commonConversions.ConvertIdentifier(node.Identifier), (TypeParameterConstraintClauseSyntax)clause?.Accept(TriviaConvertingVisitor));
     }
 
     public override VisualBasicSyntaxNode VisitTypeParameterConstraintClause(CSSyntax.TypeParameterConstraintClauseSyntax node)
     {
-        if (node.Constraints.Count == 1)
-            return SyntaxFactory.TypeParameterSingleConstraintClause((ConstraintSyntax)node.Constraints[0].Accept(TriviaConvertingVisitor));
-        return SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(node.Constraints.Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor))));
+        var constraints = GetConstraintsWithVbEquivalent(node).Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor)).ToArray();
+        if (constraints.Length == 1)
+            return SyntaxFactory.TypeParameterSingleConstraintClause(constraints[0]);
+        return SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(constraints));
+    }
+
+    /// <remarks>
+    /// C#'s notnull and default constraints only inform nullable analysis: neither is a constraint in metadata, and VB has no equivalent.
+    /// notnull is a contextual keyword, so it is a type constraint wherever a type of that name is in scope.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/where-generic-type-constraint
+    /// </remarks>
+    private IEnumerable<CSSyntax.TypeParameterConstraintSyntax> GetConstraintsWithVbEquivalent(CSSyntax.TypeParameterConstraintClauseSyntax clause)
+    {
+        var hasNotNullConstraint = _semanticModel.GetSymbolInfo(clause.Name).Symbol is ITypeParameterSymbol { HasNotNullConstraint: true };
+        return clause.Constraints.Where(c => c switch {
+            CSSyntax.DefaultConstraintSyntax => false,
+            CSSyntax.TypeConstraintSyntax { Type: CSSyntax.IdentifierNameSyntax { Identifier.ValueText: "notnull" } } => !hasNotNullConstraint,
+            _ => true
+        });
     }
 
     public override VisualBasicSyntaxNode VisitClassOrStructConstraint(CSSyntax.ClassOrStructConstraintSyntax node)

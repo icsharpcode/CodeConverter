@@ -2654,4 +2654,58 @@ CS0246: The type or namespace name 'Missing' could not be found (are you missing
 1 target compilation errors:
 BC33101: Type 'Missing' must be a value type or a type argument constrained to 'Structure' in order to be used with 'Nullable' or nullable modifier '?'.", expectCompilationErrors: true);
     }
+
+    [Fact]
+    public async Task TestNullableOnlyGenericConstraintsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+public abstract class Repository {
+    public abstract TItem? Find<TItem>(TItem? fallback);
+}
+
+public class EmptyRepository : Repository {
+    public override TItem? Find<TItem>(TItem? fallback) where TItem : default => fallback;
+}
+
+public class Cache<TKey, TValue, TOwner>
+    where TKey : notnull
+    where TValue : notnull, IComparable?, new()
+    where TOwner : class?, IDisposable {
+    public delegate TResult Loader<TResult>(TKey key) where TResult : notnull;
+    public static TResult Load<TResult>(TKey key, TResult value) where TResult : notnull => value;
+}", @"Imports System
+
+Public MustInherit Class Repository
+    Public MustOverride Function Find(Of TItem)(fallback As TItem) As TItem
+End Class
+
+Public Class EmptyRepository
+    Inherits Repository
+    Public Overrides Function Find(Of TItem)(fallback As TItem) As TItem
+        Return fallback
+    End Function
+End Class
+
+Public Class Cache(Of TKey, TValue As {IComparable, New}, TOwner As {Class, IDisposable})
+    Public Delegate Function Loader(Of TResult)(key As TKey) As TResult
+    Public Shared Function Load(Of TResult)(key As TKey, value As TResult) As TResult
+        Return value
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestGenericConstraintToTypeNamedNotNullAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class notnull { }
+
+public class Holder<T> where T : notnull { }", @"Public Class notnull
+End Class
+
+Public Class Holder(Of T As notnull)
+End Class");
+    }
 }
