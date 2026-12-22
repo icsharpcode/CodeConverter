@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Raise only a member holding the event's delegate from the RaiseEvent accessor of a custom event, not e.g. a counter its accessors also assign
 * Add to and remove from a delegate variable with `Delegate.Combine` and `Delegate.Remove` outside an event accessor too (`callback += handler` failed with BC30452), and not for a plain assignment in an accessor, which added its handler twice
 * Escape the name of an event that is a VB keyword (BC30183)
+* Declare a delegate's params parameter as a plain array, which VB requires (BC33009), and pass the arguments of a call in expanded form as an array
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
 * Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`, unless it's protected and VB could bind it to another member
 * Rename an explicit interface implementation whose name would hide an inherited member, e.g. `Equals1` for `IEquatable(Of T).Equals`, numbering such names per type
