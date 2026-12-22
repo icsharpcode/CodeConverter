@@ -89,14 +89,14 @@ public class NullArgumentOverloadTests
     [Fact]
     public static void NullPicksTheSameOverloadAsInCSharp()
     {
-        var target = new Target("a", "b");
-        Assert.Equal("object", target.Chosen);
+        var instance = new Target("a", "b");
+        Assert.Equal("object", instance.Chosen);
         Assert.Equal("object", new Derived().Chosen);
         Assert.Equal("object", Target.F(null));
         Assert.Equal("object", Target.F(o: null));
         Assert.Equal("object", Target.F((null)));
         Assert.Equal("int?", Target.N(null));
-        Assert.Equal("object", target[null]);
+        Assert.Equal("object", instance[null]);
         Assert.Equal("null array", Target.P(null));
         Assert.Equal("object", new Bag { null }.Last);
         Assert.Equal("object", new Generic<int>().Add(null));
@@ -107,8 +107,8 @@ public class NullArgumentOverloadTests
     public static void NullInConstructorCallPicksTheSameOverloadAsInCSharp()
     {
         Assert.Equal("object", new Target(null).Chosen);
-        var target = new Target(null);
-        Assert.Equal("object", target.Chosen);
+        var constructed = new Target(null);
+        Assert.Equal("object", constructed.Chosen);
         Assert.Equal("object", new Target((object)1).Chosen);
         Assert.Equal("object", new Target((long)1).Chosen);
         Assert.Equal("int", new Target((int)1L).Chosen);
@@ -121,6 +121,7 @@ public class NullArgumentOverloadTests
         Assert.Equal("object, 3 strings", new Target(null, null, null, null).Chosen);
         Assert.Equal("5 strings", new Target(null, null, null, null, null).Chosen);
         Assert.Equal("string", Target.LastNeedsCast(null, null));
+        Assert.Equal("object, string", Target.TwoNulls(null, null));
         Assert.Equal("object", Target.FirstNeedsCast(null, null, null));
         Assert.Equal("string", Target.BothNeedCast(null, null, null, null));
         Assert.Equal("params", Target.Expanded("a", null, null, null));
@@ -131,11 +132,10 @@ public class NullArgumentOverloadTests
     {
         Assert.Equal("params", Target.X("a", null));
         Assert.Equal("string", Target.T((null, 1)));
-        Assert.Equal("object, string", Target.TwoNulls(null, null));
-        var target = new Target(1);
+        var instance = new Target(1);
         object args = "not raised";
-        target.Raised += (sender, e) => args = e;
-        target.Raise();
+        instance.Raised += (sender, e) => args = e;
+        instance.Raise();
         Assert.Null(args);
     }
 

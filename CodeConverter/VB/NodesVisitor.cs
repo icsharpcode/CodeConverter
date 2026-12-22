@@ -1102,6 +1102,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitParenthesizedExpression(CSSyntax.ParenthesizedExpressionSyntax node)
     {
+        // A typed Nothing that must stay isn't simplified, so neither would the parentheses around it be
+        if (node.Expression.SkipIntoParens().IsKind(CS.SyntaxKind.NullLiteralExpression)) return node.Expression.Accept(TriviaConvertingVisitor);
         return node.Expression.Accept(TriviaConvertingVisitor)
             .TypeSwitch<VisualBasicSyntaxNode, AssignmentStatementSyntax, CTypeExpressionSyntax, TryCastExpressionSyntax, ExpressionSyntax, VisualBasicSyntaxNode>(
                 statement => {

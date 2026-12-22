@@ -1,4 +1,5 @@
 ﻿using System.Threading.Tasks;
+using ICSharpCode.CodeConverter.VB;
 using ICSharpCode.CodeConverter.Tests.TestRunners;
 using Xunit;
 
@@ -879,7 +880,7 @@ End Class
 Public Class C1
 End Class
 
-<A(Nothing, Nothing)>
+<A(Nothing, DirectCast(Nothing, Type))>
 Public Class C2
 End Class
 
@@ -968,5 +969,27 @@ End Class");
         Return LastNeedsCast(Nothing, DirectCast(Nothing, String)) & FirstNeedsCast(DirectCast(Nothing, Object), Nothing, Nothing) & BothNeedCast(DirectCast(Nothing, String), DirectCast(Nothing, String), Nothing, Nothing) & Expanded(""a"", Nothing, Nothing, DirectCast(Nothing, String))
     End Function
 End Class");
+    }
+
+    /// <summary>
+    /// Roslyn reduces Usage.Target.F to a name that binds to the local declared after it (BC32000, which isn't this test's subject).
+    /// Its cast reducer then finds no parameter for the argument of a call that bound before the reduction, and throws for a cast of Nothing.
+    /// </summary>
+    [Fact]
+    public async Task NullArgumentOfCallThatStopsBindingDuringReductionAsync() {
+        var convertedCode = await ConvertAsync<CSToVBConversion>(@"public class Usage {
+    public class Target {
+        public static string F(string s, string t) { return ""string""; }
+        public static string F(string s, int i) { return ""int""; }
+    }
+    public static string Run() {
+        var chosen = Target.F(null, null);
+        var target = new Target();
+        return chosen;
+    }
+}");
+
+        Assert.DoesNotContain("reduction failed", convertedCode);
+        Assert.Contains("Dim chosen = Target.F(Nothing, DirectCast(Nothing, String))", convertedCode);
     }
 }

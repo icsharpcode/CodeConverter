@@ -5,21 +5,22 @@ namespace ICSharpCode.CodeConverter.Common;
 /// <summary>
 /// Judges the casts in VB arguments that Roslyn's VB cast reducer gets wrong, before the simplifier sees them:
 /// <list type="bullet">
-/// <item>A cast of Nothing in an argument whose parameter Roslyn can't determine throws a NullReferenceException in
-/// CastAnalyzer.CastPassedToParamArrayDefinitelyCantBeRemoved, which fails the simplification of the whole file.
-/// ArgumentSyntaxExtensions.DetermineParameter finds no parameter for a tuple element, a RaiseEvent argument,
-/// an argument in the expanded form of a ParamArray, or a call that doesn't bind to exactly one symbol.</item>
+/// <item>A cast of Nothing in an argument throws a NullReferenceException in CastAnalyzer.CastPassedToParamArrayDefinitelyCantBeRemoved
+/// when Roslyn finds no parameter for the argument, which fails the simplification of the whole file. That's so for a tuple element,
+/// a RaiseEvent argument, an argument in the expanded form of a ParamArray, and any call that doesn't bind to exactly one symbol,
+/// which can come about during the reduction itself (e.g. a name reduced to one that binds to something else). So no such cast is left to Roslyn.</item>
+/// <item>A cast of Nothing in an attribute argument is removed even when the attribute's constructor is ambiguous without it.</item>
 /// <item>A cast in a constructor argument is removed even when another constructor is called without it, because
 /// SpeculationAnalyzer.ExpressionMightReferenceMember doesn't cover an object creation.</item>
 /// </list>
-/// The casts of a call are judged one at a time in source order, as Roslyn's reducer does for an invocation: a cast goes when the call
-/// binds to the same member without it and without the ones that went before it. One binding per cast keeps this linear.
+/// The casts of a call are judged one at a time in source order: a cast goes when the call binds to the same member without it
+/// and without the ones that went before it. One binding per cast keeps this linear.
 /// What stays is enough for the member C# chose, but isn't always the smallest set: a cast kept early isn't tried again
-/// after a later one went, and another order could keep fewer. Roslyn judges an attribute's casts itself, and keeps more of them.
+/// after a later one went, and another order could keep fewer.
 /// https://github.com/dotnet/roslyn/blob/main/src/Workspaces/SharedUtilitiesAndExtensions/Compiler/VisualBasic/Utilities/CastAnalyzer.vb
 /// </summary>
 /// <remarks>
-/// A constructor argument cast that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long).
+/// A constructor argument cast of another value that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long).
 /// The casts after it are judged as if it went. Should the call bind differently when Roslyn keeps them all, every cast of the call is kept.
 /// </remarks>
 internal class VbArgumentCastReduction
@@ -32,7 +33,7 @@ internal class VbArgumentCastReduction
         CastsToKeep = castsToKeep;
     }
 
-    /// <summary>Casts to remove here, since the simplifier can't be given them</summary>
+    /// <summary>Casts of Nothing to remove here, since the simplifier can't be given them</summary>
     public ImmutableHashSet<SyntaxNode> RedundantCasts { get; }
 
     /// <summary>Casts the simplifier mustn't be given. SyntaxGenerator annotates the casts it creates for simplification.</summary>
@@ -45,17 +46,17 @@ internal class VbArgumentCastReduction
 
         var argumentCasts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>()
             .Where(e => GetCastOperandOrNull(e) != null && GetArgumentOrNull(e) != null).ToArray();
-        var nothingCastsToJudgeHere = argumentCasts
-            .Where(c => GetCastOperandOrNull(c).SkipIntoParens().IsKind(VBasic.SyntaxKind.NothingLiteralExpression) && !RoslynCanDetermineParameter(GetArgumentOrNull(c), semanticModel, cancellationToken))
+        var nothingCasts = argumentCasts
+            .Where(c => GetCastOperandOrNull(c).SkipIntoParens().IsKind(VBasic.SyntaxKind.NothingLiteralExpression))
             .ToImmutableHashSet();
-        var castsToJudge = argumentCasts.Where(c => nothingCastsToJudgeHere.Contains(c) || IsConstructorArgument(c));
+        var castsToJudge = argumentCasts.Where(c => nothingCasts.Contains(c) || IsConstructorArgument(c));
 
         foreach (var castsInCall in castsToJudge.GroupBy(c => GetCallOrNull(GetArgumentOrNull(c)))) {
             var removedHere = new List<VBSyntax.ExpressionSyntax>();
             var leftToRoslyn = new List<VBSyntax.ExpressionSyntax>();
             foreach (var cast in castsInCall) {
-                bool judgedHere = nothingCastsToJudgeHere.Contains(cast);
-                bool redundant = castsInCall.Key != null && (!judgedHere || NothingStaysNullWithoutCast(cast, semanticModel, cancellationToken))
+                bool judgedHere = nothingCasts.Contains(cast);
+                bool redundant = castsInCall.Key != null && (!judgedHere || NothingKeepsItsValueWithoutCast(cast, castsInCall.Key, semanticModel, cancellationToken))
                     && BindsToSameSymbolWithout(castsInCall.Key, removedHere.Concat(leftToRoslyn).Append(cast).ToArray(), semanticModel, cancellationToken);
                 if (!redundant) castsToKeep.Add(cast);
                 else if (judgedHere) removedHere.Add(cast);
@@ -93,19 +94,6 @@ internal class VbArgumentCastReduction
     private static VBSyntax.ArgumentSyntax GetArgumentOrNull(VBSyntax.ExpressionSyntax expression) =>
         expression.OutermostParenthesizedOrSelf().Parent as VBSyntax.ArgumentSyntax;
 
-    /// <remarks>Mirrors Roslyn's ArgumentSyntaxExtensions.DetermineParameter as the cast reducer calls it</remarks>
-    private static bool RoslynCanDetermineParameter(VBSyntax.ArgumentSyntax argument, SemanticModel semanticModel, CancellationToken cancellationToken)
-    {
-        if (argument.Parent is not VBSyntax.ArgumentListSyntax argumentList) return false;
-        var symbolInfo = semanticModel.GetSymbolInfo(argumentList.Parent, cancellationToken);
-        var symbols = symbolInfo.Symbol != null ? ImmutableArray.Create(symbolInfo.Symbol) : symbolInfo.CandidateSymbols;
-        if (symbols.Length != 1) return false;
-        var parameters = symbols[0].GetParameters();
-        return argument is VBSyntax.SimpleArgumentSyntax { NameColonEquals: { } nameColonEquals }
-            ? parameters.Any(p => p.Name == nameColonEquals.Name.Identifier.ValueText)
-            : argumentList.Arguments.IndexOf(argument) < parameters.Length;
-    }
-
     /// <summary>The invocation, object creation, attribute or RaiseEvent statement the argument is passed to, also as an element of a tuple</summary>
     private static SyntaxNode GetCallOrNull(VBSyntax.ArgumentSyntax argument)
     {
@@ -118,19 +106,51 @@ internal class VbArgumentCastReduction
 
     /// <summary>
     /// Nothing is the default value of the type it's converted to, e.g. CInt(Nothing) is 0 for an Object parameter, which a bare Nothing isn't.
+    /// For a ParamArray, a bare Nothing is the array itself rather than its one element.
     /// </summary>
-    private static bool NothingStaysNullWithoutCast(VBSyntax.ExpressionSyntax cast, SemanticModel semanticModel, CancellationToken cancellationToken) =>
-        semanticModel.GetTypeInfo(cast, cancellationToken).Type is { TypeKind: not TypeKind.Error } castType && (castType.IsReferenceType || castType.IsNullableType());
+    private static bool NothingKeepsItsValueWithoutCast(VBSyntax.ExpressionSyntax cast, SyntaxNode call, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        if (semanticModel.GetTypeInfo(cast, cancellationToken).Type is not { TypeKind: not TypeKind.Error } castType) return false;
+        var argument = GetArgumentOrNull(cast);
+        var arguments = (argument.Parent as VBSyntax.ArgumentListSyntax)?.Arguments ?? default;
+        var parameters = semanticModel.GetSymbolInfo(call, cancellationToken).Symbol?.GetParameters() ?? ImmutableArray<IParameterSymbol>.Empty;
+        bool isNamed = argument is VBSyntax.SimpleArgumentSyntax { NameColonEquals: not null };
+        var parameter = isNamed
+            ? parameters.FirstOrDefault(p => CaseInsensitiveComparison.Equals(p.Name, ((VBSyntax.SimpleArgumentSyntax)argument).NameColonEquals.Name.Identifier.ValueText))
+            : parameters.ElementAtOrDefault(Math.Min(arguments.IndexOf(argument), parameters.Length - 1));
+        var typeWithoutCast = parameter?.Type;
+        if (parameter is { IsParams: true, Type: IArrayTypeSymbol paramArrayType } && !SymbolEqualityComparer.Default.Equals(castType, paramArrayType)) {
+            bool isOnlyElement = isNamed || arguments.Count == parameters.Length;
+            if (isOnlyElement) return false;
+            typeWithoutCast = paramArrayType.ElementType;
+        }
+        return castType.IsReferenceType || castType.IsNullableType() || SymbolEqualityComparer.Default.Equals(castType, typeWithoutCast);
+    }
 
     /// <remarks>An event has one signature, so there's no other one for its arguments to choose</remarks>
     private static bool BindsToSameSymbolWithout(SyntaxNode call, IReadOnlyCollection<VBSyntax.ExpressionSyntax> casts, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
         if (call is VBSyntax.RaiseEventStatementSyntax) return true;
         if (semanticModel.GetSymbolInfo(call, cancellationToken).Symbol is not { } symbol) return false;
-        var callWithoutCasts = call.ReplaceNodes(casts, (_, cast) => WithoutCast(cast));
+        var callWithoutCasts = WithConditionalAccessReceiver(call.ReplaceNodes(casts, (_, cast) => WithoutCast(cast)), call);
         var symbolWithoutCasts = callWithoutCasts is VBSyntax.AttributeSyntax attribute
             ? VBasic.VisualBasicExtensions.GetSpeculativeSymbolInfo(semanticModel, call.SpanStart, attribute).Symbol
             : semanticModel.GetSpeculativeSymbolInfo(call.SpanStart, callWithoutCasts, SpeculativeBindingOption.BindAsExpression).Symbol;
         return SymbolEqualityComparer.Default.Equals(symbol, symbolWithoutCasts);
+    }
+
+    /// <summary>
+    /// The call in <c>x?.M(a)</c> is <c>.M(a)</c>, which doesn't bind on its own, so it's bound as <c>x.M(a)</c>.
+    /// That finds no member where the receiver is a nullable value type, and the casts stay.
+    /// </summary>
+    private static SyntaxNode WithConditionalAccessReceiver(SyntaxNode callWithoutCasts, SyntaxNode call)
+    {
+        var implicitReceiverAccess = callWithoutCasts.DescendantNodesAndSelf(n => n is not VBSyntax.ArgumentListSyntax).FirstOrDefault(n =>
+            n is VBSyntax.MemberAccessExpressionSyntax { Expression: null } or VBSyntax.InvocationExpressionSyntax { Expression: null });
+        var receiver = call.Ancestors().OfType<VBSyntax.ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression;
+        if (implicitReceiverAccess == null || receiver == null) return callWithoutCasts;
+        return callWithoutCasts.ReplaceNode(implicitReceiverAccess, implicitReceiverAccess is VBSyntax.MemberAccessExpressionSyntax memberAccess
+            ? memberAccess.WithExpression(receiver)
+            : ((VBSyntax.InvocationExpressionSyntax)implicitReceiverAccess).WithExpression(receiver));
     }
 }
