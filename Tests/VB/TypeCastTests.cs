@@ -1034,6 +1034,7 @@ End Class");
     [Fact]
     public async Task NullArgumentOfCallThatDoesNotBindInVbAsync() {
         var convertedCode = await ConvertAsync<CSToVBConversion>(@"#nullable enable
+using System.Collections.Generic;
 public class Base {
     public Base(string? s) { }
 }
@@ -1045,6 +1046,8 @@ public class Target : Base {
     public string this[string? s] { get { return ""indexer""; } }
     public static string Run(Target t) {
         var created = new Target(null);
+        var list = new List<string?> { null };
+        var dictionary = new Dictionary<string, string?> { { ""a"", null } };
         return OnlyOne(null) + Target.OnlyOne(null) + t[null] + ByArity(null) + ByArity(null, 1) + OnlyOne(default);
     }
 }");
@@ -1052,6 +1055,54 @@ public class Target : Base {
         Assert.DoesNotContain("reduction failed", convertedCode);
         Assert.DoesNotContain("DirectCast(Nothing", convertedCode);
         Assert.DoesNotContain("CType(Nothing", convertedCode);
+    }
+
+    [Fact]
+    public async Task NullArgumentWhereReceiverTypeDecidesTheCandidatesAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Base {
+    public string Inherited(object o) { return ""object""; }
+    public static string Shared(object o) { return ""object""; }
+}
+public class Target : Base {
+    public string Inherited(int i) { return ""int""; }
+    public static string Shared(int i, int j = 0) { return ""int""; }
+    public string byCase(object o) { return ""object""; }
+    public string ByCase(int i) { return ""int""; }
+    public string Run(Func<string, string> callback, Base b) {
+        return Inherited(null) + this.Inherited(null) + b.Inherited(null) + Shared(null) + Base.Shared(null) + callback(null) + byCase(null);
+    }
+}",
+            @"Imports System
+
+Public Class Base
+    Public Function Inherited(o As Object) As String
+        Return ""object""
+    End Function
+    Public Shared Function [Shared](o As Object) As String
+        Return ""object""
+    End Function
+End Class
+
+Public Class Target
+    Inherits Base
+    Public Overloads Function Inherited(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Overloads Function [Shared](i As Integer, Optional j As Integer = 0) As String
+        Return ""int""
+    End Function
+    Public Function byCase(o As Object) As String
+        Return ""object""
+    End Function
+    Public Function ByCase(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Function Run(callback As Func(Of String, String), b As Base) As String
+        Return MyBase.Inherited(Nothing) & Inherited(DirectCast(Nothing, Object)) & b.Inherited(Nothing) & Base.Shared(Nothing) & Base.Shared(Nothing) & callback(Nothing) & byCase(DirectCast(Nothing, Object))
+    End Function
+End Class");
     }
 
     [Fact]
