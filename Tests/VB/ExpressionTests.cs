@@ -1200,10 +1200,14 @@ BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to it
         _items[Next()] ??= ""item"";
         Parent.Name ??= ""name"";
     }
+
+    public string GetName() { return Name ??= ""name""; }
 }");
 
         Assert.Contains("A ??= whose target may have side effects is not supported", convertedCode);
+        Assert.Contains("A ??= on a property or indexer whose value is used is not supported", convertedCode);
         Assert.DoesNotContain("Is Nothing Then", convertedCode);
+        Assert.DoesNotContain("__Assign", convertedCode);
     }
 
     [Fact]

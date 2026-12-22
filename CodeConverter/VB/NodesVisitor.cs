@@ -1273,6 +1273,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 SyntaxFactory.SingletonList<StatementSyntax>(SyntaxFactory.SimpleAssignmentStatement(left, right)),
                 null);
         }
+        if (!IsVariable(node.Left)) {
+            throw new NotSupportedException("A ??= on a property or indexer whose value is used is not supported");
+        }
         ExpressionSyntax assigned = CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node));
         if (IsNullableValueTypeUnwrapped(node)) {
             assigned = SyntaxFactory.SimpleMemberAccessExpression(assigned, SyntaxFactory.IdentifierName(nameof(Nullable<int>.Value)));
@@ -1296,7 +1299,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     /// <summary>
     /// The same location without side effects: locals, parameters, fields, types, this and base along the way,
-    /// a property only as the accessed member (its getter and setter run as often as in C#), and constant or local indices.
+    /// a property only as the accessed member, and constant or local indices.
     /// </summary>
     private bool CanEvaluateTwice(CSSyntax.ExpressionSyntax target) =>
         target switch {
@@ -1306,6 +1309,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             CSSyntax.MemberAccessExpressionSyntax memberAccess => IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol or IPropertySymbol,
             CSSyntax.SimpleNameSyntax => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol,
             _ => false
+        };
+
+    /// <remarks>
+    /// The value form passes the target ByRef after reading it, and VB reads a property passed ByRef once more,
+    /// so only a variable keeps C#'s single read.
+    /// </remarks>
+    private bool IsVariable(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => IsVariable(parenthesized.Expression),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => _semanticModel.GetTypeInfo(elementAccess.Expression).Type is IArrayTypeSymbol,
+            _ => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol
         };
 
     private bool IsRepeatableReceiver(CSSyntax.ExpressionSyntax receiver) =>
