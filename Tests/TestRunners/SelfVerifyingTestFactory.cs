@@ -71,6 +71,8 @@ internal class SelfVerifyingTestFactory
     private static Dictionary<string, NamedTest> GetConvertedNamedFacts<TTargetCompiler>(List<NamedTest> runnableTestsInSource, ConversionResult convertedText)
         where TTargetCompiler : ICompiler, new()
     {
+        // A failed simplification leaves every cast and qualified name in place, which runs, but isn't the output being tested
+        Assert.Empty(convertedText.Exceptions);
         string code = convertedText.ConvertedCode;
         var targetCompiler = new TTargetCompiler();
         var compiledTarget = targetCompiler.AssemblyFromCode(targetCompiler.CreateTree(code), AdditionalReferences);

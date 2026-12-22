@@ -1033,11 +1033,13 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     public override VisualBasicSyntaxNode VisitLiteralExpression(CSSyntax.LiteralExpressionSyntax node)
     {
         if (node.IsKind(CS.SyntaxKind.DefaultLiteralExpression)) {
-            return CreateTypedNothing(node);
+            var defaultValue = node.OutermostParenthesizedOrNullForgivingOrSelf();
+            bool getsItsTypeAnyway = defaultValue.Parent is CSSyntax.CastExpressionSyntax || IsPassedToMember(defaultValue) && !VbMayHaveOtherMemberToCall(defaultValue);
+            return getsItsTypeAnyway ? VisualBasicSyntaxFactory.NothingExpression : CreateTypedNothing(defaultValue);
         }
 
         if (node.IsKind(CS.SyntaxKind.NullLiteralExpression)) {
-            return VisualBasicSyntaxFactory.NothingExpression;
+            return ConvertNullLiteral(node);
         }
 
         if (node.IsKind(CS.SyntaxKind.StringLiteralExpression) && CS.CSharpExtensions.IsVerbatimStringLiteral(node.Token) && (int)LanguageVersion >= 14) {
@@ -1102,6 +1104,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitParenthesizedExpression(CSSyntax.ParenthesizedExpressionSyntax node)
     {
+        // A typed Nothing that must stay isn't simplified, so neither would the parentheses around it be
+        if (IsNullLiteral(node.Expression)) return node.Expression.Accept(TriviaConvertingVisitor);
         return node.Expression.Accept(TriviaConvertingVisitor)
             .TypeSwitch<VisualBasicSyntaxNode, AssignmentStatementSyntax, CTypeExpressionSyntax, TryCastExpressionSyntax, ExpressionSyntax, VisualBasicSyntaxNode>(
                 statement => {
@@ -1436,6 +1440,93 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         return CreateTypedNothing(node);
     }
+
+    /// <summary>
+    /// C# null doesn't convert to a non-nullable value type, but VB's Nothing converts to any type, and VB overload resolution
+    /// prefers a value type over Object or over its Nullable, so an untyped Nothing passed to a member can pick another overload
+    /// than C# did. Like a default literal, it gets the type C# gave it, and the casts that change nothing are removed after the conversion
+    /// (see <see cref="VbArgumentCastReduction"/>), which needs the VB call to bind. So it gets none where there's nothing to choose between.
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/procedures/overload-resolution
+    /// </summary>
+    private VisualBasicSyntaxNode ConvertNullLiteral(CSSyntax.LiteralExpressionSyntax node)
+    {
+        var nullValue = node.OutermostParenthesizedOrNullForgivingOrSelf();
+        var type = _semanticModel.GetTypeInfo(nullValue).ConvertedType;
+        if (type is IDynamicTypeSymbol) type = _semanticModel.Compilation.ObjectType;
+        var nothing = VisualBasicSyntaxFactory.NothingExpression;
+        var passedValue = OutermostTupleOrSelf(nullValue);
+        return IsPassedToMember(passedValue) && CanBeNamedInVb(type) && VbMayHaveOtherMemberToCall(passedValue)
+            ? (VisualBasicSyntaxNode)_commonConversions.VbSyntaxGenerator.CastExpression(type, nothing) : nothing;
+    }
+
+    /// <remarks>An element of a tuple is passed where its tuple is: a tuple has no parameter for its element, though it's an ArgumentSyntax too</remarks>
+    private static CSSyntax.ExpressionSyntax OutermostTupleOrSelf(CSSyntax.ExpressionSyntax value)
+    {
+        while (value.Parent is CSSyntax.ArgumentSyntax { Parent: CSSyntax.TupleExpressionSyntax tuple }) {
+            value = tuple.OutermostParenthesizedOrNullForgivingOrSelf();
+        }
+        return value;
+    }
+
+    private static bool IsPassedToMember(CSSyntax.ExpressionSyntax value) =>
+        value.Parent is CSSyntax.ArgumentSyntax or CSSyntax.AttributeArgumentSyntax { NameEquals: null }
+        || value.Parent.IsKind(CS.SyntaxKind.CollectionInitializerExpression)
+        || value.Parent.IsKind(CS.SyntaxKind.ComplexElementInitializerExpression);
+
+    /// <summary>
+    /// Whether VB could see a second member with the name of the one C# called with <paramref name="passedValue"/>: another constructor
+    /// or indexer of the type, or another method that a lookup in the receiver's type finds, whose name differs at most in case
+    /// (one method of a generic interface counts once for each construction that's inherited, which have different parameter types).
+    /// Where that isn't worked out here, it's assumed.
+    /// </summary>
+    private bool VbMayHaveOtherMemberToCall(CSSyntax.ExpressionSyntax passedValue)
+    {
+        var call = passedValue.Parent is CSSyntax.ArgumentSyntax or CSSyntax.AttributeArgumentSyntax ? passedValue.Parent.Parent?.Parent : null;
+        var collectionElement = passedValue.Parent.IsKind(CS.SyntaxKind.ComplexElementInitializerExpression) ? (CSSyntax.ExpressionSyntax)passedValue.Parent : passedValue;
+        var called = call != null ? _semanticModel.GetSymbolInfo(call).Symbol : CS.CSharpExtensions.GetCollectionInitializerSymbolInfo(_semanticModel, collectionElement).Symbol;
+        switch (called) {
+            case IMethodSymbol { MethodKind: MethodKind.Constructor } constructor:
+                return constructor.ContainingType.InstanceConstructors.Length > 1;
+            case IMethodSymbol { MethodKind: MethodKind.DelegateInvoke or MethodKind.LocalFunction }:
+                return false;
+            case IMethodSymbol { IsExtensionMethod: true }:
+                // VB sees the extension methods of the imports of the project and of every namespace block of the file, which a lookup here doesn't find
+                return true;
+            case IMethodSymbol method:
+                var receiverTypes = GetTypesVbLooksUpMethodIn(call ?? collectionElement.Parent, method);
+                return receiverTypes.Any(t => t == null || t.TypeKind is TypeKind.Error or TypeKind.Dynamic) || receiverTypes
+                    .SelectMany(t => _semanticModel.LookupSymbols(passedValue.SpanStart, t, includeReducedExtensionMethods: true))
+                    .Where(m => m is IMethodSymbol && CaseInsensitiveComparison.Equals(m.Name, method.Name))
+                    .Distinct<ISymbol>(SymbolEqualityComparer.Default).Count() != 1;
+            case IPropertySymbol when call is CSSyntax.ElementAccessExpressionSyntax elementAccess:
+                return CS.CSharpExtensions.GetIndexerGroup(_semanticModel, elementAccess.Expression).Length > 1;
+            default:
+                return true;
+        }
+    }
+
+    /// <returns>A null type where the receiver isn't worked out</returns>
+    private ITypeSymbol[] GetTypesVbLooksUpMethodIn(SyntaxNode callOrCollectionInitializer, IMethodSymbol method) => callOrCollectionInitializer switch {
+        CSSyntax.InvocationExpressionSyntax { Expression: CSSyntax.MemberAccessExpressionSyntax memberAccess } => new[] { _semanticModel.GetTypeInfo(memberAccess.Expression).Type },
+        CSSyntax.InvocationExpressionSyntax { Expression: CSSyntax.SimpleNameSyntax } invocation =>
+            new ITypeSymbol[] { _semanticModel.GetEnclosingSymbol(invocation.SpanStart)?.ContainingType, method.ContainingType },
+        CSSyntax.InitializerExpressionSyntax { Parent: CSSyntax.BaseObjectCreationExpressionSyntax creation } => new[] { _semanticModel.GetTypeInfo(creation).Type },
+        _ => new ITypeSymbol[] { null }
+    };
+
+    /// <remarks>
+    /// VB can't name an anonymous type or a pointer, and the converter doesn't convert dynamic. A dynamic parameter is Object to VB
+    /// (C# marks it with DynamicAttribute), so the caller casts to Object instead.
+    /// </remarks>
+    private static bool CanBeNamedInVb(ITypeSymbol type) =>
+        type is not (null or IPointerTypeSymbol or IFunctionPointerTypeSymbol) && !type.ContainsAnonymousType() && !ContainsDynamic(type);
+
+    private static bool ContainsDynamic(ITypeSymbol type) => type switch {
+        IDynamicTypeSymbol => true,
+        IArrayTypeSymbol array => ContainsDynamic(array.ElementType),
+        INamedTypeSymbol named => named.GetAllTypeArguments().Any(ContainsDynamic),
+        _ => false
+    };
 
     private VisualBasicSyntaxNode CreateTypedNothing(CSSyntax.ExpressionSyntax node)
     {
