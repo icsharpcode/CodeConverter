@@ -1194,6 +1194,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// <remarks>
     /// VB has no operator for this (BC30452), and Delegate.Combine evaluates the assigned expression twice. So outside an event accessor,
     /// one that may have side effects is left as an operator for the user to resolve, as is one whose value a lambda returns.
+    /// A property getter is assumed to have none, so that Settings.Current.Changed += handler is converted.
     /// </remarks>
     private bool CanCombineDelegates(CSSyntax.AssignmentExpressionSyntax node)
     {

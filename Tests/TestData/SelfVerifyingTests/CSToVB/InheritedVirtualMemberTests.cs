@@ -6,6 +6,7 @@ public class InheritedVirtualMemberTests
     {
         public virtual string Name { get { return "base"; } }
         public virtual string Show(object o) { return "base " + o; }
+        public virtual string Count(int i) { return "count" + i; }
         public virtual string Text(int i) { return "text" + i; }
         public virtual string Title { get { return "title"; } }
     }
@@ -14,6 +15,8 @@ public class InheritedVirtualMemberTests
     {
         private readonly string title = "field";
         public new string Text { get { return "property"; } }
+        public string Count(ref int i) { i = 100; return "ref"; }
+        public string CallCount() { int i = 3; return Count(i) + i; }
         public string CallText() { return Text(1); }
         public string Show(double d) { return "double"; }
         public string ShowDecimal() { return Show(1m); }
@@ -49,6 +52,7 @@ public class InheritedVirtualMemberTests
         var middle = new Middle();
         Assert.Equal("base 1", middle.ShowDecimal());
         Assert.Equal("text1", middle.CallText());
+        Assert.Equal("count33", middle.CallCount());
     }
 
     [Fact]

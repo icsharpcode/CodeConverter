@@ -31,14 +31,15 @@ internal class CsExpander : ISyntaxExpander
 
     /// <remarks>
     /// VB also finds the type's own members by that name, ignoring case and whether C# could call them. One that isn't an overload hides the inherited member,
-    /// and an overload can be a better match than in C# (Double for a Decimal argument), unless each argument already has its parameter's type.
+    /// and an overload can be a better match than in C# (Double for a Decimal argument), unless each argument already has its parameter's type
+    /// and no parameter is ByRef, which VB doesn't tell apart at the call.
     /// In those cases the member stays qualified with MyBase, which doesn't reach an override but does call the right overload.
     /// </remarks>
     private static bool IsOverridableAndFoundThroughMe(string name, INamedTypeSymbol type, SyntaxNode originalNode, SemanticModel semanticModel)
     {
         if (!type.GetBaseTypes().SelectMany(t => t.GetMembers(name)).Any(m => m.IsVirtual || m.IsOverride || m.IsAbstract)) return false;
         var ownNamesakes = type.GetMembers().Where(m => CaseInsensitiveComparison.Equals(m.Name, name)).ToArray();
-        return ownNamesakes.All(m => m is IMethodSymbol && m.Name == name) &&
+        return ownNamesakes.All(m => m is IMethodSymbol method && m.Name == name && method.Parameters.All(p => p.RefKind == RefKind.None)) &&
             (!ownNamesakes.Any() || originalNode.DescendantNodesAndSelf().OfType<SimpleNameSyntax>()
                 .Where(n => n.Identifier.ValueText == name && !(n.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == n))
                 .All(n => ArgumentsHaveParameterTypes(n, semanticModel)));
@@ -46,7 +47,7 @@ internal class CsExpander : ISyntaxExpander
 
     private static bool ArgumentsHaveParameterTypes(SimpleNameSyntax name, SemanticModel semanticModel) =>
         name.Parent is InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } && semanticModel.GetSymbolInfo(name).Symbol is IMethodSymbol { Parameters: var parameters } &&
-        arguments.Count == parameters.Length && arguments.Zip(parameters, (a, p) => a.NameColon == null && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(a.Expression).Type, p.Type)).All(same => same);
+        arguments.Count == parameters.Length && arguments.Zip(parameters, (a, p) => a.NameColon == null && p.RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(a.Expression).Type, p.Type)).All(same => same);
 
     /// <summary>
     /// Roslyn displays System.IntPtr/UIntPtr with the C# keywords nint/nuint (the same types since C# 11), so the expansion
