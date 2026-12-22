@@ -24,12 +24,14 @@ public class DelegateAssignmentTests
         target.callback += local;
         target.callback += () => log = log + "b";
         target.callback += LogMethod;
+        target.callback += (Action)(() => log = log + "c");
+        target.callback += null;
         target.callback();
         target.callback -= local;
         target.callback -= LogMethod;
         target.callback();
 
-        Assert.Equal("abmb", log);
+        Assert.Equal("abmcbc", log);
     }
 
     [Fact]

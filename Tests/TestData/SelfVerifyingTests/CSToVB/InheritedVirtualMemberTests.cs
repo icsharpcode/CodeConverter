@@ -6,12 +6,17 @@ public class InheritedVirtualMemberTests
     {
         public virtual string Name { get { return "base"; } }
         public virtual string Show(object o) { return "base " + o; }
+        public virtual string Text(int i) { return "text" + i; }
         public virtual string Title { get { return "title"; } }
     }
 
     public class Middle : Base
     {
         private readonly string title = "field";
+        public new string Text { get { return "property"; } }
+        public string CallText() { return Text(1); }
+        public string Show(double d) { return "double"; }
+        public string ShowDecimal() { return Show(1m); }
         public string Show(string s) { return "string, " + Show((object)s); }
         public string NameLength() { return Name + Name.Length; }
         public string ViaBase() { return base.Name; }
@@ -36,6 +41,14 @@ public class InheritedVirtualMemberTests
     {
         Middle middle = new Derived();
         Assert.Equal("string, derived a", middle.Show("a"));
+    }
+
+    [Fact]
+    public static void UnqualifiedCallDoesNotBindToAMemberOnlyVisualBasicWouldPick()
+    {
+        var middle = new Middle();
+        Assert.Equal("base 1", middle.ShowDecimal());
+        Assert.Equal("text1", middle.CallText());
     }
 
     [Fact]

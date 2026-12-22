@@ -2700,6 +2700,36 @@ End Class
 Public Class Holder(Of T As notnull)
 End Class");
     }
+
+    [Fact]
+    public async Task DelegateCompoundAssignmentWithSideEffectsInTargetIsNotDuplicatedAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class C {
+    private Action callback;
+    private C Create() { return new C(); }
+    public void Run(Action action) {
+        callback += action;
+        Create().callback += action;
+    }
+}",
+            @"Imports System
+
+Public Class C
+    Private callback As Action
+    Private Function Create() As C
+        Return New C()
+    End Function
+    Public Sub Run(action As Action)
+        callback = [Delegate].Combine(callback, action)
+        Create().callback += action
+    End Sub
+End Class
+
+1 target compilation errors:
+BC30452: Operator '+' is not defined for types 'Action' and 'Action'.");
+    }
+
     [Fact]
     public async Task CustomEventWithExpressionBodiedAccessorsAsync() {
         await TestConversionCSharpToVisualBasicAsync(

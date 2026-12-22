@@ -25,14 +25,28 @@ internal class CsExpander : ISyntaxExpander
         var addedBases = expandedNode.DescendantNodesAndSelf().OfType<BaseExpressionSyntax>()
             .Where(b => b.Parent is MemberAccessExpressionSyntax parent && parent.HasAnnotation(Simplifier.Annotation)).ToArray();
         if (!addedBases.Any() || semanticModel.GetEnclosingSymbol(originalNode.SpanStart)?.ContainingType is not { } type) return expandedNode;
-        return expandedNode.ReplaceNodes(addedBases.Where(b => IsOverridableAndVisible(((MemberAccessExpressionSyntax)b.Parent).Name.Identifier.ValueText, type)),
+        return expandedNode.ReplaceNodes(addedBases.Where(b => IsOverridableAndFoundThroughMe(((MemberAccessExpressionSyntax)b.Parent).Name.Identifier.ValueText, type, originalNode, semanticModel)),
             (original, _) => SyntaxFactory.ThisExpression().WithTriviaFrom(original));
     }
 
-    /// <remarks>A member of the type whose name differs only by case hides the inherited one in VB, so that is only reachable through MyBase.</remarks>
-    private static bool IsOverridableAndVisible(string name, INamedTypeSymbol type) =>
-        type.GetBaseTypes().SelectMany(t => t.GetMembers(name)).Any(m => m.IsVirtual || m.IsOverride || m.IsAbstract) &&
-        !type.GetMembers().Any(m => m.Name != name && CaseInsensitiveComparison.Equals(m.Name, name));
+    /// <remarks>
+    /// VB also finds the type's own members by that name, ignoring case and whether C# could call them. One that isn't an overload hides the inherited member,
+    /// and an overload can be a better match than in C# (Double for a Decimal argument), unless each argument already has its parameter's type.
+    /// In those cases the member stays qualified with MyBase, which doesn't reach an override but does call the right overload.
+    /// </remarks>
+    private static bool IsOverridableAndFoundThroughMe(string name, INamedTypeSymbol type, SyntaxNode originalNode, SemanticModel semanticModel)
+    {
+        if (!type.GetBaseTypes().SelectMany(t => t.GetMembers(name)).Any(m => m.IsVirtual || m.IsOverride || m.IsAbstract)) return false;
+        var ownNamesakes = type.GetMembers().Where(m => CaseInsensitiveComparison.Equals(m.Name, name)).ToArray();
+        return ownNamesakes.All(m => m is IMethodSymbol && m.Name == name) &&
+            (!ownNamesakes.Any() || originalNode.DescendantNodesAndSelf().OfType<SimpleNameSyntax>()
+                .Where(n => n.Identifier.ValueText == name && !(n.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == n))
+                .All(n => ArgumentsHaveParameterTypes(n, semanticModel)));
+    }
+
+    private static bool ArgumentsHaveParameterTypes(SimpleNameSyntax name, SemanticModel semanticModel) =>
+        name.Parent is InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } && semanticModel.GetSymbolInfo(name).Symbol is IMethodSymbol { Parameters: var parameters } &&
+        arguments.Count == parameters.Length && arguments.Zip(parameters, (a, p) => a.NameColon == null && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(a.Expression).Type, p.Type)).All(same => same);
 
     /// <summary>
     /// Roslyn displays System.IntPtr/UIntPtr with the C# keywords nint/nuint (the same types since C# 11), so the expansion

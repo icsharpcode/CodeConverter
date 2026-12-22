@@ -1161,16 +1161,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (IsReturnValueDiscarded(node)) {
             if (_semanticModel.GetTypeInfo(node.Right).ConvertedType.IsDelegateType() && node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken, CS.SyntaxKind.MinusEqualsToken)) {
                 if (_semanticModel.GetSymbolInfo(node.Left).Symbol?.Kind != SymbolKind.Event) {
-                    if (_semanticModel.GetTypeInfo(node.Left).Type.IsDelegateType() ||
-                        node.GetAncestor<CSSyntax.AccessorDeclarationSyntax>() is { } accessor && accessor.IsKind(CS.SyntaxKind.AddAccessorDeclaration, CS.SyntaxKind.RemoveAccessorDeclaration)) {
-                        var methodName = node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken) ? "Combine" : "Remove";
-                        var delegateMethod = MemberAccess("[Delegate]", methodName);
-                        var rightType = _semanticModel.GetTypeInfo(node.Right);
-                        // A lambda or AddressOf has no type of its own, so the Delegate parameter doesn't determine it
-                        var value = rightType.Type == null ? SyntaxFactory.ObjectCreationExpression(default, GetTypeSyntax(rightType.ConvertedType), ExpressionSyntaxExtensions.CreateArgList(right), null) : right;
-                        var invokeDelegateMethod = SyntaxFactory.InvocationExpression(delegateMethod, ExpressionSyntaxExtensions.CreateArgList(left, value));
-                        return SyntaxFactory.SimpleAssignmentStatement(left, invokeDelegateMethod);
-                    }
+                    if (CanCombineDelegates(node)) return CombineDelegates(node, left, right);
                 } else {
                     if (node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken)) {
                         return SyntaxFactory.AddHandlerStatement(left, right);
@@ -1198,6 +1189,30 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             return SyntaxFactory.NamedFieldInitializer((IdentifierNameSyntax)left, right);
         }
         return CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node));
+    }
+
+    /// <remarks>
+    /// VB has no operator for this (BC30452), and Delegate.Combine evaluates the assigned expression twice. So outside an event accessor,
+    /// one that may have side effects is left as an operator for the user to resolve, as is one whose value a lambda returns.
+    /// </remarks>
+    private bool CanCombineDelegates(CSSyntax.AssignmentExpressionSyntax node)
+    {
+        if (node.GetAncestor<CSSyntax.AccessorDeclarationSyntax>() is { } accessor && accessor.IsKind(CS.SyntaxKind.AddAccessorDeclaration, CS.SyntaxKind.RemoveAccessorDeclaration)) return true;
+        return _semanticModel.GetTypeInfo(node.Left).Type.IsDelegateType() &&
+            !(node.Parent is CSSyntax.SimpleLambdaExpressionSyntax lambda && !_commonConversions.ReturnsVoid(lambda)) &&
+            node.Left.DescendantNodesAndSelf().All(n => n is CSSyntax.SimpleNameSyntax or CSSyntax.MemberAccessExpressionSyntax or CSSyntax.InstanceExpressionSyntax
+                or CSSyntax.ElementAccessExpressionSyntax or CSSyntax.BracketedArgumentListSyntax or CSSyntax.ArgumentSyntax or CSSyntax.LiteralExpressionSyntax or CSSyntax.TypeSyntax or CSSyntax.TypeArgumentListSyntax);
+    }
+
+    private StatementSyntax CombineDelegates(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
+    {
+        // A lambda or AddressOf has no type of its own, so converting it to a parameter of type Delegate fails or creates another delegate type
+        var untyped = right.SkipIntoParens() is CTypeExpressionSyntax cast ? cast.Expression.SkipIntoParens() : right.SkipIntoParens();
+        if (untyped is Microsoft.CodeAnalysis.VisualBasic.Syntax.LambdaExpressionSyntax || untyped.IsKind(SyntaxKind.AddressOfExpression)) {
+            right = SyntaxFactory.ObjectCreationExpression(default, GetTypeSyntax(_semanticModel.GetTypeInfo(node.Right).ConvertedType), ExpressionSyntaxExtensions.CreateArgList(untyped), null);
+        }
+        var delegateMethod = MemberAccess("[Delegate]", node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken) ? "Combine" : "Remove");
+        return SyntaxFactory.SimpleAssignmentStatement(left, SyntaxFactory.InvocationExpression(delegateMethod, ExpressionSyntaxExtensions.CreateArgList(left, right)));
     }
 
     private static MemberAccessExpressionSyntax MemberAccess(params string[] nameParts)
