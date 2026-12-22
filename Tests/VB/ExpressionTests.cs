@@ -1681,4 +1681,56 @@ Public Class OrderOutcome
 End Class
 ",hasLineCommentConversionIssue:true);
     }
+
+    [Fact]
+    public async Task NullableValueComparedToWrappedNullLiteralAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Checks {
+    public static bool IsNull(int? n) { return n == null!; }
+    public static bool HasValue(int? n) { return n != (null); }
+}", @"Public Class Checks
+    Public Shared Function IsNull(n As Integer?) As Boolean
+        Return n Is Nothing
+    End Function
+    Public Shared Function HasValue(n As Integer?) As Boolean
+        Return n IsNot Nothing
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NullForgivingOperatorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+public class Node {
+    public string? Name { get; set; }
+    public Node? Next { get; set; }
+
+    public string Describe(string? prefix, string?[]? parts, Func<string?>? suffix) {
+        string text = null!;
+        text = prefix!;
+        var length = prefix!.Length + parts![0]!.Length;
+        var viaConditionalAccess = Next?.Next!.Name;
+        Name = default!;
+        return text + Next!.Next!.Name! + suffix!()! + length + viaConditionalAccess;
+    }
+}", @"Imports System
+
+Public Class Node
+    Public Property Name As String
+    Public Property [Next] As Node
+
+    Public Function Describe(prefix As String, parts As String(), suffix As Func(Of String)) As String
+        Dim text As String = Nothing
+        text = prefix
+        Dim length = prefix.Length + parts(0).Length
+        Dim viaConditionalAccess = [Next]?.Next.Name
+        Name = Nothing
+        Return text & [Next].Next.Name & suffix() & length.ToString() & viaConditionalAccess
+    End Function
+End Class");
+    }
 }
