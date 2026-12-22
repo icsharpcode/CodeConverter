@@ -1683,6 +1683,23 @@ End Class
     }
 
     [Fact]
+    public async Task NullableValueComparedToWrappedNullLiteralAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Checks {
+    public static bool IsNull(int? n) { return n == null!; }
+    public static bool HasValue(int? n) { return n != (null); }
+}", @"Public Class Checks
+    Public Shared Function IsNull(n As Integer?) As Boolean
+        Return n Is Nothing
+    End Function
+    Public Shared Function HasValue(n As Integer?) As Boolean
+        Return n IsNot Nothing
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task NullForgivingOperatorAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

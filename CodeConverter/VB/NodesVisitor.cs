@@ -1455,6 +1455,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return SyntaxFactory.MyBaseExpression();
     }
 
+    /// <summary>Whether this is the null literal as written, however it's wrapped: "(null)" and "null!" are the same value</summary>
+    private static bool IsNullLiteral(CSSyntax.ExpressionSyntax expression)
+    {
+        while (true) {
+            expression = expression.SkipIntoParens();
+            if (expression is not CSSyntax.PostfixUnaryExpressionSyntax { RawKind: (int)CS.SyntaxKind.SuppressNullableWarningExpression } suppression) break;
+            expression = suppression.Operand;
+        }
+        return expression.IsKind(CS.SyntaxKind.NullLiteralExpression);
+    }
+
     public override VisualBasicSyntaxNode VisitBinaryExpression(CSSyntax.BinaryExpressionSyntax node)
     {
         var vbLeft = (ExpressionSyntax)node.Left.Accept(TriviaConvertingVisitor);
@@ -1489,8 +1500,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             return isNotEquals ? SyntaxFactory.NotExpression(opEquality) : opEquality;
         }
 
-        var isReferenceComparison = node.Left.IsKind(CS.SyntaxKind.NullLiteralExpression) ||
-                                    node.Right.IsKind(CS.SyntaxKind.NullLiteralExpression) ||
+        var isReferenceComparison = IsNullLiteral(node.Left) || IsNullLiteral(node.Right) ||
                                     leftConvertedType.IsReferenceType && rightConvertedType.IsReferenceType;
 
         if (isEquals && isReferenceComparison) {
