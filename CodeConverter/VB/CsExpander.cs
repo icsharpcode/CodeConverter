@@ -12,22 +12,37 @@ internal class CsExpander : ISyntaxExpander
         Workspace workspace)
     {
         SyntaxNode expandedNode = Simplifier.Expand(node, semanticModel, workspace);
-        return WithoutCastsInNameOf(WithNativeIntegerKeywords(WithoutGlobalOverqualification(expandedNode)));
+        return WithNameableNameOfOperands(WithNativeIntegerKeywords(WithoutGlobalOverqualification(expandedNode)), node, semanticModel);
     }
 
     /// <summary>
     /// The operand of nameof only supplies a name, but the expansion may cast it, e.g. nameof(Style) within the class Style becomes
-    /// nameof((Style)Style), whose VB form NameOf(CType(Style, Style)) has no name (BC37244). Its qualification is kept.
+    /// nameof((Style)Style), whose VB form NameOf(CType(Style, Style)) has no name (BC37244). Its qualification is kept,
+    /// unless it qualifies an instance member with its type: VB allows neither NameOf(Style.Font.Size) (BC30469) nor NameOf(Base.ProtectedMember) (BC30389).
     /// </summary>
-    private static SyntaxNode WithoutCastsInNameOf(SyntaxNode expandedNode)
+    private static SyntaxNode WithNameableNameOfOperands(SyntaxNode expandedNode, SyntaxNode originalNode, SemanticModel semanticModel)
     {
-        var castOperands = expandedNode.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+        var expandedOperands = NameOfOperands(expandedNode);
+        if (!expandedOperands.Any()) return expandedNode;
+        var replacements = expandedOperands.Zip(NameOfOperands(originalNode), (expanded, original) =>
+                (Expanded: expanded, Replacement: StartsWithInstanceMember(original, semanticModel) ? original : WithoutCasts(expanded)))
+            .Where(r => r.Expanded != r.Replacement)
+            .ToDictionary(r => r.Expanded, r => r.Replacement.WithTriviaFrom(r.Expanded));
+        return expandedNode.ReplaceNodes(replacements.Keys, (operand, _) => replacements[operand]);
+    }
+
+    private static ExpressionSyntax[] NameOfOperands(SyntaxNode node) =>
+        node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
             .Where(invocation => invocation is { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments.Count: 1 })
             .Select(invocation => invocation.ArgumentList.Arguments[0].Expression)
-            .Where(operand => operand is CastExpressionSyntax or ParenthesizedExpressionSyntax)
             .ToArray();
-        if (!castOperands.Any()) return expandedNode;
-        return expandedNode.ReplaceNodes(castOperands, (_, rewritten) => WithoutCasts(rewritten).WithTriviaFrom(rewritten));
+
+    private static bool StartsWithInstanceMember(ExpressionSyntax operand, SemanticModel semanticModel)
+    {
+        var leftMost = operand.FollowProperty(e => (e as MemberAccessExpressionSyntax)?.Expression).Last();
+        var symbolInfo = semanticModel.GetSymbolInfo(leftMost);
+        return (symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault()) is
+            { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method };
     }
 
     private static ExpressionSyntax WithoutCasts(ExpressionSyntax expression) => expression switch {
