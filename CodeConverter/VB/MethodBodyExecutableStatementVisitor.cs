@@ -50,7 +50,7 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
         if (modifiers.Count == 0)
             modifiers = modifiers.Add(SyntaxFactory.Token(SyntaxKind.DimKeyword));
         if (node.Declaration.Variables.Count == 1 && node.Declaration.Variables[0] is { Initializer.Value: var value } variable
-            && SwitchExpressionStatement.IsSwitchExpression(value, out var switchExpression) && _semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol local) {
+            && SwitchExpressionStatement.IsSwitchExpression(value, out var switchExpression) && _semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol { Type: { CanBeReferencedByName: true, TypeKind: not TypeKind.Error } } local) {
             var name = _commonConversions.ConvertIdentifier(variable.Identifier);
             var declaration = SyntaxFactory.LocalDeclarationStatement(modifiers, SyntaxFactory.SingletonSeparatedList(
                 SyntaxFactory.VariableDeclarator(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.ModifiedIdentifier(name)),
@@ -90,7 +90,8 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
     public override SyntaxList<StatementSyntax> VisitExpressionStatement(CSSyntax.ExpressionStatementSyntax node)
     {
         if (node.Expression is CSSyntax.AssignmentExpressionSyntax { RawKind: (int)CS.SyntaxKind.SimpleAssignmentExpression } assignment
-            && SwitchExpressionStatement.IsSwitchExpression(assignment.Right, out var switchExpression) && IsReadWithoutSideEffects(assignment.Left)) {
+            && SwitchExpressionStatement.IsSwitchExpression(assignment.Right, out var switchExpression) && IsReadWithoutSideEffects(assignment.Left)
+            && _semanticModel.GetSymbolInfo(assignment.Left).Symbol is not IDiscardSymbol) {
             var target = ((ExpressionSyntax)assignment.Left.Accept(_nodesVisitor)).WithoutSourceMapping();
             return SyntaxFactory.SingletonList(_commonConversions.SwitchExpressionStatement.Convert(switchExpression,
                 arm => SyntaxFactory.SimpleAssignmentStatement(target, arm)));
@@ -589,7 +590,7 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
     }
 
     /// <remarks>C# evaluates the target before the switch, the Select Case after it, so only a target without side effects keeps the order.</remarks>
-    private bool IsReadWithoutSideEffects(CSSyntax.ExpressionSyntax target) =>
+    private static bool IsReadWithoutSideEffects(CSSyntax.ExpressionSyntax target) =>
         target switch {
             CSSyntax.IdentifierNameSyntax => true,
             CSSyntax.MemberAccessExpressionSyntax { Expression: CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax } => true,

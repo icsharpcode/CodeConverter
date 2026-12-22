@@ -2101,6 +2101,68 @@ CS0149: Method name expected");
     }
 
     [Fact]
+    public async Task SwitchExpressionInReturnStatementIssue983Async()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public enum SymbolKind { Field, Local, Method, NamedType, Property }
+
+public interface ISymbol
+{
+    SymbolKind Kind { get; }
+    string Name { get; }
+}
+
+public class TestClass
+{
+    private static string GetName(ISymbol declaration) => declaration.Name;
+
+    private static string GetBaseForNewName(ISymbol declaration)
+    {
+        string name = GetName(declaration);
+        return declaration.Kind switch {
+            SymbolKind.Method => name + ""Method"",
+            SymbolKind.Property => name + ""Prop"",
+            SymbolKind.NamedType => name + ""Type"",
+            SymbolKind.Field => name + ""Field"",
+            _ => declaration.Kind.ToString().ToLowerInvariant()[0] + name.Substring(0, 1).ToUpperInvariant() + name.Substring(1)
+        };
+    }
+}", @"Public Enum SymbolKind
+    Field
+    Local
+    Method
+    NamedType
+    [Property]
+End Enum
+
+Public Interface ISymbol
+    ReadOnly Property Kind As SymbolKind
+    ReadOnly Property Name As String
+End Interface
+
+Public Class TestClass
+    Private Shared Function GetName(declaration As ISymbol) As String
+        Return declaration.Name
+    End Function
+
+    Private Shared Function GetBaseForNewName(declaration As ISymbol) As String
+        Dim name = GetName(declaration)
+        Select Case declaration.Kind
+            Case SymbolKind.Method
+                Return name & ""Method""
+            Case SymbolKind.Property
+                Return name & ""Prop""
+            Case SymbolKind.NamedType
+                Return name & ""Type""
+            Case SymbolKind.Field
+                Return name & ""Field""
+            Case Else
+                Return declaration.Kind.ToString().ToLowerInvariant()(0).ToString() & name.Substring(0, 1).ToUpperInvariant() & name.Substring(1)
+        End Select
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task SwitchExpressionInStatementPositionAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System;
@@ -2248,8 +2310,15 @@ End Class");
     public string TypeArm(object o) { return o switch { string text => text, _ => """" }; }
     public string Guarded(int i) { return i switch { var x when x > 1 => ""big"", _ => ""small"" }; }
     public void Argument(int i) { System.Console.WriteLine(i switch { 1 => ""one"", _ => ""other"" }); }
+    public int OpenType<T>(T t) where T : struct { return t switch { 1 => 1, _ => 0 }; }
+    public void Discard(int i) { _ = i switch { 1 => i, _ => throw new System.ArgumentException() }; }
+    public void Anonymous(int i) { var a = i switch { 1 => new { A = 1 }, _ => new { A = 2 } }; }
+    public string GuardedBody(int i) => i switch { var x when x > 1 => ""big"", _ => ""small"" };
+    public System.Func<int, string> GuardedLambda() { return i => i switch { var x when x > 1 => ""big"", _ => ""small"" }; }
 }");
 
         Assert.DoesNotContain("Select Case", convertedCode);
+        Assert.Contains("Public Function GuardedBody(i As Integer) As String", convertedCode);
+        Assert.Contains("Return Function(i)", convertedCode);
     }
 }

@@ -53,7 +53,7 @@ internal class CommonConversions
 
         if (expressionBody != null) {
             if (hasReturnType && SwitchExpressionStatement.IsSwitchExpression(expressionBody.Expression, out var switchExpression)) {
-                return SyntaxFactory.SingletonList(SwitchExpressionStatement.Convert(switchExpression, SyntaxFactory.ReturnStatement));
+                return SyntaxFactory.SingletonList(SwitchExpressionStatement.ConvertOrErrorComment(switchExpression, SyntaxFactory.ReturnStatement));
             }
             var convertedBody = expressionBody.Expression.Accept(_nodesVisitor);
             if (convertedBody is ExpressionSyntax convertedBodyExpression) {
@@ -320,7 +320,7 @@ internal class CommonConversions
             return SyntaxFactory.MultiLineFunctionLambdaExpression(header,
                 SyntaxFactory.SingletonList<StatementSyntax>(vbThrowStatement), endBlock);
         } else if (!isSub && SwitchExpressionStatement.IsSwitchExpression((CSSyntax.ExpressionSyntax)body, out var switchExpression)) {
-            statements = SyntaxFactory.SingletonList(SwitchExpressionStatement.Convert(switchExpression, SyntaxFactory.ReturnStatement));
+            statements = InsertRequiredDeclarations(SyntaxFactory.SingletonList(SwitchExpressionStatement.ConvertOrErrorComment(switchExpression, SyntaxFactory.ReturnStatement)), body);
         } else {
             var stmt = GetStatementSyntax(body.Accept(_nodesVisitor),
                 expression => isSub ? SyntaxFactory.ExpressionStatement(expression) : SyntaxFactory.ReturnStatement(expression));

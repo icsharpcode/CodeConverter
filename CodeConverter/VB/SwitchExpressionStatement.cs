@@ -37,11 +37,22 @@ internal class SwitchExpressionStatement
         return switchExpression != null;
     }
 
-    /// <param name="useArm">Makes the statement that returns or stores the value of an arm</param>
+    /// <summary>Like the statement visitors, keeps the containing member or lambda when the switch can't be converted.</summary>
+    public StatementSyntax ConvertOrErrorComment(CSSyntax.SwitchExpressionSyntax node, Func<ExpressionSyntax, StatementSyntax> useArm)
+    {
+        try {
+            return Convert(node, useArm);
+        } catch (Exception e) {
+            return SyntaxFactory.EmptyStatement().WithVbTrailingErrorComment(node, e);
+        }
+    }
+
     public StatementSyntax Convert(CSSyntax.SwitchExpressionSyntax node, Func<ExpressionSyntax, StatementSyntax> useArm)
     {
         var governingType = _semanticModel.GetTypeInfo(node.GoverningExpression).Type;
-        var blocks = node.Arms.Select(arm => ConvertArm(node, arm, governingType, useArm)).ToList();
+        var armsConvertToSwitchType = !CS.CSharpExtensions.GetConversion(_semanticModel, node).IsSwitchExpression;
+        var switchType = armsConvertToSwitchType ? _semanticModel.GetTypeInfo(node) : default;
+        var blocks = node.Arms.Select(arm => ConvertArm(arm, governingType, switchType, useArm)).ToList();
         if (!node.Arms.Any(arm => arm.Pattern is CSSyntax.DiscardPatternSyntax)) {
             blocks.Add(SyntaxFactory.CaseElseBlock(SyntaxFactory.CaseElseStatement(SyntaxFactory.ElseCaseClause()),
                 SyntaxFactory.SingletonList<StatementSyntax>(SyntaxFactory.ThrowStatement(NoArmMatchedException()))));
@@ -53,14 +64,14 @@ internal class SwitchExpressionStatement
             SyntaxFactory.EndSelectStatement().WithCsSourceMappingFrom(node.CloseBraceToken));
     }
 
-    private CaseBlockSyntax ConvertArm(CSSyntax.SwitchExpressionSyntax node, CSSyntax.SwitchExpressionArmSyntax arm, ITypeSymbol governingType, Func<ExpressionSyntax, StatementSyntax> useArm)
+    private CaseBlockSyntax ConvertArm(CSSyntax.SwitchExpressionArmSyntax arm, ITypeSymbol governingType, TypeInfo switchType, Func<ExpressionSyntax, StatementSyntax> useArm)
     {
         if (arm.WhenClause != null) {
             throw new NotSupportedException("A switch expression arm with a when clause is not supported");
         }
         var statement = arm.Expression is CSSyntax.ThrowExpressionSyntax throwExpression
             ? SyntaxFactory.ThrowStatement((ExpressionSyntax)throwExpression.Expression.Accept(_nodesVisitor))
-            : useArm(ConvertArmValue(node, arm.Expression));
+            : useArm(ConvertArmValue(arm.Expression, switchType));
         var statements = SyntaxFactory.SingletonList(statement.WithCsSourceMappingFrom(arm));
         if (arm.Pattern is CSSyntax.DiscardPatternSyntax) {
             return SyntaxFactory.CaseElseBlock(SyntaxFactory.CaseElseStatement(SyntaxFactory.ElseCaseClause()).WithCsSourceMappingFrom(arm.Pattern), statements);
@@ -69,13 +80,13 @@ internal class SwitchExpressionStatement
     }
 
     /// <remarks>
-    /// Each arm converts to the type of the switch first, so where the switch's value converts further (boxed to Object, say),
-    /// an arm of another type has to be converted the same way: "true => 1, _ => 2.5" gives 1.0, not 1.
+    /// Unless C# converts each arm straight to the target (a switch expression conversion), each arm converts to the type of
+    /// the switch first, so where the switch's value converts further (boxed to Object, say), an arm of another type has to be
+    /// converted the same way: "true => 1, _ => 2.5" gives 1.0, not 1.
     /// </remarks>
-    private ExpressionSyntax ConvertArmValue(CSSyntax.SwitchExpressionSyntax node, CSSyntax.ExpressionSyntax armExpression)
+    private ExpressionSyntax ConvertArmValue(CSSyntax.ExpressionSyntax armExpression, TypeInfo switchTypeInfo)
     {
         var value = (ExpressionSyntax)armExpression.Accept(_nodesVisitor);
-        var switchTypeInfo = _semanticModel.GetTypeInfo(node);
         var armType = _semanticModel.GetTypeInfo(armExpression).Type;
         if (switchTypeInfo.Type == null || armType == null || SymbolEqualityComparer.Default.Equals(armType, switchTypeInfo.Type)
             || SymbolEqualityComparer.Default.Equals(switchTypeInfo.ConvertedType, switchTypeInfo.Type)) {
@@ -95,7 +106,7 @@ internal class SwitchExpressionStatement
                                                                                               && TryGetRange(both, out var low, out var high):
                 return new[] { SyntaxFactory.RangeCaseClause(Convert(low), Convert(high)) };
             case CSSyntax.RelationalPatternSyntax relational when IsComparableValueType(governingType):
-                var (clauseKind, tokenKind) = RelationalCaseClauseKinds(CS.CSharpExtensions.Kind(relational.OperatorToken));
+                var (clauseKind, tokenKind) = NodesVisitor.GetRelationalCaseClauseKinds(CS.CSharpExtensions.Kind(relational.OperatorToken));
                 return new[] { SyntaxFactory.RelationalCaseClause(clauseKind, SyntaxFactory.Token(tokenKind), Convert(relational.Expression)) };
             case CSSyntax.ConstantPatternSyntax constant when CanCompareWithEquals(constant, governingType):
                 return new[] { SyntaxFactory.SimpleCaseClause(Convert(constant.Expression)) };
@@ -113,7 +124,8 @@ internal class SwitchExpressionStatement
         return IsComparableValueType(governingType) && value.Value != null;
     }
 
-    private static bool IsComparableValueType(ITypeSymbol type) => type is { IsValueType: true } && !type.IsNullable();
+    private static bool IsComparableValueType(ITypeSymbol type) =>
+        type is { IsValueType: true, TypeKind: not TypeKind.TypeParameter } && !type.IsNullable();
 
     private static bool TryGetRange(CSSyntax.BinaryPatternSyntax and, out CSSyntax.ExpressionSyntax low, out CSSyntax.ExpressionSyntax high)
     {
@@ -124,13 +136,6 @@ internal class SwitchExpressionStatement
 
     private static CSSyntax.ExpressionSyntax BoundOf(CSSyntax.PatternSyntax pattern, CS.SyntaxKind operatorKind) =>
         pattern is CSSyntax.RelationalPatternSyntax relational && relational.OperatorToken.IsKind(operatorKind) ? relational.Expression : null;
-
-    private static (SyntaxKind ClauseKind, SyntaxKind TokenKind) RelationalCaseClauseKinds(CS.SyntaxKind operatorKind) => operatorKind switch {
-        CS.SyntaxKind.LessThanToken => (SyntaxKind.CaseLessThanClause, SyntaxKind.LessThanToken),
-        CS.SyntaxKind.LessThanEqualsToken => (SyntaxKind.CaseLessThanOrEqualClause, SyntaxKind.LessThanEqualsToken),
-        CS.SyntaxKind.GreaterThanToken => (SyntaxKind.CaseGreaterThanClause, SyntaxKind.GreaterThanToken),
-        _ => (SyntaxKind.CaseGreaterThanOrEqualClause, SyntaxKind.GreaterThanEqualsToken)
-    };
 
     private ExpressionSyntax Convert(CSSyntax.ExpressionSyntax expression) => (ExpressionSyntax)expression.Accept(_nodesVisitor);
 

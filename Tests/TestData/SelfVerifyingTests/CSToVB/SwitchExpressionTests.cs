@@ -59,4 +59,22 @@ public class SwitchExpressionTests
         var names = new[] { 1, 2 }.Select(n => n switch { 1 => "one", _ => "other" }).ToArray();
         Assert.Equal(new[] { "one", "other" }, names);
     }
+
+    [Fact]
+    public void ConvertsEachArmStraightToTheTarget()
+    {
+        byte small = 7;
+        var pick = 1;
+        short converted = pick switch { 1 => small, _ => 2 };
+        Assert.Equal((short)7, converted);
+    }
+
+    private static readonly Func<string, int> ParseDigit = text => text.Length switch { 1 => int.TryParse(text, out var digit) ? digit : -1, _ => 0 };
+
+    [Fact]
+    public void DeclaresTheVariablesOfArmsInALambda()
+    {
+        Assert.Equal(5, ParseDigit("5"));
+        Assert.Equal(0, ParseDigit("55"));
+    }
 }
