@@ -1027,6 +1027,33 @@ Public Class Target
 End Class");
     }
 
+    /// <summary>
+    /// The VB calls don't bind here, because a nullable reference type is converted to String? (BC33101).
+    /// A null needs no type where there's no other member for it to choose, whatever the VB binds to.
+    /// </summary>
+    [Fact]
+    public async Task NullArgumentOfCallThatDoesNotBindInVbAsync() {
+        var convertedCode = await ConvertAsync<CSToVBConversion>(@"#nullable enable
+public class Base {
+    public Base(string? s) { }
+}
+public class Target : Base {
+    public Target(string? s) : base(null) { }
+    public static string OnlyOne(string? s) { return ""one""; }
+    public static string ByArity(string? s) { return ""one""; }
+    public static string ByArity(string? s, int i) { return ""two""; }
+    public string this[string? s] { get { return ""indexer""; } }
+    public static string Run(Target t) {
+        var created = new Target(null);
+        return OnlyOne(null) + Target.OnlyOne(null) + t[null] + ByArity(null) + ByArity(null, 1) + OnlyOne(default);
+    }
+}");
+
+        Assert.DoesNotContain("reduction failed", convertedCode);
+        Assert.DoesNotContain("DirectCast(Nothing", convertedCode);
+        Assert.DoesNotContain("CType(Nothing", convertedCode);
+    }
+
     [Fact]
     public async Task NullArgumentInConditionalAccessChainAsync() {
         await TestConversionCSharpToVisualBasicAsync(

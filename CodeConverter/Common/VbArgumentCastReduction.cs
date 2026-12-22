@@ -132,7 +132,7 @@ internal class VbArgumentCastReduction
         if (semanticModel.GetTypeInfo(cast, cancellationToken).Type is not { TypeKind: not TypeKind.Error } castType) return false;
         var argument = GetArgumentOrNull(cast);
         var arguments = (argument.Parent as VBSyntax.ArgumentListSyntax)?.Arguments ?? default;
-        var parameters = semanticModel.GetSymbolInfo(call, cancellationToken).Symbol?.GetParameters() ?? ImmutableArray<IParameterSymbol>.Empty;
+        var parameters = GetCalledOrOnlyCandidateOrNull(call, semanticModel, cancellationToken)?.GetParameters() ?? ImmutableArray<IParameterSymbol>.Empty;
         bool isNamed = argument is VBSyntax.SimpleArgumentSyntax { NameColonEquals: not null };
         var parameter = isNamed
             ? parameters.FirstOrDefault(p => CaseInsensitiveComparison.Equals(p.Name, ((VBSyntax.SimpleArgumentSyntax)argument).NameColonEquals.Name.Identifier.ValueText))
@@ -146,17 +146,26 @@ internal class VbArgumentCastReduction
         return castType.IsReferenceType || castType.IsNullableType() || SymbolEqualityComparer.Default.Equals(castType, typeWithoutCast);
     }
 
-    /// <remarks>An event has one signature, so there's no other one for its arguments to choose</remarks>
+    /// <remarks>
+    /// An event has one signature, so there's no other one for its arguments to choose. Nor is there for a call that doesn't bind
+    /// even with its casts (e.g. for an error in another argument) and has no second candidate.
+    /// </remarks>
     private static bool BindsToSameSymbolWithout(SyntaxNode call, IReadOnlyCollection<VBSyntax.ExpressionSyntax> casts, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
         if (call is VBSyntax.RaiseEventStatementSyntax) return true;
         var symbolInfo = semanticModel.GetSymbolInfo(call, cancellationToken);
-        if (symbolInfo.Symbol == null) return false;
+        if (symbolInfo.Symbol == null) return symbolInfo.CandidateSymbols.Length <= 1;
         var callWithoutCasts = WithConditionalAccessReceivers(call.ReplaceNodes(casts, (_, cast) => WithoutCast(cast)), call);
         var symbolWithoutCasts = callWithoutCasts is VBSyntax.AttributeSyntax attribute
             ? VBasic.VisualBasicExtensions.GetSpeculativeSymbolInfo(semanticModel, call.SpanStart, attribute).Symbol
             : semanticModel.GetSpeculativeSymbolInfo(call.SpanStart, callWithoutCasts, SpeculativeBindingOption.BindAsExpression).Symbol;
         return SymbolEqualityComparer.Default.Equals(symbolInfo.Symbol, symbolWithoutCasts);
+    }
+
+    private static ISymbol GetCalledOrOnlyCandidateOrNull(SyntaxNode call, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        var symbolInfo = semanticModel.GetSymbolInfo(call, cancellationToken);
+        return symbolInfo.Symbol ?? (symbolInfo.CandidateSymbols.Length == 1 ? symbolInfo.CandidateSymbols[0] : null);
     }
 
     /// <summary>
