@@ -2717,28 +2717,64 @@ Public Class C
     Private handler As EventHandler
     Public Custom Event Changed As EventHandler
         AddHandler(value As EventHandler)
-            CSharpImpl.__Assign(handler, CType([Delegate].Combine(handler, value), EventHandler))
+            handler = CType([Delegate].Combine(handler, value), EventHandler)
         End AddHandler
         RemoveHandler(value As EventHandler)
-            CSharpImpl.__Assign(handler, CType([Delegate].Remove(handler, value), EventHandler))
+            handler = CType([Delegate].Remove(handler, value), EventHandler)
         End RemoveHandler
         RaiseEvent(sender As Object, e As EventArgs)
             handler?(sender, e)
         End RaiseEvent
     End Event
+End Class");
+    }
 
-    Private Class CSharpImpl
-        <Obsolete(""Please refactor calling code to use normal Visual Basic assignment"")>
-        Shared Function __Assign(Of T)(ByRef target As T, value As T) As T
-            target = value
-            Return value
-        End Function
-    End Class
+    [Fact]
+    public async Task CustomEventRaisesOnlyAMemberHoldingItsDelegateAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Other {
+    public static EventHandler Handler;
+}
+public class C {
+    private int count;
+    private EventHandler handler;
+    public event EventHandler Counted { add { count += 1; handler += value; } remove { count -= 1; handler -= value; } }
+    public event EventHandler Elsewhere { add { Other.Handler += value; } remove { Other.Handler -= value; } }
+}",
+            @"Imports System
+
+Public Class Other
+    Public Shared Handler As EventHandler
 End Class
 
-2 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+Public Class C
+    Private count As Integer
+    Private handler As EventHandler
+    Public Custom Event Counted As EventHandler
+        AddHandler(value As EventHandler)
+            count += 1
+            handler = [Delegate].Combine(handler, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            count -= 1
+            handler = [Delegate].Remove(handler, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            handler?(sender, e)
+        End RaiseEvent
+    End Event
+    Public Custom Event Elsewhere As EventHandler
+        AddHandler(value As EventHandler)
+            Other.Handler = [Delegate].Combine(Other.Handler, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            Other.Handler = [Delegate].Remove(Other.Handler, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class");
     }
 
     [Fact]
@@ -2764,9 +2800,8 @@ End Class
 
 1 source compilation errors:
 CS0103: The name 'Missing' does not exist in the current context
-2 target compilation errors:
-BC30109: 'Missing' is a class type and cannot be used as an expression.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+1 target compilation errors:
+BC30109: 'Missing' is a class type and cannot be used as an expression.");
     }
 
     [Fact]
@@ -2786,7 +2821,7 @@ public class D : Base {
 
 Public Class Base
     Public Event Changed As EventHandler
-    Public Shared Event Shared As EventHandler
+    Public Shared Event [Shared] As EventHandler
 End Class
 
 Public Class D
@@ -2859,10 +2894,7 @@ Public Class Wrapper
         RaiseEvent(sender As Object, e As EventArgs)
         End RaiseEvent
     End Event
-End Class
-
-1 target compilation errors:
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
 }
