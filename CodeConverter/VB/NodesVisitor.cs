@@ -1794,15 +1794,22 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// </summary>
     public override VisualBasicSyntaxNode VisitAnonymousObjectMemberDeclarator(CSSyntax.AnonymousObjectMemberDeclaratorSyntax node)
     {
-        FieldInitializerSyntax field = node.NameEquals == null
-            ? SyntaxFactory.InferredFieldInitializer((ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor))
-            : SyntaxFactory.NamedFieldInitializer(
-                (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor),
-                (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor));
-        var firstToken = field.GetFirstToken();
-        var key = firstToken.CopyAnnotationsTo(SyntaxFactory.Token(firstToken.LeadingTrivia, SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space)));
-        return field.ReplaceToken(firstToken, firstToken.WithLeadingTrivia()).WithKeyKeyword(key);
+        var expression = (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor);
+        if (node.NameEquals == null) {
+            return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
+        }
+
+        var dotWithoutElasticTrivia = SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.DotToken, SyntaxFactory.TriviaList());
+        return SyntaxFactory.NamedFieldInitializer(KeyKeywordWithoutElasticSpace(), dotWithoutElasticTrivia,
+            (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor), SyntaxFactory.Token(SyntaxKind.EqualsToken), expression);
     }
+
+    /// <summary>
+    /// Roslyn's VB formatter forces a line break before the dot of a field initializer between elastic trivia, which after Key is a syntax
+    /// error (ElasticTriviaFormattingRule), so neither Key nor the dot has elastic trivia between them.
+    /// </summary>
+    private static SyntaxToken KeyKeywordWithoutElasticSpace() =>
+        SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.ElasticMarker), SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
 
     public override VisualBasicSyntaxNode VisitArrayCreationExpression(CSSyntax.ArrayCreationExpressionSyntax node)
     {

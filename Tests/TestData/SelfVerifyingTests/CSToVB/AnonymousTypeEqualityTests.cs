@@ -34,4 +34,21 @@ public class AnonymousTypeEqualityTests
 
         Assert.Equal(5, counts[new { x, Name = "a" }]);
     }
+
+    [Fact]
+    public static void QueryMatchesCompositeAnonymousKeys()
+    {
+        var left = new[] { 1, 2, 3 };
+        var right = new[] { 3, 4 };
+
+        var joined = (from l in left
+                      join r in right on new { Even = l % 2 == 0, Small = l < 3 } equals new { Even = r % 2 == 0, Small = r < 3 }
+                      select l).Count();
+        var grouped = (from n in left.Concat(left)
+                       group n by new { n, Odd = n % 2 == 1 } into g
+                       select g.Count()).ToList();
+
+        Assert.Equal(1, joined);
+        Assert.Equal(new[] { 2, 2, 2 }, grouped);
+    }
 }
