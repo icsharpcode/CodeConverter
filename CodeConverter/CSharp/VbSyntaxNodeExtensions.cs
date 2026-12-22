@@ -44,12 +44,6 @@ internal static class VbSyntaxNodeExtensions
         };
     }
 
-    public static VBSyntax.ExpressionSyntax OutermostParenthesizedOrSelf(this VBSyntax.ExpressionSyntax vbNode)
-    {
-        while (vbNode.Parent is VBSyntax.ParenthesizedExpressionSyntax parenthesized) vbNode = parenthesized;
-        return vbNode;
-    }
-
     /// <summary>
     /// Where only whether the value is True matters: VB treats Nothing like False.
     /// That's the case for an operand of OrElse in such a context, and of AndAlso.

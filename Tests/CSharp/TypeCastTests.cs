@@ -1388,7 +1388,7 @@ internal partial class CharTestClass
     }
 }
 1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+CS0019: Operator '<=' cannot be applied to operands of type 'string' and 'string'");
     }
 
     [Fact]

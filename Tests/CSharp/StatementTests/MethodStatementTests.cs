@@ -1140,7 +1140,7 @@ public partial class TestClass
     }
 }
 1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+CS8120: The switch case is unreachable. It has already been handled by a previous case or it is impossible to match.");
     }
 
     [Fact]
@@ -1179,9 +1179,7 @@ public partial class TestClass
         }
         return false;
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+}");
     }
 
     [Fact]
@@ -1219,10 +1217,7 @@ public partial class TestClass
                 return ""e"";
         }
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
-        //BUG: Correct textual output, but requires var pattern syntax construct not available before CodeAnalysis 3
+}");
     }
 
     [Fact]
@@ -1382,9 +1377,7 @@ internal partial class Issue579SelectCaseWithCaseInsensitiveTextCompare
                 return default;
         }
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+}");
     }
 
     [Fact]
@@ -1416,9 +1409,7 @@ internal partial class Issue707SelectCaseAsyncClass
                 return true;
         }
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+}");
     }
 
     [Fact]
@@ -1622,9 +1613,7 @@ public partial class NonStringSelect
 
         return default;
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+}");
     }
 
     [Fact]

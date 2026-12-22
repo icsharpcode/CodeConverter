@@ -26,9 +26,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Don't emit Me on the first parameter of an extension method - [#1118](https://github.com/icsharpcode/CodeConverter/issues/1118)
 * Truncate towards zero when converting a fractional number to an integer, instead of inheriting VB's rounding - [#1021](https://github.com/icsharpcode/CodeConverter/issues/1021)
 * Convert nint/nuint to IntPtr/UIntPtr instead of the undefined nint/System.nint
+* Keep a variable name from binding to another symbol with the same name: keep `As T` on a local, `Using`, `For` or `For Each` variable (also for `var`) where needed, e.g. `For month As Integer` vs the `Month` function or a field, and qualify a generic type named like a variable (`Global.Item(Of Integer)`)
+* Rename a `for`, `foreach`, `using` or `fixed` variable that differs only by case from a parameter, local or the member when the statement's body isn't a block, and a local declared directly in a `switch` section
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
+* Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
+* Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
