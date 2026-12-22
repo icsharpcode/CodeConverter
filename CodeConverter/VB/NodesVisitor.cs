@@ -1480,6 +1480,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 return constructor.ContainingType.InstanceConstructors.Length > 1;
             case IMethodSymbol { MethodKind: MethodKind.DelegateInvoke or MethodKind.LocalFunction }:
                 return false;
+            case IMethodSymbol { IsExtensionMethod: true }:
+                // VB sees the extension methods of the imports of the project and of every namespace block of the file, which a lookup here doesn't find
+                return true;
             case IMethodSymbol method:
                 var receiverTypes = GetTypesVbLooksUpMethodIn(call ?? collectionElement.Parent, method);
                 return receiverTypes.Any(t => t == null || t.TypeKind is TypeKind.Error or TypeKind.Dynamic) || receiverTypes

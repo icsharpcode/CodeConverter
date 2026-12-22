@@ -194,6 +194,12 @@ public class NullArgumentOverloadTests
     }
 
     [Fact]
+    public static void NullPassedToExtensionMethodPicksTheSameOverloadAsInCSharp()
+    {
+        Assert.Equal("extension in namespace", NullArgumentExtensionUsage.User.Run());
+    }
+
+    [Fact]
     public static void NullPassedToCallThatIsTheReceiverOfAMemberAccess()
     {
         Assert.Equal(2, string.Join(",", "a", (string)null).Length);
@@ -205,5 +211,24 @@ public class NullArgumentOverloadTests
     {
         Assert.Equal("int?", Target.G(null, null));
         Assert.Equal("string", Target.H(null));
+    }
+}
+
+namespace NullArgumentExtensionsInNamespace
+{
+    public static class StringExtensions
+    {
+        public static string Skip(this string s, object o) { return "extension in namespace"; }
+    }
+}
+
+namespace NullArgumentExtensionUsage
+{
+    using NullArgumentExtensionsInNamespace;
+
+    /// <summary>VB imports System.Linq for the whole project, and with it Enumerable.Skip, which this file can't see in C#</summary>
+    public class User
+    {
+        public static string Run() { return "abc".Skip(null); }
     }
 }
