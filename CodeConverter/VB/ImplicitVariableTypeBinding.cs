@@ -27,8 +27,8 @@ internal static class ImplicitVariableTypeBinding
     /// Doesn't depend on simplification, which is optional and can time out.
     /// </summary>
     /// <remarks>
-    /// Conversion errors are reported from the first pass, which has these clauses, so a clash the rules miss wouldn't be reported.
-    /// Instead, a clause whose removal brings a new error into its statement is put back, and kept out of simplification.
+    /// The rules in <see cref="WouldBindDifferentlyWithoutAsClause"/> can't foresee every clash,
+    /// so a clause whose removal brings a new error into its statement is put back, and kept out of simplification.
     /// </remarks>
     public static async Task<Document> RemoveInferredAsClausesAsync(Document document, CancellationToken cancellationToken)
     {

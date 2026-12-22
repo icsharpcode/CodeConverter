@@ -282,8 +282,6 @@ public class ProjectConversion
 
     private async Task<string> GetProjectWarningsAsync(Project source, Project converted)
     {
-        if (!_showCompilationErrors) return null;
-
         var sourceCompilation = await source.GetCompilationAsync(_cancellationToken);
         var convertedCompilation = await converted.GetCompilationAsync(_cancellationToken);
         return CompilationWarnings.WarningsForCompilation(sourceCompilation, "source") + CompilationWarnings.WarningsForCompilation(convertedCompilation, "target");
