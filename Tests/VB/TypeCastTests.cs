@@ -990,4 +990,40 @@ End Class");
         Assert.DoesNotContain("reduction failed", convertedCode);
         Assert.Contains("Dim chosen = Target.F(Nothing, DirectCast(Nothing, String))", convertedCode);
     }
+
+    /// <summary>
+    /// The conversion puts a second cast around a cast in a constructor argument of an expression it expands (here the receiver of ToString)
+    /// </summary>
+    [Fact]
+    public async Task ConstructorArgumentNestedCastsAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Text;
+public class Target {
+    public Target(string s) { }
+    public Target(object o) { }
+    public Target(int i) { }
+    public static string Run(object o, string s, int i, long l) {
+        var sameTypeTwice = new StringBuilder((string)o).ToString() + new Target(o as string).ToString() + new Target((object)s.Trim()).ToString() + new Target((object)i).ToString();
+        var outerChoosesConstructor = new Target((object)(string)o).ToString() + new Target((object)(int)l).ToString();
+        var notExpanded = new Target((object)(string)o) ?? new Target((object)(int)l) ?? new Target((string)s);
+        return sameTypeTwice + outerChoosesConstructor;
+    }
+}",
+            @"Imports System.Text
+
+Public Class Target
+    Public Sub New(s As String)
+    End Sub
+    Public Sub New(o As Object)
+    End Sub
+    Public Sub New(i As Integer)
+    End Sub
+    Public Shared Function Run(o As Object, s As String, i As Integer, l As Long) As String
+        Dim sameTypeTwice = New StringBuilder(CStr(o)).ToString() & New Target(TryCast(o, String)).ToString() & New Target(CObj(s.Trim())).ToString() & New Target(CObj(i)).ToString()
+        Dim outerChoosesConstructor = New Target(CObj(CStr(o))).ToString() & New Target(CObj(CInt(l))).ToString()
+        Dim notExpanded = If(New Target(CObj(CStr(o))), If(New Target(CObj(CInt(l))), New Target(s)))
+        Return sameTypeTwice & outerChoosesConstructor
+    End Function
+End Class");
+    }
 }

@@ -68,6 +68,14 @@ public class NullArgumentOverloadTests
         public void Raise() { Raised?.Invoke(this, null); }
     }
 
+    public class Box
+    {
+        public string Passed;
+        public Box(object o) { Passed = o.GetType().Name; }
+        public Box(string s) { Passed = "string constructor"; }
+        public Box(int i) { Passed = "int constructor"; }
+    }
+
     public class Bag : System.Collections.IEnumerable
     {
         public string Last;
@@ -111,6 +119,16 @@ public class NullArgumentOverloadTests
         Assert.Equal("object", new Target((object)1).Chosen);
         Assert.Equal("object", new Target((long)1).Chosen);
         Assert.Equal("int", new Target((int)1L).Chosen);
+    }
+
+    [Fact]
+    public static void CastOfCastInConstructorCallPicksTheSameOverloadAsInCSharp()
+    {
+        object text = "x";
+        long number = 1;
+        Assert.Equal("String", new Box((object)(string)text).Passed);
+        Assert.Equal("Int32", new Box((object)(int)number).Passed);
+        Assert.Equal("string constructor", new Box((string)text).Passed);
     }
 
     [Fact]

@@ -22,6 +22,7 @@ namespace ICSharpCode.CodeConverter.Common;
 /// <remarks>
 /// A constructor argument cast of another value that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long).
 /// The casts after it are judged as if it went. Should the call bind differently when Roslyn keeps them all, every cast of the call is kept.
+/// A cast of a cast is judged like any other, from the outside in: of CObj(CStr(x)), CObj stays where it chooses the constructor, then CStr is Roslyn's to judge.
 /// </remarks>
 internal class VbArgumentCastReduction
 {
@@ -33,7 +34,7 @@ internal class VbArgumentCastReduction
         CastsToKeep = castsToKeep;
     }
 
-    /// <summary>Casts of Nothing to remove here, since the simplifier can't be given them</summary>
+    /// <summary>Casts to remove here: those of Nothing, since the simplifier can't be given them, and those to the type their operand has already</summary>
     public ImmutableHashSet<SyntaxNode> RedundantCasts { get; }
 
     /// <summary>Casts the simplifier mustn't be given. SyntaxGenerator annotates the casts it creates for simplification.</summary>
@@ -44,46 +45,55 @@ internal class VbArgumentCastReduction
         var redundantCasts = ImmutableHashSet.CreateBuilder<SyntaxNode>();
         var castsToKeep = ImmutableHashSet.CreateBuilder<SyntaxNode>();
 
-        var argumentCasts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>()
-            .Where(e => GetCastOperandOrNull(e) != null && GetArgumentOrNull(e) != null).ToArray();
-        var nothingCasts = argumentCasts
-            .Where(c => GetCastOperandOrNull(c).SkipIntoParens().IsKind(VBasic.SyntaxKind.NothingLiteralExpression))
-            .ToImmutableHashSet();
-        var castsToJudge = argumentCasts.Where(c => nothingCasts.Contains(c) || IsConstructorArgument(c));
+        var casts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>().Where(e => GetCastOperandOrNull(e) != null).ToArray();
+        var nothingArguments = casts.Where(c => IsCastOfNothing(c) && GetArgumentOrNull(c) != null).ToImmutableHashSet();
+        var castsToJudge = casts.Where(c => nothingArguments.Contains(c) || GetArgumentOfNestOrNull(c)?.Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax);
 
-        foreach (var castsInCall in castsToJudge.GroupBy(c => GetCallOrNull(GetArgumentOrNull(c)))) {
+        foreach (var castsInCall in castsToJudge.GroupBy(c => GetCallOrNull(GetArgumentOfNestOrNull(c)))) {
             var removedHere = new List<VBSyntax.ExpressionSyntax>();
             var leftToRoslyn = new List<VBSyntax.ExpressionSyntax>();
+            var kept = new List<VBSyntax.ExpressionSyntax>();
             foreach (var cast in castsInCall) {
-                bool judgedHere = nothingCasts.Contains(cast);
-                bool redundant = castsInCall.Key != null && (!judgedHere || NothingKeepsItsValueWithoutCast(cast, castsInCall.Key, semanticModel, cancellationToken))
+                bool isNothingArgument = nothingArguments.Contains(cast);
+                if (IsCastOfNothing(cast) && !isNothingArgument) {
+                    // Within a kept cast it's no argument, so Roslyn can judge it. Otherwise it would become one when Roslyn removes the cast around it.
+                    if (!cast.Ancestors().Any(kept.Contains)) kept.Add(cast);
+                    continue;
+                }
+                bool convertsToOwnType = ConvertsToOwnType(cast, semanticModel, cancellationToken);
+                bool judgedHere = isNothingArgument || convertsToOwnType;
+                bool redundant = convertsToOwnType || castsInCall.Key != null
+                    && (!isNothingArgument || NothingKeepsItsValueWithoutCast(cast, castsInCall.Key, semanticModel, cancellationToken))
                     && BindsToSameSymbolWithout(castsInCall.Key, removedHere.Concat(leftToRoslyn).Append(cast).ToArray(), semanticModel, cancellationToken);
-                if (!redundant) castsToKeep.Add(cast);
-                else if (judgedHere) removedHere.Add(cast);
-                else leftToRoslyn.Add(cast);
+                (!redundant ? kept : judgedHere ? removedHere : leftToRoslyn).Add(cast);
             }
 
+            // Roslyn doesn't simplify a node that has a kept cast within, and may not remove the others
+            kept.AddRange(leftToRoslyn.Where(l => l.DescendantNodes().Any(kept.Contains)));
             bool roslynKeepingItsCastsChangesTheCall = leftToRoslyn.Any() && removedHere.Any()
                 && !BindsToSameSymbolWithout(castsInCall.Key, removedHere, semanticModel, cancellationToken);
             if (roslynKeepingItsCastsChangesTheCall) castsToKeep.UnionWith(castsInCall);
-            else redundantCasts.UnionWith(removedHere);
+            else {
+                castsToKeep.UnionWith(kept);
+                redundantCasts.UnionWith(removedHere);
+            }
         }
 
         return new VbArgumentCastReduction(redundantCasts.ToImmutable(), castsToKeep.ToImmutable());
     }
 
-    private static bool IsConstructorArgument(VBSyntax.ExpressionSyntax cast) => GetArgumentOrNull(cast).Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax;
+    /// <remarks>The parentheses of the value go too: what stays in their place is an argument, or the operand of the cast around it</remarks>
+    public static SyntaxNode WithoutCast(SyntaxNode cast) => GetCastOperandOrNull(cast).SkipIntoParens().WithTriviaFrom(cast);
 
-    /// <remarks>
-    /// Also without the casts directly within, e.g. the value of CObj((CStr(x))) is x: once the outer cast is gone, the simplifier is free
-    /// to remove the inner one, which then decides the type passed.
-    /// </remarks>
-    public static SyntaxNode WithoutCast(SyntaxNode cast)
-    {
-        var value = GetCastOperandOrNull(cast);
-        while ((value is VBSyntax.ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : GetCastOperandOrNull(value)) is { } inner) value = inner;
-        return value.WithTriviaFrom(cast);
-    }
+    private static bool IsCastOfNothing(VBSyntax.ExpressionSyntax cast) => GetCastOperandOrNull(cast).SkipIntoParens().IsKind(VBasic.SyntaxKind.NothingLiteralExpression);
+
+    /// <summary>
+    /// E.g. the outer cast of CStr(CStr(o)), which the conversion can put around the one in the source. It's removed here, since Roslyn doesn't
+    /// simplify it when the inner one is kept.
+    /// </summary>
+    private static bool ConvertsToOwnType(VBSyntax.ExpressionSyntax cast, SemanticModel semanticModel, CancellationToken cancellationToken) =>
+        semanticModel.GetTypeInfo(cast, cancellationToken).Type is { TypeKind: not TypeKind.Error } castType
+        && SymbolEqualityComparer.Default.Equals(castType, semanticModel.GetTypeInfo(GetCastOperandOrNull(cast).SkipIntoParens(), cancellationToken).Type);
 
     private static VBSyntax.ExpressionSyntax GetCastOperandOrNull(SyntaxNode node) => node switch {
         VBSyntax.CastExpressionSyntax cast => cast.Expression,
@@ -93,6 +103,14 @@ internal class VbArgumentCastReduction
 
     private static VBSyntax.ArgumentSyntax GetArgumentOrNull(VBSyntax.ExpressionSyntax expression) =>
         expression.OutermostParenthesizedOrSelf().Parent as VBSyntax.ArgumentSyntax;
+
+    /// <summary>The argument that <paramref name="cast"/> or a cast of it is, e.g. for both casts of CObj(CStr(x))</summary>
+    private static VBSyntax.ArgumentSyntax GetArgumentOfNestOrNull(VBSyntax.ExpressionSyntax cast)
+    {
+        cast = cast.OutermostParenthesizedOrSelf();
+        while (cast.Parent is VBSyntax.ExpressionSyntax outerCast && GetCastOperandOrNull(outerCast) == cast) cast = outerCast.OutermostParenthesizedOrSelf();
+        return cast.Parent as VBSyntax.ArgumentSyntax;
+    }
 
     /// <summary>The invocation, object creation, attribute or RaiseEvent statement the argument is passed to, also as an element of a tuple</summary>
     private static SyntaxNode GetCallOrNull(VBSyntax.ArgumentSyntax argument)
@@ -106,7 +124,8 @@ internal class VbArgumentCastReduction
 
     /// <summary>
     /// Nothing is the default value of the type it's converted to, e.g. CInt(Nothing) is 0 for an Object parameter, which a bare Nothing isn't.
-    /// For a ParamArray, a bare Nothing is the array itself rather than its one element.
+    /// For a ParamArray, a bare Nothing is the array itself rather than its one element. (So is CObj(Nothing) to VB, which this doesn't solve:
+    /// only New Object() {Nothing} passes one null element to a ParamArray of Object.)
     /// </summary>
     private static bool NothingKeepsItsValueWithoutCast(VBSyntax.ExpressionSyntax cast, SyntaxNode call, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
@@ -131,12 +150,13 @@ internal class VbArgumentCastReduction
     private static bool BindsToSameSymbolWithout(SyntaxNode call, IReadOnlyCollection<VBSyntax.ExpressionSyntax> casts, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
         if (call is VBSyntax.RaiseEventStatementSyntax) return true;
-        if (semanticModel.GetSymbolInfo(call, cancellationToken).Symbol is not { } symbol) return false;
+        var symbolInfo = semanticModel.GetSymbolInfo(call, cancellationToken);
+        if (symbolInfo.Symbol == null) return false;
         var callWithoutCasts = WithConditionalAccessReceiver(call.ReplaceNodes(casts, (_, cast) => WithoutCast(cast)), call);
         var symbolWithoutCasts = callWithoutCasts is VBSyntax.AttributeSyntax attribute
             ? VBasic.VisualBasicExtensions.GetSpeculativeSymbolInfo(semanticModel, call.SpanStart, attribute).Symbol
             : semanticModel.GetSpeculativeSymbolInfo(call.SpanStart, callWithoutCasts, SpeculativeBindingOption.BindAsExpression).Symbol;
-        return SymbolEqualityComparer.Default.Equals(symbol, symbolWithoutCasts);
+        return SymbolEqualityComparer.Default.Equals(symbolInfo.Symbol, symbolWithoutCasts);
     }
 
     /// <summary>
