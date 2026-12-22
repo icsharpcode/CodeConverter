@@ -832,7 +832,7 @@ Public Class Target
         Dim targetTyped As Target = New Target(DirectCast(Nothing, Object))
         Dim fromCast = New Target(CObj(i))
         Dim fromLong = New Target(CLng(i))
-        Dim twoNulls = New Target(DirectCast(Nothing, String), DirectCast(Nothing, String))
+        Dim twoNulls = New Target(Nothing, DirectCast(Nothing, String))
         Dim withoutOtherChoice = If(New Target(o), If(New Target(i), New Target(Nothing, 1)))
         Return New Target(CObj(i)).ToString() & New Exception(""message"", Nothing).Message & New Uri(Nothing).ToString()
     End Function
@@ -893,6 +893,80 @@ End Class
 
 <A(1, ""a"", Nothing)>
 Public Class C5
+End Class");
+    }
+
+    [Fact]
+    public async Task NullArgumentsKeepOnlyTheCastsNeededAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public Target(string s, string t) { }
+    public Target(string s, int i) { }
+    public Target(int i, string s, string t) { }
+    public Target(object o, string s, string t) { }
+    public Target(string s, string t, string u, string v) { }
+    public Target(int i, string t, string u, string v) { }
+    public Target(string s, int i, string u, string v) { }
+    public static string LastNeedsCast(string s, string t) { return ""string""; }
+    public static string LastNeedsCast(string s, int i) { return ""int""; }
+    public static string FirstNeedsCast(int i, string s, string t) { return ""int""; }
+    public static string FirstNeedsCast(object o, string s, string t) { return ""object""; }
+    public static string BothNeedCast(string s, string t, string u, string v) { return ""string""; }
+    public static string BothNeedCast(int i, string t, string u, string v) { return ""int first""; }
+    public static string BothNeedCast(string s, int i, string u, string v) { return ""int second""; }
+    public static string Expanded(params string[] values) { return ""params""; }
+    public static string Expanded(string s, string t, int i, int j) { return ""int""; }
+    public static object Run() {
+        var constructed = new Target(null, null) ?? new Target(null, null, null) ?? new Target(null, null, null, null);
+        return LastNeedsCast(null, null) + FirstNeedsCast(null, null, null) + BothNeedCast(null, null, null, null) + Expanded(""a"", null, null, null);
+    }
+}",
+            @"Public Class Target
+    Public Sub New(s As String, t As String)
+    End Sub
+    Public Sub New(s As String, i As Integer)
+    End Sub
+    Public Sub New(i As Integer, s As String, t As String)
+    End Sub
+    Public Sub New(o As Object, s As String, t As String)
+    End Sub
+    Public Sub New(s As String, t As String, u As String, v As String)
+    End Sub
+    Public Sub New(i As Integer, t As String, u As String, v As String)
+    End Sub
+    Public Sub New(s As String, i As Integer, u As String, v As String)
+    End Sub
+    Public Shared Function LastNeedsCast(s As String, t As String) As String
+        Return ""string""
+    End Function
+    Public Shared Function LastNeedsCast(s As String, i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function FirstNeedsCast(i As Integer, s As String, t As String) As String
+        Return ""int""
+    End Function
+    Public Shared Function FirstNeedsCast(o As Object, s As String, t As String) As String
+        Return ""object""
+    End Function
+    Public Shared Function BothNeedCast(s As String, t As String, u As String, v As String) As String
+        Return ""string""
+    End Function
+    Public Shared Function BothNeedCast(i As Integer, t As String, u As String, v As String) As String
+        Return ""int first""
+    End Function
+    Public Shared Function BothNeedCast(s As String, i As Integer, u As String, v As String) As String
+        Return ""int second""
+    End Function
+    Public Shared Function Expanded(ParamArray values As String()) As String
+        Return ""params""
+    End Function
+    Public Shared Function Expanded(s As String, t As String, i As Integer, j As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function Run() As Object
+        Dim constructed = If(New Target(Nothing, DirectCast(Nothing, String)), If(New Target(DirectCast(Nothing, Object), Nothing, Nothing), New Target(DirectCast(Nothing, String), DirectCast(Nothing, String), Nothing, Nothing)))
+        Return LastNeedsCast(Nothing, DirectCast(Nothing, String)) & FirstNeedsCast(DirectCast(Nothing, Object), Nothing, Nothing) & BothNeedCast(DirectCast(Nothing, String), DirectCast(Nothing, String), Nothing, Nothing) & Expanded(""a"", Nothing, Nothing, DirectCast(Nothing, String))
+    End Function
 End Class");
     }
 }

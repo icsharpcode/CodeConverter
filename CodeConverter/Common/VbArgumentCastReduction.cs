@@ -12,8 +12,16 @@ namespace ICSharpCode.CodeConverter.Common;
 /// <item>A cast in a constructor argument is removed even when another constructor is called without it, because
 /// SpeculationAnalyzer.ExpressionMightReferenceMember doesn't cover an object creation.</item>
 /// </list>
+/// The casts of a call are judged one at a time in source order, as Roslyn's reducer does for an invocation: a cast goes when the call
+/// binds to the same member without it and without the ones that went before it. One binding per cast keeps this linear.
+/// What stays is enough for the member C# chose, but isn't always the smallest set: a cast kept early isn't tried again
+/// after a later one went, and another order could keep fewer. Roslyn judges an attribute's casts itself, and keeps more of them.
 /// https://github.com/dotnet/roslyn/blob/main/src/Workspaces/SharedUtilitiesAndExtensions/Compiler/VisualBasic/Utilities/CastAnalyzer.vb
 /// </summary>
+/// <remarks>
+/// A constructor argument cast that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long).
+/// The casts after it are judged as if it went. Should the call bind differently when Roslyn keeps them all, every cast of the call is kept.
+/// </remarks>
 internal class VbArgumentCastReduction
 {
     public static VbArgumentCastReduction None { get; } = new(ImmutableHashSet<SyntaxNode>.Empty, ImmutableHashSet<SyntaxNode>.Empty);
@@ -37,25 +45,33 @@ internal class VbArgumentCastReduction
 
         var argumentCasts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>()
             .Where(e => GetCastOperandOrNull(e) != null && GetArgumentOrNull(e) != null).ToArray();
-
-        var nothingCastsRoslynThrowsFor = argumentCasts
+        var nothingCastsToJudgeHere = argumentCasts
             .Where(c => IsNothing(GetCastOperandOrNull(c)) && !RoslynCanDetermineParameter(GetArgumentOrNull(c), semanticModel, cancellationToken))
-            .ToArray();
-        foreach (var castsInCall in nothingCastsRoslynThrowsFor.GroupBy(c => GetCallOrNull(GetArgumentOrNull(c)))) {
-            var removable = castsInCall.Where(c => NothingStaysNullWithoutCast(c, semanticModel, cancellationToken)).ToArray();
-            bool redundant = removable.Any() && castsInCall.Key != null && BindsToSameSymbolWithout(castsInCall.Key, removable, semanticModel, cancellationToken);
-            if (redundant) redundantCasts.UnionWith(removable);
-            castsToKeep.UnionWith(castsInCall.Except(redundantCasts));
-        }
+            .ToImmutableHashSet();
+        var castsToJudge = argumentCasts.Where(c => nothingCastsToJudgeHere.Contains(c) || IsConstructorArgument(c));
 
-        var constructorArgumentCasts = argumentCasts.Except(nothingCastsRoslynThrowsFor)
-            .Where(c => GetArgumentOrNull(c).Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax);
-        foreach (var castsInCreation in constructorArgumentCasts.GroupBy(c => GetArgumentOrNull(c).Parent.Parent)) {
-            if (!BindsToSameSymbolWithout(castsInCreation.Key, castsInCreation.ToArray(), semanticModel, cancellationToken)) castsToKeep.UnionWith(castsInCreation);
+        foreach (var castsInCall in castsToJudge.GroupBy(c => GetCallOrNull(GetArgumentOrNull(c)))) {
+            var removedHere = new List<VBSyntax.ExpressionSyntax>();
+            var leftToRoslyn = new List<VBSyntax.ExpressionSyntax>();
+            foreach (var cast in castsInCall) {
+                bool judgedHere = nothingCastsToJudgeHere.Contains(cast);
+                bool redundant = castsInCall.Key != null && (!judgedHere || NothingStaysNullWithoutCast(cast, semanticModel, cancellationToken))
+                    && BindsToSameSymbolWithout(castsInCall.Key, removedHere.Concat(leftToRoslyn).Append(cast).ToArray(), semanticModel, cancellationToken);
+                if (!redundant) castsToKeep.Add(cast);
+                else if (judgedHere) removedHere.Add(cast);
+                else leftToRoslyn.Add(cast);
+            }
+
+            bool roslynKeepingItsCastsChangesTheCall = leftToRoslyn.Any() && removedHere.Any()
+                && !BindsToSameSymbolWithout(castsInCall.Key, removedHere, semanticModel, cancellationToken);
+            if (roslynKeepingItsCastsChangesTheCall) castsToKeep.UnionWith(castsInCall);
+            else redundantCasts.UnionWith(removedHere);
         }
 
         return new VbArgumentCastReduction(redundantCasts.ToImmutable(), castsToKeep.ToImmutable());
     }
+
+    private static bool IsConstructorArgument(VBSyntax.ExpressionSyntax cast) => GetArgumentOrNull(cast).Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax;
 
     /// <remarks>
     /// Also without the casts directly within, e.g. the value of CObj((CStr(x))) is x: once the outer cast is gone, the simplifier is free

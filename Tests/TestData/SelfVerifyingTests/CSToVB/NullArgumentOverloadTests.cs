@@ -47,6 +47,22 @@ public class NullArgumentOverloadTests
         public static string T((int, int) t) { return "int"; }
         public static string TwoNulls(string s, int i) { return "string, int"; }
         public static string TwoNulls(object o, string s) { return "object, string"; }
+        public Target(string s, string t, string u) { Chosen = "string, string, string"; }
+        public Target(string s, string t, int i) { Chosen = "string, string, int"; }
+        public Target(int i, string s, string t, string u) { Chosen = "int, 3 strings"; }
+        public Target(object o, string s, string t, string u) { Chosen = "object, 3 strings"; }
+        public Target(string s, string t, string u, string v, string w) { Chosen = "5 strings"; }
+        public Target(int i, string t, string u, string v, string w) { Chosen = "int first"; }
+        public Target(string s, int i, string u, string v, string w) { Chosen = "int second"; }
+        public static string LastNeedsCast(string s, string t) { return "string"; }
+        public static string LastNeedsCast(string s, int i) { return "int"; }
+        public static string FirstNeedsCast(int i, string s, string t) { return "int"; }
+        public static string FirstNeedsCast(object o, string s, string t) { return "object"; }
+        public static string BothNeedCast(string s, string t, string u, string v) { return "string"; }
+        public static string BothNeedCast(int i, string t, string u, string v) { return "int first"; }
+        public static string BothNeedCast(string s, int i, string u, string v) { return "int second"; }
+        public static string Expanded(params string[] values) { return "params"; }
+        public static string Expanded(string s, string t, int i, int j) { return "int"; }
         public event System.EventHandler Raised;
         public void Raise() { Raised?.Invoke(this, null); }
     }
@@ -96,6 +112,18 @@ public class NullArgumentOverloadTests
         Assert.Equal("object", new Target((object)1).Chosen);
         Assert.Equal("object", new Target((long)1).Chosen);
         Assert.Equal("int", new Target((int)1L).Chosen);
+    }
+
+    [Fact]
+    public static void SeveralNullsPickTheSameOverloadAsInCSharp()
+    {
+        Assert.Equal("string, string, string", new Target(null, null, null).Chosen);
+        Assert.Equal("object, 3 strings", new Target(null, null, null, null).Chosen);
+        Assert.Equal("5 strings", new Target(null, null, null, null, null).Chosen);
+        Assert.Equal("string", Target.LastNeedsCast(null, null));
+        Assert.Equal("object", Target.FirstNeedsCast(null, null, null));
+        Assert.Equal("string", Target.BothNeedCast(null, null, null, null));
+        Assert.Equal("params", Target.Expanded("a", null, null, null));
     }
 
     [Fact]
