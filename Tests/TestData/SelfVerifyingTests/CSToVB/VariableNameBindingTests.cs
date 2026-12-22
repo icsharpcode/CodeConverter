@@ -67,6 +67,53 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         Assert.Equal(4 + 3 + 3 + 1, LengthOfTaken(2, "abc", "d"));
     }
 
+    private static int RenamedBesideTakenName(int I)
+    {
+        int lI = 100;
+        int sum = 0;
+        for (int i = 0; i < 3; i++) sum += i;
+        return sum + lI + I;
+    }
+
+    private static int RenamedBesideTakenNameInLoop(string name, string[] Names)
+    {
+        int lName = 5;
+        foreach (string Name in Names) lName += Name.Length;
+        return lName + name.Length;
+    }
+
+    [Fact]
+    public void RenamedVariableDoesNotTakeANameInUse()
+    {
+        Assert.Equal(3 + 100 + 10, RenamedBesideTakenName(10));
+        Assert.Equal(5 + 2 + 3 + 1, RenamedBesideTakenNameInLoop("a", new[] { "ab", "abc" }));
+    }
+
+    private static int SiblingLoopsAroundLocal(int[] first, int[] second)
+    {
+        int sum = 0;
+        foreach (var item in first) { sum += item; }
+        int Item = 5;
+        foreach (var item in second) { sum += item + Item; }
+        return sum;
+    }
+
+    private static int SiblingBlocksAroundLocal()
+    {
+        int sum = 0;
+        { int abc = 1; sum += abc; }
+        int Abc = 5;
+        { int ABC = 2; sum += ABC + Abc; }
+        return sum;
+    }
+
+    [Fact]
+    public void VariablesOfSiblingScopesAroundALocalStayDistinct()
+    {
+        Assert.Equal(1 + (2 + 5) + (3 + 5), SiblingLoopsAroundLocal(new[] { 1 }, new[] { 2, 3 }));
+        Assert.Equal(1 + 2 + 5, SiblingBlocksAroundLocal());
+    }
+
     [Fact]
     public void VariableNamedLikeTypeInItsInitializer()
     {

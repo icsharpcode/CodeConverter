@@ -8,7 +8,7 @@ internal static class ClashingMemberRenamer
     /// </summary>
     /// <remarks>
     /// Cases in different named scopes should be dealt with by <seealso cref="DocumentExtensions.ExpandAsync"/>.
-    /// For names scoped within a type member, see <seealso cref="SemanticModelSymbolSetExtensions.GetCsLocalSymbolsPerScope"/>.
+    /// For names scoped within a type member, see <seealso cref="SemanticModelSymbolSetExtensions.GetNewNamesForCsLocalClashes"/>.
     /// </remarks>
     public static async Task<Project> RenameClashingSymbolsAsync(Project project, CancellationToken cancellationToken)
     {
@@ -22,18 +22,19 @@ internal static class ClashingMemberRenamer
     {
         var members = containerSymbol.GetMembers()
             .Where(m => m.Locations.Any(loc => loc.SourceTree != null && compilation.ContainsSyntaxTree(loc.SourceTree))).ToArray();
-        var symbolSets = GetLocalSymbolSets(containerSymbol, compilation, members).Concat(members.AsEnumerable().Yield());
-        return symbolSets.SelectMany(GetUniqueNamesForSymbolSet);
+        var semanticModels = GetSemanticModels(containerSymbol, compilation).ToArray();
+        var localRenames = semanticModels.SelectMany(semanticModel => members.SelectMany(semanticModel.GetNewNamesForCsLocalClashes));
+        var initializerSymbolSets = semanticModels.SelectMany(semanticModel => members.OfType<IFieldSymbol>().Select(semanticModel.GetCsSymbolsInScopeOfInitializer));
+        return localRenames.Concat(initializerSymbolSets.Concat(members.AsEnumerable().Yield()).SelectMany(GetUniqueNamesForSymbolSet));
     }
 
-    public static IEnumerable<IEnumerable<ISymbol>> GetLocalSymbolSets(INamespaceOrTypeSymbol containerSymbol, Compilation compilation, IReadOnlyCollection<ISymbol> members)
+    private static IEnumerable<SemanticModel> GetSemanticModels(INamespaceOrTypeSymbol containerSymbol, Compilation compilation)
     {
-        if (!(containerSymbol is ITypeSymbol)) return Enumerable.Empty<IEnumerable<ISymbol>>();
+        if (!(containerSymbol is ITypeSymbol)) return Enumerable.Empty<SemanticModel>();
 
-        var semanticModels = containerSymbol.Locations.Select(loc => loc.SourceTree).Distinct()
+        return containerSymbol.Locations.Select(loc => loc.SourceTree).Distinct()
             .Where(compilation.ContainsSyntaxTree)
             .Select(sourceTree => compilation.GetSemanticModel(sourceTree, true));
-        return semanticModels.SelectMany(semanticModel => members.SelectMany(semanticModel.GetCsSymbolsPerScope));
     }
 
     private static IEnumerable<(ISymbol Original, string NewName)> GetUniqueNamesForSymbolSet(IEnumerable<ISymbol> symbols) {
