@@ -24,24 +24,35 @@ internal static class SemanticModelSymbolSetExtensions
                 return Array.Empty<ISymbol>().Yield();
         }
     }
-
-    /// <remarks>
-    /// Only names that VB can't declare again are included, since a needless rename also changes the member names inferred from a variable, e.g. "new { total }":
-    /// <list type="bullet">
-    /// <item>A Function or Get has a special extra local with the name of the member (BC30290), but a Sub or Set hasn't.</item>
-    /// <item>A variable can't be named like a type parameter of its method (BC32089), but can be named like one of its class.</item>
-    /// </list>
-    /// </remarks>
     public static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsDeclaredByMethod<TNode>(SemanticModel semanticModel, IMethodSymbol methodSymbol, Func<TNode, CS.CSharpSyntaxNode> selectWhereNotNull, SymbolKind[] kinds)
     {
         if (methodSymbol == null) {
             return Enumerable.Empty<IEnumerable<ISymbol>>();
         }
         var bodies = DeclarationWhereNotNull(methodSymbol, selectWhereNotNull).Where(x => x.SyntaxTree == semanticModel.SyntaxTree);
-        var returnVariable = methodSymbol.ReturnsVoid ? Enumerable.Empty<ISymbol>() : (methodSymbol.AssociatedSymbol ?? methodSymbol).Yield();
-        return bodies.SelectMany(GetDeepestScopes).Select(scope => semanticModel.LookupSymbols(scope.SpanStart)
-            .Where(x => x.MatchesKind(kinds) && x is not ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type })
-            .Concat(returnVariable));
+        return bodies.SelectMany(GetDeepestScopes).Select(scope => GetSymbolsToKeepDistinct(semanticModel, methodSymbol, scope, kinds));
+    }
+
+    /// <remarks>
+    /// In VB there's a special extra local defined with the same name as a Function or Get, so the member is included in the conflict analysis.
+    /// A Sub or Set has no such local, and a variable can also be named like a type parameter of its class.
+    /// Those are only included for the variables of a block, where the rename also avoids less direct clashes, e.g. a generic call to the Sub within itself, or a field named like the type parameter.
+    /// For other variables the rename would be needless, and change the member names inferred from them, e.g. "new { total }".
+    /// </remarks>
+    private static IEnumerable<ISymbol> GetSymbolsToKeepDistinct(SemanticModel semanticModel, IMethodSymbol methodSymbol, CS.CSharpSyntaxNode scope, SymbolKind[] kinds)
+    {
+        var member = methodSymbol.AssociatedSymbol ?? methodSymbol;
+        var symbols = LookupSymbols(scope).Append(member).ToArray();
+        if (scope is CSSyntax.BlockSyntax) return symbols;
+
+        var namesOfBlockVariables = new HashSet<string>(LookupSymbols(scope.FirstAncestorOrSelf<CSSyntax.BlockSyntax>())
+            .Where(x => !MayShareNameWithVariable(x)).Select(SymbolRenamer.GetName), StringComparer.OrdinalIgnoreCase);
+        return symbols.Where(x => !MayShareNameWithVariable(x) || namesOfBlockVariables.Contains(SymbolRenamer.GetName(x)));
+
+        IEnumerable<ISymbol> LookupSymbols(CS.CSharpSyntaxNode node) => semanticModel.LookupSymbols(node.SpanStart).Where(x => x.MatchesKind(kinds));
+
+        bool MayShareNameWithVariable(ISymbol symbol) =>
+            symbol is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } || methodSymbol.ReturnsVoid && SymbolEqualityComparer.Default.Equals(symbol, member);
     }
 
     /// <summary>

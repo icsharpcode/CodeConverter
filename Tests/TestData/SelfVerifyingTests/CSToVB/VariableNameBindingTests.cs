@@ -138,6 +138,33 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         }
     }
 
+    private class Node<Value>
+    {
+        private Value value;
+        public Node(Value value) { this.value = value; }
+        public Value Get() { return value; }
+    }
+
+    private void Add<T>(T x)
+    {
+        var add = log.Length;
+        if (add < 3) { log += x.ToString(); Add<T>(x); }
+    }
+
+    private void Item(int k)
+    {
+        foreach (var item in new[] { k }) { log += new[] { 1, 2, 2 }.Count(Item => Item == item).ToString(); }
+    }
+
+    [Fact]
+    public void VariableOfBlockNamedLikeMemberWithoutReturnValueOrTypeParameter()
+    {
+        Assert.Equal(4, new Node<int>(4).Get());
+        Add<int>(7);
+        Item(2);
+        Assert.Equal("7772", log);
+    }
+
     [Fact]
     public void VariableNamedLikeMemberWithoutReturnValueOrTypeParameterKeepsItsName()
     {
