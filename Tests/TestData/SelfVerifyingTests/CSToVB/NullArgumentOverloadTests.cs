@@ -83,6 +83,13 @@ public class NullArgumentOverloadTests
         public string Pick(object o) { return "object"; }
     }
 
+    public class TupleBox
+    {
+        public string Chosen;
+        public TupleBox((int, int) pair) { Chosen = "int, int"; }
+        public TupleBox((object, long) pair) { Chosen = "object, long"; }
+    }
+
     public class Bag : System.Collections.IEnumerable
     {
         public string Last;
@@ -177,6 +184,13 @@ public class NullArgumentOverloadTests
     {
         Assert.Equal("object", ((NullArgumentMarkerAttribute)System.Attribute.GetCustomAttribute(typeof(MarkedWithNull), typeof(NullArgumentMarkerAttribute))).Chosen);
         Assert.Equal("string, Type", ((NullArgumentMarkerAttribute)System.Attribute.GetCustomAttribute(typeof(MarkedWithTwoNulls), typeof(NullArgumentMarkerAttribute))).Chosen);
+    }
+
+    [Fact]
+    public static void CastBesideNullInTuplePassedToConstructorPicksTheSameOverloadAsInCSharp()
+    {
+        int number = 1;
+        Assert.Equal("object, long", new TupleBox((null, (long)number)).Chosen);
     }
 
     [Fact]

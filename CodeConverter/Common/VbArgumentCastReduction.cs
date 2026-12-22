@@ -49,7 +49,7 @@ internal class VbArgumentCastReduction
 
         var casts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>().Where(e => GetCastOperandOrNull(e) != null).ToArray();
         var castsToJudge = casts.Where(c => GetArgumentOfNestOrNull(c) is { } argument
-            && (GetInnermostOperand(c).IsKind(VBasic.SyntaxKind.NothingLiteralExpression) || argument.Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax));
+            && (GetInnermostOperand(c).IsKind(VBasic.SyntaxKind.NothingLiteralExpression) || GetCallOrNull(argument) is VBSyntax.ObjectCreationExpressionSyntax));
 
         foreach (var castsInCall in castsToJudge.GroupBy(c => GetCallOrNull(GetArgumentOfNestOrNull(c)))) {
             var removedHere = new List<VBSyntax.ExpressionSyntax>();
