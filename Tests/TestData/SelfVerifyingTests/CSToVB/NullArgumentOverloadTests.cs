@@ -142,6 +142,20 @@ public class NullArgumentOverloadTests
     }
 
     [Fact]
+    public static void NullForgivenPicksTheSameOverloadAsInCSharp()
+    {
+        Assert.Equal("object", Target.F(null!));
+        Assert.Equal("object", Target.F((null!)));
+        Assert.Equal("object", Target.F((null)!));
+        Assert.Equal("object", Target.F(default(object)!));
+        Assert.Equal("object", new Target(null!).Chosen);
+        Assert.Equal("string", Target.T((null!, 1)));
+        Assert.Equal("string", Target.T((null, 1)!));
+        Assert.Equal("object", new Bag { null! }.Last);
+        Assert.Equal("object", "s".E(null!));
+    }
+
+    [Fact]
     public static void NullInConstructorCallPicksTheSameOverloadAsInCSharp()
     {
         Assert.Equal("object", new Target(null).Chosen);
