@@ -73,6 +73,17 @@ public class NullArgumentOverloadTests
     }
 
     [Fact]
+    public static void NullInConstructorCallPicksTheSameOverloadAsInCSharp()
+    {
+        Assert.Equal("object", new Target(null).Chosen);
+        var target = new Target(null);
+        Assert.Equal("object", target.Chosen);
+        Assert.Equal("object", new Target((object)1).Chosen);
+        Assert.Equal("object", new Target((long)1).Chosen);
+        Assert.Equal("int", new Target((int)1L).Chosen);
+    }
+
+    [Fact]
     public static void NullWhereRoslynFindsNoParameterPicksTheSameOverloadAsInCSharp()
     {
         Assert.Equal("params", Target.X("a", null));

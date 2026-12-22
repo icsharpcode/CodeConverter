@@ -9,6 +9,8 @@ namespace ICSharpCode.CodeConverter.Common;
 /// CastAnalyzer.CastPassedToParamArrayDefinitelyCantBeRemoved, which fails the simplification of the whole file.
 /// ArgumentSyntaxExtensions.DetermineParameter finds no parameter for a tuple element, a RaiseEvent argument,
 /// an argument in the expanded form of a ParamArray, or a call that doesn't bind to exactly one symbol.</item>
+/// <item>A cast in a constructor argument is removed even when another constructor is called without it, because
+/// SpeculationAnalyzer.ExpressionMightReferenceMember doesn't cover an object creation.</item>
 /// </list>
 /// https://github.com/dotnet/roslyn/blob/main/src/Workspaces/SharedUtilitiesAndExtensions/Compiler/VisualBasic/Utilities/CastAnalyzer.vb
 /// </summary>
@@ -46,9 +48,19 @@ internal class VbArgumentCastReduction
             castsToKeep.UnionWith(castsInCall.Except(redundantCasts));
         }
 
+        var constructorArgumentCasts = argumentCasts.Except(nothingCastsRoslynThrowsFor)
+            .Where(c => GetArgumentOrNull(c).Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax);
+        foreach (var castsInCreation in constructorArgumentCasts.GroupBy(c => GetArgumentOrNull(c).Parent.Parent)) {
+            if (!BindsToSameSymbolWithout(castsInCreation.Key, castsInCreation.ToArray(), semanticModel, cancellationToken)) castsToKeep.UnionWith(castsInCreation);
+        }
+
         return new VbArgumentCastReduction(redundantCasts.ToImmutable(), castsToKeep.ToImmutable());
     }
 
+    /// <remarks>
+    /// Also without the casts directly within, e.g. the value of CObj((CStr(x))) is x: once the outer cast is gone, the simplifier is free
+    /// to remove the inner one, which then decides the type passed.
+    /// </remarks>
     public static SyntaxNode WithoutCast(SyntaxNode cast)
     {
         var value = GetCastOperandOrNull(cast);

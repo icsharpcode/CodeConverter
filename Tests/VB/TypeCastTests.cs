@@ -793,4 +793,49 @@ End Class");
     End Function
 End Class");
     }
+
+    /// <summary>
+    /// Roslyn's VB cast reducer removes a cast from a constructor argument without checking which constructor is then called
+    /// </summary>
+    [Fact]
+    public async Task ConstructorArgumentCastKeepsConstructorAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Target {
+    public Target(int i) { }
+    public Target(object o) { }
+    public Target(string s, string t) { }
+    public Target(string s, int i) { }
+    public static object Run(int i, object o) {
+        var fromNull = new Target(null);
+        Target targetTyped = new(null);
+        var fromCast = new Target((object)i);
+        var fromLong = new Target((long)i);
+        var twoNulls = new Target(null, null);
+        var withoutOtherChoice = new Target(o) ?? new Target((int)i) ?? new Target((string)null, 1);
+        return new Target((object)i).ToString() + new Exception(""message"", null).Message + new Uri(null);
+    }
+}",
+            @"Imports System
+
+Public Class Target
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(o As Object)
+    End Sub
+    Public Sub New(s As String, t As String)
+    End Sub
+    Public Sub New(s As String, i As Integer)
+    End Sub
+    Public Shared Function Run(i As Integer, o As Object) As Object
+        Dim fromNull = New Target(DirectCast(Nothing, Object))
+        Dim targetTyped As Target = New Target(DirectCast(Nothing, Object))
+        Dim fromCast = New Target(CObj(i))
+        Dim fromLong = New Target(CLng(i))
+        Dim twoNulls = New Target(DirectCast(Nothing, String), DirectCast(Nothing, String))
+        Dim withoutOtherChoice = If(New Target(o), If(New Target(i), New Target(Nothing, 1)))
+        Return New Target(CObj(i)).ToString() & New Exception(""message"", Nothing).Message & New Uri(Nothing).ToString()
+    End Function
+End Class");
+    }
 }
