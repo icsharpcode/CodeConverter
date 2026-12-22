@@ -222,7 +222,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.ClassBlock(
             SyntaxFactory.ClassStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -250,7 +250,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.StructureBlock(
             SyntaxFactory.StructureStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -269,7 +269,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.InterfaceBlock(
             SyntaxFactory.InterfaceStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -285,7 +285,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             .Types.OfType<CSSyntax.SimpleBaseTypeSyntax>().Single().Type.Accept(TriviaConvertingVisitor);
         return SyntaxFactory.EnumBlock(
             SyntaxFactory.EnumStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)), _commonConversions.ConvertIdentifier(node.Identifier),
                 baseType == null ? null : SyntaxFactory.SimpleAsClause(baseType)
             ),
             SyntaxFactory.List(members)
@@ -307,7 +307,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var methodInfo = _semanticModel.GetDeclaredSymbol(node) as INamedTypeSymbol;
         if (methodInfo?.DelegateInvokeMethod.GetReturnType()?.SpecialType == SpecialType.System_Void) {
             return SyntaxFactory.DelegateSubStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
                 (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
                 null
@@ -315,7 +315,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         return SyntaxFactory.DelegateFunctionStatement(
-            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)),
             id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
             (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
             SyntaxFactory.SimpleAsClause((TypeSyntax)node.ReturnType.Accept(TriviaConvertingVisitor))
@@ -766,6 +766,16 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 throw new ArgumentOutOfRangeException(nameof(member), parentTypeKind, null);
         }
     }
+    /// <remarks>
+    /// A type declared in another type is a member of it: without a modifier it is private, or public in an interface, as in C#.
+    /// Friend would expand the access of a protected or private base type (BC30509), and VB doesn't allow it in an interface (BC31070).
+    /// </remarks>
+    private static TokenContext GetTypeContext(CSSyntax.MemberDeclarationSyntax type) => type.Parent switch {
+        CSSyntax.InterfaceDeclarationSyntax => TokenContext.TypeInInterface,
+        CSSyntax.TypeDeclarationSyntax => TokenContext.TypeInType,
+        _ => TokenContext.Global
+    };
+
     private static bool CanBeModule(CSSyntax.TypeDeclarationSyntax type) {
         var parentType = type.GetAncestor<CSSyntax.TypeDeclarationSyntax>();
         return type.Modifiers.Any(CS.SyntaxKind.StaticKeyword) && type.TypeParameterList == null && parentType == null;

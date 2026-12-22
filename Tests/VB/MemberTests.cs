@@ -170,7 +170,7 @@ End Module");
     }
 }",
             @"Friend Class TestClass
-    Friend Class InnerClass
+    Private Class InnerClass
         Private _Text As String
         Public Property Text As String
             Get

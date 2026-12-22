@@ -4,6 +4,9 @@ namespace ICSharpCode.CodeConverter.VB;
 
 public static class SyntaxKindExtensions
 {
+    public static bool IsTypeDeclaration(this TokenContext context) =>
+        context is TokenContext.Global or TokenContext.TypeInType or TokenContext.TypeInInterface;
+
     public static SyntaxKind ConvertToken(this Microsoft.CodeAnalysis.CSharp.SyntaxKind t, TokenContext context = TokenContext.Global)
     {
         switch (t)
@@ -65,17 +68,17 @@ public static class SyntaxKindExtensions
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.ProtectedKeyword:
                 return SyntaxKind.ProtectedKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword:
-                return context == TokenContext.Global ? SyntaxKind.NotInheritableKeyword : SyntaxKind.SharedKeyword;
+                return context.IsTypeDeclaration() ? SyntaxKind.NotInheritableKeyword : SyntaxKind.SharedKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.ReadOnlyKeyword:
                 return SyntaxKind.ReadOnlyKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.SealedKeyword:
-                return context == TokenContext.Global ? SyntaxKind.NotInheritableKeyword : SyntaxKind.NotOverridableKeyword;
+                return context.IsTypeDeclaration() ? SyntaxKind.NotInheritableKeyword : SyntaxKind.NotOverridableKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword:
                 return SyntaxKind.ConstKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.OverrideKeyword:
                 return SyntaxKind.OverridesKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.AbstractKeyword:
-                return context == TokenContext.Global ? SyntaxKind.MustInheritKeyword : SyntaxKind.MustOverrideKeyword;
+                return context.IsTypeDeclaration() ? SyntaxKind.MustInheritKeyword : SyntaxKind.MustOverrideKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.VirtualKeyword:
                 return SyntaxKind.OverridableKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.RefKeyword:
