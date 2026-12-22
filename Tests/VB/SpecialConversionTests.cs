@@ -527,8 +527,8 @@ End Class");
     int Ab = (int) o;
 }",
             @"Private Sub Test()
-    Dim lAB As Object = 5
-    Dim Ab = CInt(o)
+    Dim aB As Object = 5
+    Dim lAb = CInt(o)
 End Sub
 
 1 source compilation errors:
@@ -544,8 +544,8 @@ BC30451: 'o' is not declared. It may be inaccessible due to its protection level
     int tesT = (int) o;
 }",
             @"Private Sub Test()
-    Dim lTest1 As Object = 5
-    Dim lTesT = CInt(o)
+    Dim lTest As Object = 5
+    Dim lTesT1 = CInt(o)
 End Sub
 
 1 source compilation errors:
@@ -565,9 +565,9 @@ BC30451: 'o' is not declared. It may be inaccessible due to its protection level
 }",
             @"Public ReadOnly Property Test As Integer
     Get
-        Dim lTest1 As Object = 5
-        Dim lTesT = CInt(o)
-        Return lTest1
+        Dim lTest As Object = 5
+        Dim lTesT1 = CInt(o)
+        Return lTest
     End Get
 End Property
 
@@ -602,13 +602,13 @@ BC30451: 'o' is not declared. It may be inaccessible due to its protection level
 
     Public Custom Event Test As EventHandler
         AddHandler(value As EventHandler)
-            Dim lTeSt1 As Object = 5
-            Dim lTesT = CInt(o)
+            Dim lTeSt As Object = 5
+            Dim lTesT1 = CInt(o)
             testField = [Delegate].Combine(testField, value)
         End AddHandler
         RemoveHandler(value As EventHandler)
-            Dim lTeSt1 As Object = 5
-            Dim lTesT = CInt(o)
+            Dim lTeSt As Object = 5
+            Dim lTesT1 = CInt(o)
             testField = [Delegate].Remove(testField, value)
         End RemoveHandler
         RaiseEvent(sender As Object, e As EventArgs)
@@ -655,26 +655,133 @@ End Function");
 }",
             @"Friend Class TestClass
     Private Function Total(I As Integer, Names As String(), Resource As IDisposable) As Integer
-        Dim lSum = 0
+        Dim sum = 0
         For lI = 0 To 2
-            lSum += lI
+            sum += lI
         Next
         For Each lNames In Names
-            lSum += lNames.Length
+            sum += lNames.Length
         Next
         For Each lTotal In Names
-            If Not Equals(lTotal, Nothing) Then lSum += lTotal.Length
+            If Not Equals(lTotal, Nothing) Then sum += lTotal.Length
         Next
         Using lResource = Resource
-            lSum += 1
+            sum += 1
         End Using
-        Select Case lSum
+        Select Case sum
             Case 1
-                Dim SUM = 2
-                Return SUM
+                Dim lSUM = 2
+                Return lSUM
         End Select
-        Return lSum + I
+        Return sum + I
     End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task CaseConflict_VariableDeclaredInAnExpressionAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Linq;
+
+class TestClass {
+    static bool TryGet(out string result) { result = null; return false; }
+
+    int InStatementsWithoutBlocks(object o, bool a, string s, string t, string u, string v) {
+        int sum = 0;
+        while (TryGet(out var S)) sum += S.Length;
+        if (a) if (o is string T) sum += T.Length;
+        if (a) sum++; else TryGet(out var U);
+        do sum++; while (TryGet(out var V));
+        return sum + s.Length + t.Length + u.Length + v.Length;
+    }
+
+    string Named(object o) { if (o is string named) return named; return null; }
+
+    int InLambdas(string s, string t) {
+        Func<string, int> parameter = T => T.Length;
+        return parameter(t) + s.Length;
+    }
+
+    int InCatchFilter(int e, int ex) {
+        try { return e; } catch (Exception E) when (E is ArgumentException EX) { return EX.Message.Length + ex; }
+    }
+
+    int InQuery(int[] xs, int x, int y) {
+        var q = from X in xs let Y = X + 1 select X + Y;
+        return q.Sum() + x + y;
+    }
+}",
+            @"Imports System
+Imports System.Linq
+Imports System.Runtime.InteropServices
+
+Friend Class TestClass
+    Private Shared Function TryGet(<Out> ByRef result As String) As Boolean
+        result = Nothing
+        Return False
+    End Function
+
+    Private Function InStatementsWithoutBlocks(o As Object, a As Boolean, s As String, t As String, u As String, v As String) As Integer
+        Dim sum = 0
+        Dim lS As String = Nothing
+
+        While TryGet(lS)
+            sum += lS.Length
+        End While
+        Dim lT As String = Nothing
+
+        If a Then
+            If CSharpImpl.__Assign(lT, TryCast(o, String)) IsNot Nothing Then sum += lT.Length
+        End If
+        Dim lU As String = Nothing
+
+        If a Then
+            sum += 1
+        Else
+            TryGet(lU)
+        End If
+        Dim lV As String = Nothing
+
+        Do
+            sum += 1
+        Loop While TryGet(lV)
+        Return sum + s.Length + t.Length + u.Length + v.Length
+    End Function
+
+    Private Function Named(o As Object) As String
+        Dim lNamed As String = Nothing
+        If CSharpImpl.__Assign(lNamed, TryCast(o, String)) IsNot Nothing Then Return lNamed
+        Return Nothing
+    End Function
+
+    Private Function InLambdas(s As String, t As String) As Integer
+        Dim parameter As Func(Of String, Integer) = Function(pT) pT.Length
+        Return parameter(t) + s.Length
+    End Function
+
+    Private Function InCatchFilter(e As Integer, ex As Integer) As Integer
+        Dim lEX As ArgumentException = Nothing
+
+        Try
+            Return e
+        Catch lE As Exception When CSharpImpl.__Assign(lEX, TryCast(lE, ArgumentException)) IsNot Nothing
+            Return lEX.Message.Length + ex
+        End Try
+    End Function
+
+    Private Function InQuery(xs As Integer(), x As Integer, y As Integer) As Integer
+        Dim q = From rX In xs Let rY = rX + 1 Select rX + rY
+        Return q.Sum() + x + y
+    End Function
+
+    Private Class CSharpImpl
+        <Obsolete(""Please refactor calling code to use normal Visual Basic assignment"")>
+        Shared Function __Assign(Of T)(ByRef target As T, value As T) As T
+            target = value
+            Return value
+        End Function
+    End Class
 End Class");
     }
     [Fact]
