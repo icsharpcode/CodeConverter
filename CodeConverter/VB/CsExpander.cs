@@ -1,4 +1,6 @@
 ﻿using ICSharpCode.CodeConverter.CSharp;
+using ICSharpCode.CodeConverter.Util.FromRoslyn;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Simplification;
 
@@ -37,21 +39,36 @@ internal class CsExpander : ISyntaxExpander
 
     private static ExpressionSyntax OnlyArgument(InvocationExpressionSyntax invocation) => invocation.ArgumentList.Arguments[0].Expression;
 
-    private static ExpressionSyntax NameableOperand(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel) =>
-        (MustStayUnqualified(original, semanticModel) ? original : WithoutCasts(expanded)).WithTriviaFrom(expanded);
-
     /// <remarks>
-    /// The expansion replaces an alias by the name of its target, and qualifies an instance member with its type. VB allows that for
-    /// NameOf(Style.Font), but not for NameOf(Style.Font.Size) (BC30469) or an inherited protected member (BC30389).
+    /// The expansion replaces an alias by the name of its target, and qualifies an instance member with its declaring type. VB allows that for
+    /// NameOf(Style.Font), but not for NameOf(Style.Font.Size) (BC30469). A protected member has to be accessed through the current type (BC30389).
     /// </remarks>
-    private static bool MustStayUnqualified(ExpressionSyntax operand, SemanticModel semanticModel)
+    private static ExpressionSyntax NameableOperand(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel)
     {
-        if (operand is IdentifierNameSyntax name && semanticModel.GetAliasInfo(name) != null) return true;
-        var leftMost = operand.FollowProperty(e => (e as MemberAccessExpressionSyntax)?.Expression).Last();
+        var nameable = WithoutCasts(expanded);
+        var leftMost = original.FollowProperty(e => (e as MemberAccessExpressionSyntax)?.Expression).Last();
         var symbolInfo = semanticModel.GetSymbolInfo(leftMost);
         var symbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
-        return symbol is { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method } &&
-            (operand != leftMost || symbol.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal);
+        if (original is IdentifierNameSyntax alias && semanticModel.GetAliasInfo(alias) != null) {
+            nameable = original;
+        } else if (symbol is { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method }) {
+            if (original != leftMost) {
+                nameable = original;
+            } else if (nameable is MemberAccessExpressionSyntax qualified &&
+                symbol.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal) {
+                nameable = qualified.WithExpression(InheritingTypeName(symbol.ContainingType, semanticModel.GetEnclosingSymbol(original.SpanStart)) ?? qualified.Expression);
+            }
+        }
+        return nameable.WithTriviaFrom(expanded);
+    }
+
+    /// <returns>The name of the innermost type around the position that inherits from the type, null if that is the type itself</returns>
+    private static ExpressionSyntax InheritingTypeName(INamedTypeSymbol declaringType, ISymbol enclosingSymbol)
+    {
+        var enclosingType = (enclosingSymbol as INamedTypeSymbol ?? enclosingSymbol?.ContainingType)
+            .FollowProperty(t => t.ContainingType).FirstOrDefault(t => t.InheritsFromOrEquals(declaringType));
+        if (enclosingType == null || SymbolEqualityComparer.Default.Equals(enclosingType.OriginalDefinition, declaringType.OriginalDefinition)) return null;
+        return SyntaxFactory.ParseExpression(enclosingType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
     }
 
     private static ExpressionSyntax WithoutCasts(ExpressionSyntax expression) => expression switch {

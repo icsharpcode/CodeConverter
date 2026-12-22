@@ -786,7 +786,7 @@ End Class");
     {
         await TestConversionCSharpToVisualBasicAsync(@"public class TestClass
 {
-    public string Name { get; set; }
+    protected string Name { get; set; }
 
     public string TestMethod()
     {
@@ -795,7 +795,7 @@ End Class");
         return name;
     }
 }", @"Public Class TestClass
-    Public Property Name As String
+    Protected Property Name As String
 
     Public Function TestMethod() As String
         Dim key As String = NameOf(TestClass.Name).ToLower()
@@ -865,7 +865,7 @@ Public Class Style
     Public Shared [Default] As Font
 
     Public Function TestMethod(other As Style) As String
-        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Inherited).ToUpper() & NameOf(Inherited) & NameOf(Run).ToUpper()
+        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Style.Inherited).ToUpper() & NameOf(Style.Inherited) & NameOf(Run).ToUpper()
     End Function
 End Class");
     }
