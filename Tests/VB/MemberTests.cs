@@ -2640,6 +2640,24 @@ End Class");
     }
 
     [Fact]
+    public async Task TestNullableAnnotationBetweenArrayRanksAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Box {
+    public string[]?[] Jagged;
+    public int[]?[,]? Grid() { return null; }
+    public void Fill(params byte[]?[]? chunks) { }
+}", @"Public Class Box
+    Public Jagged As String()()
+    Public Function Grid() As Integer(,)()
+        Return Nothing
+    End Function
+    Public Sub Fill(ParamArray chunks As Byte()())
+    End Sub
+End Class");
+    }
+
+    [Fact]
     public async Task TestNullableAnnotationOfUnresolvedTypeAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(

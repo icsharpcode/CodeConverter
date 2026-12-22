@@ -1955,10 +1955,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     #region Types / Modifiers
 
+    /// <remarks>
+    /// C# needs nested array types to put a nullable annotation between ranks, e.g. "string[]?[]" is an array of "string[]?".
+    /// With the annotation dropped, VB writes one array type: the outer ranks, then those of the element.
+    /// </remarks>
     public override VisualBasicSyntaxNode VisitArrayType(CSSyntax.ArrayTypeSyntax node)
     {
-        return SyntaxFactory.ArrayType((TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor),
-            SyntaxFactory.List(node.RankSpecifiers.Select(rs => (ArrayRankSpecifierSyntax)rs.Accept(TriviaConvertingVisitor))));
+        var elementType = (TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor);
+        var ranks = node.RankSpecifiers.Select(rs => (ArrayRankSpecifierSyntax)rs.Accept(TriviaConvertingVisitor));
+        return elementType is VBSyntax.ArrayTypeSyntax elementArray
+            ? elementArray.WithRankSpecifiers(SyntaxFactory.List(ranks.Concat(elementArray.RankSpecifiers)))
+            : SyntaxFactory.ArrayType(elementType, SyntaxFactory.List(ranks));
     }
 
     public override VisualBasicSyntaxNode VisitArrayRankSpecifier(CSSyntax.ArrayRankSpecifierSyntax node)
