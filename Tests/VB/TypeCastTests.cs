@@ -839,6 +839,102 @@ End Class");
     }
 
     [Fact]
+    public async Task NullForgivingNullArgumentKeepsOverloadAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Collections;
+public class A : Attribute {
+    public A(int i) { }
+    public A(object o) { }
+}
+public class Bag : IEnumerable {
+    public void Add(int i) { }
+    public void Add(object o) { }
+    public IEnumerator GetEnumerator() { return null!; }
+}
+public class Target {
+    public Target(int i) { }
+    public Target(object o) { }
+    public Target(string s, string t) : this(null!) { }
+    public event Action<object> Changed;
+    public static string F(int i) { return ""int""; }
+    public static string F(object o) { return ""object""; }
+    public string M(int i) { return ""int""; }
+    public string M(object o) { return ""object""; }
+    public static string T((int, int) t) { return ""int""; }
+    public static string T((object, int) t) { return ""object""; }
+    public static string Single(string s) { return s; }
+    [A(null!)]
+    public string Run(Target x) {
+        Changed?.Invoke(null!);
+        var bag = new Bag { null! };
+        return F(null!) + F((null)!) + F((null!)) + F(default!) + new Target(null!).ToString() + x?.M(null!) + T((null!, 1)) + Single(null!);
+    }
+}",
+            @"Imports System
+Imports System.Collections
+
+Public Class A
+    Inherits Attribute
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(o As Object)
+    End Sub
+End Class
+
+Public Class Bag
+    Implements IEnumerable
+    Public Sub Add(i As Integer)
+    End Sub
+    Public Sub Add(o As Object)
+    End Sub
+    Public Function GetEnumerator() As IEnumerator Implements IEnumerable.GetEnumerator
+        Return Nothing
+    End Function
+End Class
+
+Public Class Target
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(o As Object)
+    End Sub
+    Public Sub New(s As String, t As String)
+        Me.New(DirectCast(Nothing, Object))
+    End Sub
+    Public Event Changed As Action(Of Object)
+    Public Shared Function F(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function F(o As Object) As String
+        Return ""object""
+    End Function
+    Public Function M(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Function M(o As Object) As String
+        Return ""object""
+    End Function
+    Public Shared Function T(pT As (Integer, Integer)) As String
+        Return ""int""
+    End Function
+    Public Shared Function T(pT As (Object, Integer)) As String
+        Return ""object""
+    End Function
+    Public Shared Function [Single](s As String) As String
+        Return s
+    End Function
+    <A(DirectCast(Nothing, Object))>
+    Public Function Run(x As Target) As String
+        RaiseEvent Changed(Nothing)
+        Dim bag = New Bag From {
+            DirectCast(Nothing, Object)
+        }
+        Return F(DirectCast(Nothing, Object)) & F(DirectCast(Nothing, Object)) & F(DirectCast(Nothing, Object)) & F(Nothing) & New Target(CObj(Nothing)).ToString() & x?.M(DirectCast(Nothing, Object)) & T((DirectCast(Nothing, Object), 1)) & [Single](Nothing)
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task NullAttributeArgumentKeepsOverloadAsync() {
         await TestConversionCSharpToVisualBasicAsync(
             @"using System;

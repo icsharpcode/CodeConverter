@@ -1033,9 +1033,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     public override VisualBasicSyntaxNode VisitLiteralExpression(CSSyntax.LiteralExpressionSyntax node)
     {
         if (node.IsKind(CS.SyntaxKind.DefaultLiteralExpression)) {
-            var defaultValue = node.OutermostParenthesizedOrSelf();
+            var defaultValue = node.OutermostParenthesizedOrNullForgivingOrSelf();
             bool getsItsTypeAnyway = defaultValue.Parent is CSSyntax.CastExpressionSyntax || IsPassedToMember(defaultValue) && !VbMayHaveOtherMemberToCall(defaultValue);
-            return getsItsTypeAnyway ? VisualBasicSyntaxFactory.NothingExpression : CreateTypedNothing(node);
+            return getsItsTypeAnyway ? VisualBasicSyntaxFactory.NothingExpression : CreateTypedNothing(defaultValue);
         }
 
         if (node.IsKind(CS.SyntaxKind.NullLiteralExpression)) {
@@ -1450,7 +1450,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// </summary>
     private VisualBasicSyntaxNode ConvertNullLiteral(CSSyntax.LiteralExpressionSyntax node)
     {
-        var nullValue = node.OutermostParenthesizedOrSelf();
+        var nullValue = node.OutermostParenthesizedOrNullForgivingOrSelf();
         var type = _semanticModel.GetTypeInfo(nullValue).ConvertedType;
         if (type is IDynamicTypeSymbol) type = _semanticModel.Compilation.ObjectType;
         var nothing = VisualBasicSyntaxFactory.NothingExpression;
@@ -1463,7 +1463,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private static CSSyntax.ExpressionSyntax OutermostTupleOrSelf(CSSyntax.ExpressionSyntax value)
     {
         while (value.Parent is CSSyntax.ArgumentSyntax { Parent: CSSyntax.TupleExpressionSyntax tuple }) {
-            value = tuple.OutermostParenthesizedOrSelf();
+            value = tuple.OutermostParenthesizedOrNullForgivingOrSelf();
         }
         return value;
     }
