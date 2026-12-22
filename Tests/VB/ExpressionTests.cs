@@ -1118,6 +1118,21 @@ End Class");
     }
 
     [Fact]
+    public async Task AnonymousTypeFieldsAreKeysAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class C {
+    public object Run(int x) {
+        return new { x, Name = ""a"" };
+    }
+}", @"Public Class C
+    Public Function Run(x As Integer) As Object
+        Return New With {Key x, Key .Name = ""a""
+        }
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task ObjectInitializerExpression2Async()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass
@@ -1131,10 +1146,8 @@ End Class");
     }
 }", @"Friend Class TestClass
     Private Sub TestMethod(str As String)
-        Dim student2 = New With {
-            .FirstName = ""Craig"",
-            .LastName = ""Playstead""
-        }
+        Dim student2 = New With {Key .FirstName = ""Craig"", Key .LastName = ""Playstead""
+}
     End Sub
 End Class");
     }
@@ -1524,9 +1537,7 @@ End Sub");
             @"Public Shared Sub Linq40()
     Dim numbers = {5, 4, 1, 3, 9, 8, 6, 7, 2, 0}
 
-    Dim numberGroups = From n In numbers Group n By __groupByKey1__ = n Mod 5 Into g = Group Select New With {
-.Remainder = __groupByKey1__,
-.Numbers = g
+    Dim numberGroups = From n In numbers Group n By __groupByKey1__ = n Mod 5 Into g = Group Select New With {Key .Remainder = __groupByKey1__, Key .Numbers = g
 }
 
     For Each g In numberGroups
@@ -1582,8 +1593,7 @@ Friend Class Test
 
         Dim products As Product() = GetProductList()
 
-        Dim q = From c In categories Join p In products On c Equals p.Category Select New With {
-.Category = c, p.ProductName
+        Dim q = From c In categories Join p In products On c Equals p.Category Select New With {Key .Category = c, Key p.ProductName
 }
 
         For Each v In q
@@ -1635,9 +1645,7 @@ BC30451: 'GetProductList' is not declared. It may be inaccessible due to its pro
 
     Dim products = GetProductList()
 
-    Dim q = From c In categories Group Join p In products On c Equals p.Category Into ps = Group Select New With {
-.Category = c,
-.Products = ps
+    Dim q = From c In categories Group Join p In products On c Equals p.Category Into ps = Group Select New With {Key .Category = c, Key .Products = ps
 }
 
     For Each v In q

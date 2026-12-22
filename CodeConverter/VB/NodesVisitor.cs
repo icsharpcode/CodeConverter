@@ -1787,16 +1787,21 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         );
     }
 
+    /// <summary>
+    /// A C# anonymous type is read-only and compares by the values of all its properties, but a VB one compares by its Key properties
+    /// only, and by reference when it has none, so every property is a Key one, as in C#.
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/objects-and-classes/anonymous-types#key-properties
+    /// </summary>
     public override VisualBasicSyntaxNode VisitAnonymousObjectMemberDeclarator(CSSyntax.AnonymousObjectMemberDeclaratorSyntax node)
     {
-        if (node.NameEquals == null) {
-            return SyntaxFactory.InferredFieldInitializer((ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor));
-        }
-
-        return SyntaxFactory.NamedFieldInitializer(
-            (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor),
-            (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor)
-        );
+        FieldInitializerSyntax field = node.NameEquals == null
+            ? SyntaxFactory.InferredFieldInitializer((ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor))
+            : SyntaxFactory.NamedFieldInitializer(
+                (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor),
+                (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor));
+        var firstToken = field.GetFirstToken();
+        var key = firstToken.CopyAnnotationsTo(SyntaxFactory.Token(firstToken.LeadingTrivia, SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space)));
+        return field.ReplaceToken(firstToken, firstToken.WithLeadingTrivia()).WithKeyKeyword(key);
     }
 
     public override VisualBasicSyntaxNode VisitArrayCreationExpression(CSSyntax.ArrayCreationExpressionSyntax node)
