@@ -24,10 +24,7 @@ public class MemberTests : ConverterTestBase
             _Text = value
         End Set
     End Property
-End Class
-
-1 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -51,10 +48,7 @@ BC30451: '_Text' is not declared. It may be inaccessible due to its protection l
             End Set
         End Property
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
@@ -88,10 +82,7 @@ BC30451: '_Text' is not declared. It may be inaccessible due to its protection l
 End Class
 
 1 source compilation errors:
-CS1597: Semicolon after method or accessor block is not valid
-2 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.
-BC30451: '_Count' is not declared. It may be inaccessible due to its protection level.");
+CS1597: Semicolon after method or accessor block is not valid");
     }
 
     [Fact]
@@ -111,10 +102,7 @@ BC30451: '_Count' is not declared. It may be inaccessible due to its protection 
             _Text = value
         End Set
     End Property
-End Module
-
-1 target compilation errors:
-BC30451: '_Text' is not declared. It may be inaccessible due to its protection level.");
+End Module");
     }
 
     [Fact]
@@ -270,6 +258,1028 @@ Friend Class TestSubclass
         System.Console.WriteLine(""Shadowed implementation"")
     End Sub
 End Class", conversionOptions: EmptyNamespaceOptionStrictOff);
+    }
+
+    [Fact]
+    public async Task TestMethodOverloadingInheritedMethodIsOverloadsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class BaseClass
+{
+    public static void SomeAction()
+    {
+    }
+}
+
+class DerivedClass : BaseClass
+{
+    public static void SomeAction(string t)
+    {
+        SomeAction();
+    }
+}", @"Friend Class BaseClass
+    Public Shared Sub SomeAction()
+    End Sub
+End Class
+
+Friend Class DerivedClass
+    Inherits BaseClass
+    Public Shared Overloads Sub SomeAction(t As String)
+        SomeAction()
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task TestMethodOverloadingObjectMethodIsOverloadsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Collections.Generic;
+
+public class Item
+{
+    public string Name;
+}
+
+public class Comparer : IEqualityComparer<Item>
+{
+    public bool Equals(Item x, Item y)
+    {
+        return x.Name == y.Name;
+    }
+
+    public int GetHashCode(Item obj)
+    {
+        return obj.Name.GetHashCode();
+    }
+}", @"Imports System.Collections.Generic
+
+Public Class Item
+    Public Name As String
+End Class
+
+Public Class Comparer
+    Implements IEqualityComparer(Of Item)
+    Public Overloads Function Equals(x As Item, y As Item) As Boolean Implements IEqualityComparer(Of Item).Equals
+        Return Equals(x.Name, y.Name)
+    End Function
+
+    Public Overloads Function GetHashCode(obj As Item) As Integer Implements IEqualityComparer(Of Item).GetHashCode
+        Return obj.Name.GetHashCode()
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestMembersOverloadingInheritedMembersAreOverloadsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+public struct Point : IEquatable<Point>
+{
+    public int X;
+    public bool Equals(Point other) { return X == other.X; }
+    public string ToString(string format) { return X.ToString(format); }
+}
+
+public class BaseList
+{
+    public string this[string key] { get { return key; } }
+    public virtual void Add(object item) { }
+    public void Remove<T>(T item) { }
+}
+
+public class DerivedList : BaseList
+{
+    public int this[int index] { get { return index + this[""a""].Length; } }
+    public void Add(int item) { Add((object)item); }
+    public void Remove(int item) { Remove<object>(item); }
+    public void remove(string item) { }
+}
+
+public interface IBase
+{
+    void Run(int i);
+}
+
+public interface IDerived : IBase
+{
+    void Run(string s);
+}
+
+public static class User
+{
+    public static void Use(IDerived d) { d.Run(1); d.Run(""s""); }
+}",
+            @"Imports System
+
+Public Structure Point
+    Implements IEquatable(Of Point)
+    Public X As Integer
+    Public Overloads Function Equals(other As Point) As Boolean Implements IEquatable(Of Point).Equals
+        Return X = other.X
+    End Function
+    Public Overloads Function ToString(format As String) As String
+        Return X.ToString(format)
+    End Function
+End Structure
+
+Public Class BaseList
+    Default Public ReadOnly Property Item(key As String) As String
+        Get
+            Return key
+        End Get
+    End Property
+    Public Overridable Sub Add(item As Object)
+    End Sub
+    Public Sub Remove(Of T)(item As T)
+    End Sub
+End Class
+
+Public Class DerivedList
+    Inherits BaseList
+    Default Public Overloads ReadOnly Property Item(index As Integer) As Integer
+        Get
+            Return index + Me(""a"").Length
+        End Get
+    End Property
+    Public Overloads Sub Add(item As Integer)
+        MyBase.Add(item)
+    End Sub
+    Public Overloads Sub Remove(item As Integer)
+        Remove(Of Object)(item)
+    End Sub
+    Public Overloads Sub remove(item As String)
+    End Sub
+End Class
+
+Public Interface IBase
+    Sub Run(i As Integer)
+End Interface
+
+Public Interface IDerived
+    Inherits IBase
+    Overloads Sub Run(s As String)
+End Interface
+
+Public Module User
+    Public Sub Use(d As IDerived)
+        d.Run(1)
+        d.Run(""s"")
+    End Sub
+End Module");
+    }
+
+    [Fact]
+    public async Task TestNestedStaticClassMethodOverloadingObjectMethodIsOverloadsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class Outer
+{
+    public static class Helpers
+    {
+        public static bool Equals(int a, int b)
+        {
+            return a == b;
+        }
+    }
+}", @"Friend Class Outer
+    Public NotInheritable Class Helpers
+        Public Shared Overloads Function Equals(a As Integer, b As Integer) As Boolean
+            Return a = b
+        End Function
+    End Class
+End Class");
+    }
+
+    [Fact]
+    public async Task TestIndexerWithIndexerNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class BaseText
+{
+    [IndexerName(""Chars"")]
+    public char this[string key] { get { return key[0]; } }
+}
+
+public class DerivedText : BaseText
+{
+    [IndexerName(""Chars"")]
+    public char this[int index] { get { return this[""a""]; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class BaseText
+    <IndexerName(""Chars"")>
+    Default Public ReadOnly Property Chars(key As String) As Char
+        Get
+            Return key(0)
+        End Get
+    End Property
+End Class
+
+Public Class DerivedText
+    Inherits BaseText
+    <IndexerName(""Chars"")>
+    Default Public Overloads ReadOnly Property Chars(index As Integer) As Char
+        Get
+            Return Me(""a"")
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestIndexerNamedLikeKeywordAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Log
+{
+    [IndexerName(""Error"")]
+    public string this[int i] { get { return """"; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Log
+    <IndexerName(""Error"")>
+    Default Public ReadOnly Property [Error](i As Integer) As String
+        Get
+            Return """"
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNamedIndexerImplementingInterfaceIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public interface IByKey
+{
+    int this[string key] { get; }
+}
+
+public class Sheet : IByKey
+{
+    [IndexerName(""Cell"")]
+    public int this[string key] { get { return 1; } }
+}
+
+public class BaseGrid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[int i] { get { return i; } }
+}
+
+public class DerivedGrid : BaseGrid, IByKey
+{
+    public override int this[int i] { get { return 0; } }
+
+    public int this[string key] { get { return 2; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Interface IByKey
+    Default ReadOnly Property Item(key As String) As Integer
+End Interface
+
+Public Class Sheet
+    Implements IByKey
+    <IndexerName(""Cell"")>
+    Default Public ReadOnly Property Cell(key As String) As Integer Implements IByKey.Item
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+Public Class BaseGrid
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class DerivedGrid
+    Inherits BaseGrid
+    Implements IByKey
+    Default Public Overrides ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+
+    Default Public Overloads ReadOnly Property Cell(key As String) As Integer Implements IByKey.Item
+        Get
+            Return 2
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverridingIndexerWithNothingToOverrideAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class NothingToOverride
+{
+    public override int this[int i] { get { return 0; } }
+}", @"Public Class NothingToOverride
+    Default Public Overrides ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+1 source compilation errors:
+CS0115: 'NothingToOverride.this[int]': no suitable method found to override
+1 target compilation errors:
+BC30284: property 'Item' cannot be declared 'Overrides' because it does not override a property in a base class.");
+    }
+
+    [Fact]
+    public async Task TestOverridingIndexerOfUnresolvedBaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class UnresolvedBase : Missing
+{
+    public override int this[int i] { get { return 0; } }
+}", @"Public Class UnresolvedBase
+    Inherits Missing
+    Default Public Overrides ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+1 source compilation errors:
+CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)
+2 target compilation errors:
+BC30299: 'UnresolvedBase' cannot inherit from class 'Missing' because 'Missing' is declared 'NotInheritable'.
+BC30284: property 'Item' cannot be declared 'Overrides' because it does not override a property in a base class.");
+    }
+
+    [Fact]
+    public async Task TestIndexerOverridingNamedIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class BaseGrid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[int i] { get { return i; } }
+}
+
+public class DerivedGrid : BaseGrid
+{
+    public override int this[int i] { get { return 0; } }
+
+    public int this[string key] { get { return this[key.Length]; } }
+}
+
+public abstract class GridWithSealedOverride : DerivedGrid
+{
+    public sealed override int this[int i] { get { return base[i]; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class BaseGrid
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class DerivedGrid
+    Inherits BaseGrid
+    Default Public Overrides ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+
+    Default Public Overloads ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return Me(key.Length)
+        End Get
+    End Property
+End Class
+
+Public MustInherit Class GridWithSealedOverride
+    Inherits DerivedGrid
+    Default Public NotOverridable Overrides ReadOnly Property Cell(i As Integer) As Integer
+        Get
+            Return MyBase.Cell(i)
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestAccessToInheritedIndexerWithAnotherNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Grid
+{
+    [IndexerName(""Cell"")]
+    public int this[string key] { get { return key.Length; } set { } }
+}
+
+public class Leaf : Grid
+{
+    public int this[double d] { get { return 0; } set { } }
+
+    public int M(Leaf x)
+    {
+        this[""a""] = 5;
+        this[""a""] += 2;
+        this[""a""]++;
+        x[""b""] = base[""a""];
+        return this[""a""] + (x?[""b""] ?? 0) + this[1.5];
+    }
+}
+
+public class RowLeaf : Grid
+{
+    [IndexerName(""Row"")]
+    public int this[double d] { get { return 0; } set { } }
+
+    public int M() { return this[""a""] + this[1.5]; }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Grid
+    <IndexerName(""Cell"")>
+    Default Public Property Cell(key As String) As Integer
+        Get
+            Return key.Length
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+Public Class Leaf
+    Inherits Grid
+    Default Public Shadows Property Item(d As Double) As Integer
+        Get
+            Return 0
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+
+    Public Function M(x As Leaf) As Integer
+        Cell(""a"") = 5
+        Cell(""a"") += 2
+        Cell(""a"") += 1
+        x.Cell(""b"") = Cell(""a"")
+        Return Cell(""a"") + If(x?.Cell(""b""), 0) + Me(1.5)
+    End Function
+End Class
+
+Public Class RowLeaf
+    Inherits Grid
+    <IndexerName(""Row"")>
+    Default Public Shadows Property Row(d As Double) As Integer
+        Get
+            Return 0
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+
+    Public Function M() As Integer
+        Return Cell(""a"") + Me(1.5)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestDefaultPropertyWithAnotherNameThanInheritedOneAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public interface IByKey
+{
+    [IndexerName(""Cell"")]
+    int this[string key] { get; }
+}
+
+public interface IByKeyAndNumber : IByKey
+{
+    int this[double d] { get; }
+}
+
+public class Grid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[string key] { get { return 1; } }
+}
+
+public class GridWithItemMethod : Grid
+{
+    public int Item() { return 2; }
+}
+
+public class NumberedAfterItemMethod : GridWithItemMethod
+{
+    public int this[double d] { get { return 3; } }
+}
+
+public class OverridingAndNumbered : Grid
+{
+    public override int this[string key] { get { return 4; } }
+
+    public int this[double d] { get { return 5; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Interface IByKey
+    <IndexerName(""Cell"")>
+    Default ReadOnly Property Cell(key As String) As Integer
+End Interface
+
+Public Interface IByKeyAndNumber
+    Inherits IByKey
+    Default Shadows ReadOnly Property Item(d As Double) As Integer
+End Interface
+
+Public Class Grid
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+Public Class GridWithItemMethod
+    Inherits Grid
+    Public Function Item() As Integer
+        Return 2
+    End Function
+End Class
+
+Public Class NumberedAfterItemMethod
+    Inherits GridWithItemMethod
+    Default Public ReadOnly Property Item(d As Double) As Integer
+        Get
+            Return 3
+        End Get
+    End Property
+End Class
+
+Public Class OverridingAndNumbered
+    Inherits Grid
+    Default Public Overrides ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return 4
+        End Get
+    End Property
+
+    Default Public Overloads ReadOnly Property Cell(d As Double) As Integer
+        Get
+            Return 5
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestAccessToPrivateIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Grid
+{
+    [IndexerName(""Cell"")]
+    public int this[string key] { get { return 0; } }
+}
+
+public class Leaf : Grid
+{
+    private int this[double d] { get { return 1; } }
+
+    public int M() { return this[1.5]; }
+}
+
+public class Lone
+{
+    private int this[int i] { get { return i; } }
+
+    public int M() { return this[1]; }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Grid
+    <IndexerName(""Cell"")>
+    Default Public ReadOnly Property Cell(key As String) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+Public Class Leaf
+    Inherits Grid
+    Private ReadOnly Property Item(d As Double) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Public Function M() As Integer
+        Return Item(1.5)
+    End Function
+End Class
+
+Public Class Lone
+    Private ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+
+    Public Function M() As Integer
+        Return Item(1)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNewIndexerWithAnotherNameThanInheritedOneAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public class Table
+{
+    public int this[int i] { get { return 0; } }
+}
+
+public class RowTable : Table
+{
+    [IndexerName(""Row"")]
+    public new int this[int i] { get { return 1; } }
+
+    [IndexerName(""Row"")]
+    public int this[string key] { get { return 2; } }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Class Table
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+Public Class RowTable
+    Inherits Table
+    <IndexerName(""Row"")>
+    Default Public Shadows ReadOnly Property Row(i As Integer) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    <IndexerName(""Row"")>
+    Default Public Shadows ReadOnly Property Row(key As String) As Integer
+        Get
+            Return 2
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestPrivateIndexerBesideDefaultPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Mixed
+{
+    public int this[int i] { get { return 0; } }
+    private int this[string s] { get { return 1; } }
+
+    public int M() { return this[1] + this[""a""]; }
+}
+
+public class MixedWithItem1
+{
+    public int this[int i] { get { return 0; } }
+    private protected int this[string s] { get { return 1; } }
+
+    public int Item1() { return this[""a""]; }
+}
+
+public class OnlyPrivate
+{
+    private int this[int i] { get { return 0; } }
+    private int this[string s] { get { return 1; } }
+}", @"Public Class Mixed
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item1(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Public Function M() As Integer
+        Return Me(1) + Item1(""a"")
+    End Function
+End Class
+
+Public Class MixedWithItem1
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private Protected ReadOnly Property Item2(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Public Function Item1() As Integer
+        Return Item2(""a"")
+    End Function
+End Class
+
+Public Class OnlyPrivate
+    Private ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestPrivateIndexerBesideDefaultPropertyAndExplicitImplementationAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public interface IFoo
+{
+    int Item1();
+}
+
+public class C : IFoo
+{
+    public int this[int i] { get { return 0; } }
+    private int this[string s] { get { return 1; } }
+
+    int IFoo.Item1() { return this[""a""]; }
+}", @"Public Interface IFoo
+    Function Item1() As Integer
+End Interface
+
+Public Class C
+    Implements IFoo
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item2(s As String) As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+
+    Private Function Item1() As Integer Implements IFoo.Item1
+        Return Item2(""a"")
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestExplicitIndexerImplementationsBesideDefaultPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public interface IByIndex
+{
+    int this[int i] { get; }
+}
+
+public interface IByKey
+{
+    int this[string s] { get; }
+}
+
+public class C : IByIndex, IByKey
+{
+    int IByIndex.this[int i] { get { return 0; } }
+    int IByKey.this[string s] { get { return 1; } }
+    public int this[double d] { get { return 2; } }
+}", @"Public Interface IByIndex
+    Default ReadOnly Property Item(i As Integer) As Integer
+End Interface
+
+Public Interface IByKey
+    Default ReadOnly Property Item(s As String) As Integer
+End Interface
+
+Public Class C
+    Implements IByIndex, IByKey
+    Private ReadOnly Property Item1(i As Integer) As Integer Implements IByIndex.Item
+        Get
+            Return 0
+        End Get
+    End Property
+    Private ReadOnly Property Item2(s As String) As Integer Implements IByKey.Item
+        Get
+            Return 1
+        End Get
+    End Property
+    Default Public ReadOnly Property Item(d As Double) As Integer
+        Get
+            Return 2
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestAccessToIndexerOfInterfacesWithDifferentNamesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+public interface IByIndex
+{
+    [IndexerName(""Cell"")]
+    int this[int i] { get; }
+}
+
+public interface IByKey
+{
+    [IndexerName(""Row"")]
+    int this[string key] { get; }
+}
+
+public interface IByBoth : IByIndex, IByKey { }
+
+public static class User
+{
+    public static int M(IByBoth both, IByIndex index) { return both[1] + both[""a""] + index[2]; }
+
+    public static int G<T>(T both) where T : IByBoth { return both[1]; }
+}", @"Imports System.Runtime.CompilerServices
+
+Public Interface IByIndex
+    <IndexerName(""Cell"")>
+    Default ReadOnly Property Cell(i As Integer) As Integer
+End Interface
+
+Public Interface IByKey
+    <IndexerName(""Row"")>
+    Default ReadOnly Property Row(key As String) As Integer
+End Interface
+
+Public Interface IByBoth
+    Inherits IByIndex, IByKey
+End Interface
+
+Public Module User
+    Public Function M(both As IByBoth, index As IByIndex) As Integer
+        Return both.Cell(1) + both.Row(""a"") + index(2)
+    End Function
+
+    Public Function G(Of T As IByBoth)(both As T) As Integer
+        Return both.Cell(1)
+    End Function
+End Module");
+    }
+
+    [Fact]
+    public async Task TestAccessToIndexerByDefaultNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Collections.Generic;
+
+public class Table
+{
+    public int this[int i] { get { return i; } }
+
+    public char M(List<int> list, string text, int[] array, Dictionary<string, int> map, Table other)
+    {
+        var sum = this[0] + list[0] + array[0] + map[""a""] + other[1];
+        return text[sum];
+    }
+}", @"Imports System.Collections.Generic
+
+Public Class Table
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+
+    Public Function M(list As List(Of Integer), text As String, array As Integer(), map As Dictionary(Of String, Integer), other As Table) As Char
+        Dim sum = Me(0) + list(0) + array(0) + map(""a"") + other(1)
+        Return text(sum)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestMethodNotOverloadingInheritedMethodHasNoOverloadsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class BaseClass
+{
+    public virtual void Run()
+    {
+    }
+
+    private void Hidden()
+    {
+    }
+
+    public int Count { get; set; }
+}
+
+class DerivedClass : BaseClass
+{
+    public override void Run()
+    {
+    }
+
+    public int Count(int i)
+    {
+        return i;
+    }
+
+    public void Hidden(int i)
+    {
+    }
+}
+
+static class Helpers
+{
+    public static bool Equals(int a, int b)
+    {
+        return a == b;
+    }
+
+    public static string ToString(int[] values, string separator)
+    {
+        return string.Join(separator, values);
+    }
+}", @"Friend Class BaseClass
+    Public Overridable Sub Run()
+    End Sub
+
+    Private Sub Hidden()
+    End Sub
+
+    Public Property Count As Integer
+End Class
+
+Friend Class DerivedClass
+    Inherits BaseClass
+    Public Overrides Sub Run()
+    End Sub
+
+    Public Function Count(i As Integer) As Integer
+        Return i
+    End Function
+
+    Public Sub Hidden(i As Integer)
+    End Sub
+End Class
+
+Friend Module Helpers
+    Public Function Equals(a As Integer, b As Integer) As Boolean
+        Return a = b
+    End Function
+
+    Public Function ToString(values As Integer(), separator As String) As String
+        Return String.Join(separator, values)
+    End Function
+End Module");
     }
 
 
@@ -938,9 +1948,6 @@ internal class Resources
 <Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute()>
 Friend Class Resources
 End Class
-
-1 target compilation errors:
-BC30002: Type 'Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute' is not defined.
 ");
     }
 
@@ -1096,11 +2103,7 @@ Friend Class TestClass
     Public Sub Reset()
         backingField = Nothing
     End Sub
-End Class
-
-2 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
     [Fact]
     public async Task TestCustomEvent_VB11_Async() {
@@ -1134,10 +2137,7 @@ Friend Class TestClass
             End If
         End RaiseEvent
     End Event
-End Class
-
-1 target compilation errors:
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.", conversionOptions: VisualBasic11);
+End Class", conversionOptions: VisualBasic11);
     }
     [Fact]
     public async Task MultilineStringLiteral_VB11_Async() {
@@ -1179,11 +2179,7 @@ Friend Class TestClass
             _backingField?(sender, e)
         End RaiseEvent
     End Event
-End Class
-
-2 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
     [Fact]
     public async Task TestCustomEventUsingFieldEventAsync() {
@@ -1561,4 +2557,147 @@ CS0246: The type or namespace name 'IEnumerable<>' could not be found (are you m
 End Class");
     }
 
+    [Fact]
+    public async Task TestNullableReferenceTypeAnnotationAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Linq.Expressions;
+
+public class Category { }
+
+public class Product {
+    public string? Name { get; set; }
+    public Category? Category { get; set; }
+    public int? Count { get; set; }
+    public T? Find<T>(T? value) where T : class => value;
+    public U? First<U>(U? value) where U : struct => value;
+    public static void HasOne<TRelated>(Expression<Func<Product, TRelated?>> navigation) where TRelated : class { }
+    public static void Configure() {
+        HasOne(p => p.Category);
+    }
+}", @"Imports System
+Imports System.Linq.Expressions
+
+Public Class Category
+End Class
+
+Public Class Product
+    Public Property Name As String
+    Public Property Category As Category
+    Public Property Count As Integer?
+    Public Function Find(Of T As Class)(value As T) As T
+        Return value
+    End Function
+    Public Function First(Of U As Structure)(value As U?) As U?
+        Return value
+    End Function
+    Public Shared Sub HasOne(Of TRelated As Class)(navigation As Expression(Of Func(Of Product, TRelated)))
+    End Sub
+    Public Shared Sub Configure()
+        HasOne(Function(p) p.Category)
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNullableAnnotationOfUnconstrainedTypeParameterAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Box {
+    public T? Get<T>(T? value) => value;
+}", @"Public Class Box
+    Public Function [Get](Of T)(value As T) As T
+        Return value
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNullableAnnotationBetweenArrayRanksAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Box {
+    public string[]?[] Jagged;
+    public int[]?[,]? Grid() { return null; }
+    public void Fill(params byte[]?[]? chunks) { }
+}", @"Public Class Box
+    Public Jagged As String()()
+    Public Function Grid() As Integer(,)()
+        Return Nothing
+    End Function
+    Public Sub Fill(ParamArray chunks As Byte()())
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task TestNullableAnnotationOfUnresolvedTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Box {
+    public Missing? Value { get; set; }
+}", @"Public Class Box
+    Public Property Value As Missing?
+End Class
+
+1 source compilation errors:
+CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)
+1 target compilation errors:
+BC33101: Type 'Missing' must be a value type or a type argument constrained to 'Structure' in order to be used with 'Nullable' or nullable modifier '?'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
+    public async Task TestNullableOnlyGenericConstraintsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+public abstract class Repository {
+    public abstract TItem? Find<TItem>(TItem? fallback);
+}
+
+public class EmptyRepository : Repository {
+    public override TItem? Find<TItem>(TItem? fallback) where TItem : default => fallback;
+}
+
+public class Cache<TKey, TValue, TOwner>
+    where TKey : notnull
+    where TValue : notnull, IComparable?, new()
+    where TOwner : class?, IDisposable {
+    public delegate TResult Loader<TResult>(TKey key) where TResult : notnull;
+    public static TResult Load<TResult>(TKey key, TResult value) where TResult : notnull => value;
+}", @"Imports System
+
+Public MustInherit Class Repository
+    Public MustOverride Function Find(Of TItem)(fallback As TItem) As TItem
+End Class
+
+Public Class EmptyRepository
+    Inherits Repository
+    Public Overrides Function Find(Of TItem)(fallback As TItem) As TItem
+        Return fallback
+    End Function
+End Class
+
+Public Class Cache(Of TKey, TValue As {IComparable, New}, TOwner As {Class, IDisposable})
+    Public Delegate Function Loader(Of TResult)(key As TKey) As TResult
+    Public Shared Function Load(Of TResult)(key As TKey, value As TResult) As TResult
+        Return value
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task TestGenericConstraintToTypeNamedNotNullAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class notnull { }
+
+public class Holder<T> where T : notnull { }", @"Public Class notnull
+End Class
+
+Public Class Holder(Of T As notnull)
+End Class");
+    }
 }
