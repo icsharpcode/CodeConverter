@@ -16,7 +16,7 @@ internal static class SemanticModelSymbolSetExtensions
     {
         switch (symbol) {
             case IMethodSymbol methodSymbol:
-                return GetCsSymbolsDeclaredByMethod(semanticModel, methodSymbol, (CSSyntax.BaseMethodDeclarationSyntax n) => (CS.CSharpSyntaxNode)n.ExpressionBody ?? n.Body, new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter, SymbolKind.RangeVariable });
+                return GetCsSymbolsDeclaredByMethod(semanticModel, methodSymbol, (CSSyntax.BaseMethodDeclarationSyntax n) => (CS.CSharpSyntaxNode)n.ExpressionBody ?? n.Body, new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter });
             case IPropertySymbol propertySymbol:
                 return GetCsSymbolsDeclaredByProperty(semanticModel, propertySymbol);
             case IEventSymbol eventSymbol:
@@ -33,49 +33,35 @@ internal static class SemanticModelSymbolSetExtensions
             return Enumerable.Empty<IEnumerable<ISymbol>>();
         }
         var bodies = DeclarationWhereNotNull(methodSymbol, selectWhereNotNull).Where(x => x.SyntaxTree == semanticModel.SyntaxTree);
-        return bodies.SelectMany(body => GetSymbolsInScopeTogether(semanticModel, body, kinds));
+        return bodies.SelectMany(GetDeepestScopes).Select(scope => semanticModel.LookupSymbols(scope.SpanStart).Where(x => x.MatchesKind(kinds)));
     }
 
     /// <summary>
-    /// For each symbol declared within <paramref name="body"/>, the symbols that are in scope where it's declared and could clash with it on case,
-    /// plus one set of the symbols in scope throughout.
+    /// The innermost places where locals are in scope: looking up from each of them finds every local together with all those it can clash with.
     /// </summary>
     /// <remarks>
-    /// Starts from the declarations rather than from the syntax that makes a scope, because a local can be declared nearly anywhere an expression can be:
-    /// "while (TryGet(out var i)) sum += i;", "o is string s", "case int i:", a catch filter, a lambda parameter, a query's range variable.
-    /// Each has its own scoping rule, but a symbol that can clash with a declaration is always in scope at that declaration:
-    /// C# doesn't allow a name to mean two things in overlapping scopes, so the scope of one of the two contains the other's declaration.
-    /// Looking up each differently cased spelling of the name there therefore finds every clash, whatever syntax declared it.
-    /// Only the spellings actually used are looked up, so a body without such names costs a single lookup.
+    /// Not every local is declared in a block: a statement can declare a variable for a body that isn't one,
+    /// e.g. "for (int i = 0; i &lt; 3; i++) sum += i;", and the sections of a switch statement share its locals.
     /// </remarks>
-    private static IEnumerable<IEnumerable<ISymbol>> GetSymbolsInScopeTogether(SemanticModel semanticModel, CS.CSharpSyntaxNode body, SymbolKind[] kinds)
+    private static IEnumerable<CS.CSharpSyntaxNode> GetDeepestScopes(CS.CSharpSyntaxNode body)
     {
-        var inScopeThroughout = semanticModel.LookupSymbols(body.SpanStart).Where(s => s.MatchesKind(kinds)).ToArray();
-        var declaredWithin = body.DescendantNodes().Select(n => (Node: n, Symbol: semanticModel.GetDeclaredSymbol(n)))
-            .Where(d => d.Symbol != null && d.Symbol.MatchesKind(kinds)).ToArray();
-#pragma warning disable RS1024 // Compare symbols correctly - analyzer bug, this compares strings
-        var spellingsByName = inScopeThroughout.Concat(declaredWithin.Select(d => d.Symbol)).Select(s => s.Name)
-            .ToLookup(n => n, StringComparer.OrdinalIgnoreCase);
-#pragma warning restore RS1024
-        var inScopeAtDeclarations = declaredWithin.Select(d => {
-            var otherSpellings = spellingsByName[d.Symbol.Name].Distinct(StringComparer.Ordinal).Where(n => n != d.Symbol.Name);
-            var others = otherSpellings.SelectMany(n => semanticModel.LookupSymbols(d.Node.SpanStart, name: n)).Where(s => s.MatchesKind(kinds));
-            return others.Concat(d.Symbol.Yield());
-        });
-        return inScopeAtDeclarations.Prepend(inScopeThroughout).Select(InOrderOfPreferenceToKeepName);
+        return body.DescendantNodesAndSelf().Where(IsScope).Where(x => !x.DescendantNodes().Any(IsScope)).Cast<CS.CSharpSyntaxNode>();
     }
 
-    /// <summary>
-    /// New names are chosen for each set on its own, in order, and the first symbol can keep its name.
-    /// So order every set the same way, for a symbol that's in several of them to get the same name from each.
-    /// </summary>
-    /// <remarks>
-    /// A parameter of the member itself can be named by its callers, so it comes first. Then in order of declaration,
-    /// since the set for a later declaration mostly adds to the set for an earlier one that's still in scope.
-    /// </remarks>
-    private static IEnumerable<ISymbol> InOrderOfPreferenceToKeepName(IEnumerable<ISymbol> symbols) =>
-        symbols.OrderByDescending(s => s is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: not (MethodKind.AnonymousFunction or MethodKind.LocalFunction) } })
-            .ThenBy(s => s.Locations.FirstOrDefault()?.SourceSpan.Start ?? -1);
+    private static bool IsScope(SyntaxNode node) => node is CSSyntax.BlockSyntax || IsBodyOfVariableDeclaringStatement(node) || IsFirstSwitchSection(node);
+
+    /// <remarks>One section is enough, since all sections of a switch statement see the same locals.</remarks>
+    private static bool IsFirstSwitchSection(SyntaxNode node) =>
+        node is CSSyntax.SwitchSectionSyntax section && section.Parent is CSSyntax.SwitchStatementSyntax switchStatement && switchStatement.Sections[0] == section;
+
+    private static bool IsBodyOfVariableDeclaringStatement(SyntaxNode node) =>
+        node.Parent switch {
+            CSSyntax.ForStatementSyntax { Declaration: not null } s => s.Statement == node,
+            CSSyntax.CommonForEachStatementSyntax s => s.Statement == node,
+            CSSyntax.UsingStatementSyntax { Declaration: not null } s => s.Statement == node,
+            CSSyntax.FixedStatementSyntax s => s.Statement == node,
+            _ => false
+        };
 
     private static IEnumerable<TResult> DeclarationWhereNotNull<TNode, TResult>(ISymbol symbol, Func<TNode, TResult> selectWhereNotNull)
     {
@@ -90,8 +76,8 @@ internal static class SemanticModelSymbolSetExtensions
     private static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsDeclaredByProperty(SemanticModel semanticModel, IPropertySymbol propertySymbol)
     {
         Func<CSSyntax.AccessorDeclarationSyntax, CS.CSharpSyntaxNode> getAccessorBody = (n) => (CS.CSharpSyntaxNode)n.ExpressionBody ?? n.Body;
-        return GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.GetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter, SymbolKind.RangeVariable })
-            .Concat(GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.SetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.TypeParameter, SymbolKind.RangeVariable }));
+        return GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.GetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter })
+            .Concat(GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.SetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.TypeParameter }));
     }
 
     private static IEnumerable<ISymbol> GetCsSymbolsDeclaredByField(SemanticModel semanticModel, IFieldSymbol fieldSymbol)
@@ -103,7 +89,7 @@ internal static class SemanticModelSymbolSetExtensions
 
     private static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsDeclaredByEvent(SemanticModel semanticModel, IEventSymbol propertySymbol)
     {
-        var kinds = new SymbolKind[] { SymbolKind.Local, SymbolKind.TypeParameter, SymbolKind.RangeVariable };
+        var kinds = new SymbolKind[] { SymbolKind.Local, SymbolKind.TypeParameter };
         Func<CSSyntax.AccessorDeclarationSyntax, CS.CSharpSyntaxNode> getAccessorBody = (n) => (CS.CSharpSyntaxNode)n.ExpressionBody ?? n.Body;
         return GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.AddMethod, getAccessorBody, kinds)
             .Concat(GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.RemoveMethod, getAccessorBody, kinds));

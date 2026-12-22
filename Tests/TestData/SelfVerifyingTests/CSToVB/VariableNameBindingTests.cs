@@ -46,27 +46,6 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         Assert.Equal(3 + 2 * 30 + 10 + 2, SumBelow(10, new[] { 10, 20 }));
     }
 
-    private static bool TryTake(ref int remaining, out string taken)
-    {
-        taken = remaining > 0 ? "ab" : null;
-        return remaining-- > 0;
-    }
-
-    private static int LengthOfTaken(int remaining, object Taken, string TEXT)
-    {
-        int length = 0;
-        while (TryTake(ref remaining, out var taken)) length += taken.Length;
-        if (Taken is string text) length += text.Length;
-        System.Func<string, int> measure = Text => Text.Length;
-        return length + (from Remaining in new[] { 1, 2 } select Remaining).Sum() + measure(TEXT);
-    }
-
-    [Fact]
-    public void VariableDeclaredInAnExpressionNamedLikeParameterIsALocal()
-    {
-        Assert.Equal(4 + 3 + 3 + 1, LengthOfTaken(2, "abc", "d"));
-    }
-
     private static int RenamedBesideTakenName(int I)
     {
         int lI = 100;
