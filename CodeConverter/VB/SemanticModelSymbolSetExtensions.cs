@@ -50,7 +50,7 @@ internal static class SemanticModelSymbolSetExtensions
 
     private static bool IsScope(SyntaxNode node) => node is CSSyntax.BlockSyntax || IsBodyOfVariableDeclaringStatement(node) || IsFirstSwitchSection(node);
 
-    /// <remarks>One section is enough, since all sections of a switch statement see the same locals.</remarks>
+    /// <remarks>One section is enough for the locals its statements declare, since all sections of a switch statement see those. A case label's pattern variables aren't covered.</remarks>
     private static bool IsFirstSwitchSection(SyntaxNode node) =>
         node is CSSyntax.SwitchSectionSyntax section && section.Parent is CSSyntax.SwitchStatementSyntax switchStatement && switchStatement.Sections[0] == section;
 

@@ -142,7 +142,8 @@ internal static class ImplicitVariableTypeBinding
     /// the variable of an earlier "for" loop that became a "While" loop, and out and pattern variables.
     /// </summary>
     /// <remarks>
-    /// "As" would then declare a second local hiding that one (BC30616), so the loop has to reuse it, which is what the name alone does.
+    /// "As" would then declare a second local hiding that one (BC30616), so the loop reuses it, which is what the name alone does.
+    /// That's only equivalent when both have the same type and no lambda still holds the earlier variable; otherwise the hoisted local would need a name of its own.
     /// </remarks>
     private static bool IsLocalOfEnclosingBlock(SyntaxNode loopBlock, VBSyntax.ModifiedIdentifierSyntax name) =>
         loopBlock.Ancestors().SelectMany(a => a.ChildNodes()).OfType<VBSyntax.LocalDeclarationStatementSyntax>()
