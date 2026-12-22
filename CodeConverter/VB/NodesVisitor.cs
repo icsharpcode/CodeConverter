@@ -1438,8 +1438,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// </summary>
     private VisualBasicSyntaxNode ConvertNullLiteral(CSSyntax.LiteralExpressionSyntax node)
     {
-        CSSyntax.ExpressionSyntax nullValue = node;
-        while (nullValue.Parent is CSSyntax.ParenthesizedExpressionSyntax parenthesized) nullValue = parenthesized;
+        var nullValue = node.OutermostParenthesizedOrSelf();
         var type = _semanticModel.GetTypeInfo(nullValue).ConvertedType;
         if (type is IDynamicTypeSymbol) type = _semanticModel.Compilation.ObjectType;
         var nothing = VisualBasicSyntaxFactory.NothingExpression;
@@ -1450,8 +1449,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private static bool IsPassedToMember(CSSyntax.ExpressionSyntax value)
     {
         while (value.Parent is CSSyntax.ArgumentSyntax { Parent: CSSyntax.TupleExpressionSyntax tuple }) {
-            value = tuple;
-            while (value.Parent is CSSyntax.ParenthesizedExpressionSyntax parenthesized) value = parenthesized;
+            value = tuple.OutermostParenthesizedOrSelf();
         }
         return value.Parent is CSSyntax.ArgumentSyntax or CSSyntax.AttributeArgumentSyntax { NameEquals: null }
             || value.Parent.IsKind(CS.SyntaxKind.CollectionInitializerExpression)

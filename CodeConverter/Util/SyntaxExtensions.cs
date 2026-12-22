@@ -31,6 +31,20 @@ internal static class SyntaxExtensions
         return expression;
     }
 
+    /// <summary>The outermost parentheses directly around <paramref name="expression"/>, which is where it meets its syntactic context</summary>
+    public static CS.Syntax.ExpressionSyntax OutermostParenthesizedOrSelf(this CS.Syntax.ExpressionSyntax expression)
+    {
+        while (expression.Parent is CS.Syntax.ParenthesizedExpressionSyntax parenthesized) expression = parenthesized;
+        return expression;
+    }
+
+    /// <inheritdoc cref="OutermostParenthesizedOrSelf(CS.Syntax.ExpressionSyntax)"/>
+    public static VBSyntax.ExpressionSyntax OutermostParenthesizedOrSelf(this VBSyntax.ExpressionSyntax expression)
+    {
+        while (expression.Parent is VBSyntax.ParenthesizedExpressionSyntax parenthesized) expression = parenthesized;
+        return expression;
+    }
+
     public static CS.Syntax.ExpressionSyntax SkipOutOfParens(this CS.Syntax.ExpressionSyntax expression)
     {
         if (expression == null)

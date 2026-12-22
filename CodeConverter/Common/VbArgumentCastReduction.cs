@@ -46,7 +46,7 @@ internal class VbArgumentCastReduction
         var argumentCasts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>()
             .Where(e => GetCastOperandOrNull(e) != null && GetArgumentOrNull(e) != null).ToArray();
         var nothingCastsToJudgeHere = argumentCasts
-            .Where(c => IsNothing(GetCastOperandOrNull(c)) && !RoslynCanDetermineParameter(GetArgumentOrNull(c), semanticModel, cancellationToken))
+            .Where(c => GetCastOperandOrNull(c).SkipIntoParens().IsKind(VBasic.SyntaxKind.NothingLiteralExpression) && !RoslynCanDetermineParameter(GetArgumentOrNull(c), semanticModel, cancellationToken))
             .ToImmutableHashSet();
         var castsToJudge = argumentCasts.Where(c => nothingCastsToJudgeHere.Contains(c) || IsConstructorArgument(c));
 
@@ -91,19 +91,7 @@ internal class VbArgumentCastReduction
     };
 
     private static VBSyntax.ArgumentSyntax GetArgumentOrNull(VBSyntax.ExpressionSyntax expression) =>
-        SkipParentheses(expression).Parent as VBSyntax.ArgumentSyntax;
-
-    private static VBSyntax.ExpressionSyntax SkipParentheses(VBSyntax.ExpressionSyntax expression)
-    {
-        while (expression.Parent is VBSyntax.ParenthesizedExpressionSyntax parenthesized) expression = parenthesized;
-        return expression;
-    }
-
-    private static bool IsNothing(VBSyntax.ExpressionSyntax expression)
-    {
-        while (expression is VBSyntax.ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
-        return expression.IsKind(VBasic.SyntaxKind.NothingLiteralExpression);
-    }
+        expression.OutermostParenthesizedOrSelf().Parent as VBSyntax.ArgumentSyntax;
 
     /// <remarks>Mirrors Roslyn's ArgumentSyntaxExtensions.DetermineParameter as the cast reducer calls it</remarks>
     private static bool RoslynCanDetermineParameter(VBSyntax.ArgumentSyntax argument, SemanticModel semanticModel, CancellationToken cancellationToken)
