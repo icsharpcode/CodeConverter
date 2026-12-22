@@ -1026,4 +1026,44 @@ Public Class Target
     End Function
 End Class");
     }
+
+    [Fact]
+    public async Task NullArgumentInConditionalAccessChainAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Target {
+    public EventHandler Handler;
+    public Target Next;
+    public string Needed(int i) { return ""int""; }
+    public string Needed(object o) { return ""object""; }
+    public string NotNeeded(string s) { return ""string""; }
+    public string NotNeeded(object o) { return ""object""; }
+    public string Run(Target t) {
+        t?.Handler?.Invoke(this, null);
+        return t?.Next?.Needed(null) + t?.Next?.NotNeeded(null) + t?.Next.Next?.NotNeeded(null) + t.Next?.Next.NotNeeded(null);
+    }
+}",
+            @"Imports System
+
+Public Class Target
+    Public Handler As EventHandler
+    Public [Next] As Target
+    Public Function Needed(i As Integer) As String
+        Return ""int""
+    End Function
+    Public Function Needed(o As Object) As String
+        Return ""object""
+    End Function
+    Public Function NotNeeded(s As String) As String
+        Return ""string""
+    End Function
+    Public Function NotNeeded(o As Object) As String
+        Return ""object""
+    End Function
+    Public Function Run(t As Target) As String
+        t?.Handler?.Invoke(Me, Nothing)
+        Return t?.Next?.Needed(DirectCast(Nothing, Object)) & t?.Next?.NotNeeded(Nothing) & t?.Next.Next?.NotNeeded(Nothing) & t.Next?.Next.NotNeeded(Nothing)
+    End Function
+End Class");
+    }
 }

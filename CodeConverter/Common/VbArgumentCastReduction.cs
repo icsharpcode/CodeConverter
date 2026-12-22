@@ -152,7 +152,7 @@ internal class VbArgumentCastReduction
         if (call is VBSyntax.RaiseEventStatementSyntax) return true;
         var symbolInfo = semanticModel.GetSymbolInfo(call, cancellationToken);
         if (symbolInfo.Symbol == null) return false;
-        var callWithoutCasts = WithConditionalAccessReceiver(call.ReplaceNodes(casts, (_, cast) => WithoutCast(cast)), call);
+        var callWithoutCasts = WithConditionalAccessReceivers(call.ReplaceNodes(casts, (_, cast) => WithoutCast(cast)), call);
         var symbolWithoutCasts = callWithoutCasts is VBSyntax.AttributeSyntax attribute
             ? VBasic.VisualBasicExtensions.GetSpeculativeSymbolInfo(semanticModel, call.SpanStart, attribute).Symbol
             : semanticModel.GetSpeculativeSymbolInfo(call.SpanStart, callWithoutCasts, SpeculativeBindingOption.BindAsExpression).Symbol;
@@ -160,17 +160,19 @@ internal class VbArgumentCastReduction
     }
 
     /// <summary>
-    /// The call in <c>x?.M(a)</c> is <c>.M(a)</c>, which doesn't bind on its own, so it's bound as <c>x.M(a)</c>.
-    /// That finds no member where the receiver is a nullable value type, and the casts stay.
+    /// The call in <c>x?.y?.M(a)</c> is <c>.M(a)</c>, which doesn't bind on its own, so it's bound as <c>x.y.M(a)</c>.
+    /// Where that doesn't bind to the same member (e.g. x is a nullable value type, whose members x.y doesn't reach), the casts stay.
     /// </summary>
-    private static SyntaxNode WithConditionalAccessReceiver(SyntaxNode callWithoutCasts, SyntaxNode call)
+    private static SyntaxNode WithConditionalAccessReceivers(SyntaxNode callWithoutCasts, SyntaxNode call)
     {
-        var implicitReceiverAccess = callWithoutCasts.DescendantNodesAndSelf(n => n is not VBSyntax.ArgumentListSyntax).FirstOrDefault(n =>
-            n is VBSyntax.MemberAccessExpressionSyntax { Expression: null } or VBSyntax.InvocationExpressionSyntax { Expression: null });
-        var receiver = call.Ancestors().OfType<VBSyntax.ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression;
-        if (implicitReceiverAccess == null || receiver == null) return callWithoutCasts;
-        return callWithoutCasts.ReplaceNode(implicitReceiverAccess, implicitReceiverAccess is VBSyntax.MemberAccessExpressionSyntax memberAccess
-            ? memberAccess.WithExpression(receiver)
-            : ((VBSyntax.InvocationExpressionSyntax)implicitReceiverAccess).WithExpression(receiver));
+        foreach (var conditionalAccess in call.Ancestors().OfType<VBSyntax.ConditionalAccessExpressionSyntax>().Where(c => c.WhenNotNull.Span.Contains(call.Span))) {
+            var implicitReceiverAccess = callWithoutCasts.DescendantNodesAndSelf(n => n is not VBSyntax.ArgumentListSyntax).FirstOrDefault(n =>
+                n is VBSyntax.MemberAccessExpressionSyntax { Expression: null } or VBSyntax.InvocationExpressionSyntax { Expression: null });
+            if (implicitReceiverAccess == null || conditionalAccess.Expression == null) break;
+            callWithoutCasts = callWithoutCasts.ReplaceNode(implicitReceiverAccess, implicitReceiverAccess is VBSyntax.MemberAccessExpressionSyntax memberAccess
+                ? memberAccess.WithExpression(conditionalAccess.Expression)
+                : ((VBSyntax.InvocationExpressionSyntax)implicitReceiverAccess).WithExpression(conditionalAccess.Expression));
+        }
+        return callWithoutCasts;
     }
 }

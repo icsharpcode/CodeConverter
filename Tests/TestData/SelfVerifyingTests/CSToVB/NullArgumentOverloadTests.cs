@@ -76,6 +76,13 @@ public class NullArgumentOverloadTests
         public Box(int i) { Passed = "int constructor"; }
     }
 
+    public class Chain
+    {
+        public Chain Next;
+        public string Pick(int i) { return "int"; }
+        public string Pick(object o) { return "object"; }
+    }
+
     public class Bag : System.Collections.IEnumerable
     {
         public string Last;
@@ -129,6 +136,13 @@ public class NullArgumentOverloadTests
         Assert.Equal("String", new Box((object)(string)text).Passed);
         Assert.Equal("Int32", new Box((object)(int)number).Passed);
         Assert.Equal("string constructor", new Box((string)text).Passed);
+    }
+
+    [Fact]
+    public static void NullAfterConditionalAccessesPicksTheSameOverloadAsInCSharp()
+    {
+        var first = new Chain { Next = new Chain() };
+        Assert.Equal("object", first?.Next?.Pick(null));
     }
 
     [Fact]
