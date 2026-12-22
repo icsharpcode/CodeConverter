@@ -1262,7 +1262,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                node.Parent is CSSyntax.ExpressionStatementSyntax ||
                node.Parent is CSSyntax.SimpleLambdaExpressionSyntax ||
                node.Parent is CSSyntax.ForStatementSyntax ||
-               node.Parent.IsParentKind(CS.SyntaxKind.SetAccessorDeclaration);
+               node.Parent is CSSyntax.ArrowExpressionClauseSyntax { Parent: var member } && _semanticModel.GetDeclaredSymbol(member) is IMethodSymbol { ReturnsVoid: true };
     }
 
     private AssignmentStatementSyntax MakeAssignmentStatement(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
