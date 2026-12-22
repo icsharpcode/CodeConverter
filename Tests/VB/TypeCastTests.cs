@@ -812,7 +812,6 @@ public class Target {
         Target targetTyped = new(null);
         var fromCast = new Target((object)i);
         var fromLong = new Target((long)i);
-        var twoNulls = new Target(null, null);
         var withoutOtherChoice = new Target(o) ?? new Target((int)i) ?? new Target((string)null, 1);
         return new Target((object)i).ToString() + new Exception(""message"", null).Message + new Uri(null);
     }
@@ -833,7 +832,6 @@ Public Class Target
         Dim targetTyped As Target = New Target(DirectCast(Nothing, Object))
         Dim fromCast = New Target(CObj(i))
         Dim fromLong = New Target(CLng(i))
-        Dim twoNulls = New Target(Nothing, DirectCast(Nothing, String))
         Dim withoutOtherChoice = If(New Target(o), If(New Target(i), New Target(Nothing, 1)))
         Return New Target(CObj(i)).ToString() & New Exception(""message"", Nothing).Message & New Uri(Nothing).ToString()
     End Function

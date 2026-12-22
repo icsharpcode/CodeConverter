@@ -41,6 +41,7 @@ public class NullArgumentOverloadTests
         public string this[object o] { get { return "object"; } }
         public static string P(int i) { return "int"; }
         public static string P(params int[] values) { return values == null ? "null array" : "params"; }
+        public static string OneElement(params string[] values) { return values == null ? "null array" : "one element"; }
         public static string X(params string[] values) { return "params"; }
         public static string X(string s, int i) { return "int"; }
         public static string T((string, int) t) { return "string"; }
@@ -107,8 +108,6 @@ public class NullArgumentOverloadTests
     public static void NullInConstructorCallPicksTheSameOverloadAsInCSharp()
     {
         Assert.Equal("object", new Target(null).Chosen);
-        var constructed = new Target(null);
-        Assert.Equal("object", constructed.Chosen);
         Assert.Equal("object", new Target((object)1).Chosen);
         Assert.Equal("object", new Target((long)1).Chosen);
         Assert.Equal("int", new Target((int)1L).Chosen);
@@ -131,6 +130,8 @@ public class NullArgumentOverloadTests
     public static void NullWhereRoslynFindsNoParameterPicksTheSameOverloadAsInCSharp()
     {
         Assert.Equal("params", Target.X("a", null));
+        Assert.Equal("one element", Target.OneElement(default(string)));
+        Assert.Equal("null array", Target.OneElement(null));
         Assert.Equal("string", Target.T((null, 1)));
         var instance = new Target(1);
         object args = "not raised";
