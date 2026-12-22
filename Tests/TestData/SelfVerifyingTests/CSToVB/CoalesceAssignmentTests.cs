@@ -32,6 +32,23 @@ public class CoalesceAssignmentTests
     }
 
     [Fact]
+    public void ReturnsTheValueFromALambda()
+    {
+        Func<string, string> pick = s => _name ??= s;
+        Assert.Equal("first", pick("first"));
+        Assert.Equal("first", pick("second"));
+    }
+
+    [Fact]
+    public void GivesTheUnderlyingTypeOfANullableTarget()
+    {
+        int count = _count ??= 3;
+        int unchanged = _count ??= 4;
+        Assert.Equal(3, count);
+        Assert.Equal(3, unchanged);
+    }
+
+    [Fact]
     public void WorksInLambdaAndOnLocal()
     {
         string local = null;

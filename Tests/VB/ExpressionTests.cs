@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using ICSharpCode.CodeConverter.Tests.TestRunners;
 using ICSharpCode.CodeConverter.VB;
 using Xunit;
@@ -1043,29 +1044,44 @@ End Class");
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+public static class Cache<T>
+{
+    public static T Instance;
+}
+
 public class Settings
 {
     private static string _path;
     private string _name;
+    private string _other;
     private int? _count;
     private Settings _parent;
-    private readonly string[] _items = new string[1];
+    private readonly string[] _items = new string[2];
     private List<int> _list;
 
     public object State { get; set; }
 
+    public string Name => _name ??= ""default"";
+
+    public string Other { get => _other; set => _other ??= value; }
+
     public static void SetPath() { _path ??= ""default""; }
 
-    public void Fill(string local)
+    public void Fill(string local, int index)
     {
         local ??= ""none"";
         _name ??= local;
         _parent._name ??= _name;
         this._count ??= 0;
         _items[0] ??= local;
+        _items[index] ??= local;
         State ??= new object();
+        Cache<string>.Instance ??= local;
+        _name ??= _other ??= ""both"";
         Action reset = () => _name ??= ""reset"";
+        Func<string, string> pick = s => _name ??= s;
         reset();
+        int count = _count ??= 3;
     }
 
     public void Init() => _list ??= new List<int>();
@@ -1081,31 +1097,56 @@ public class Settings
 Imports System.Collections.Generic
 Imports System.Threading.Tasks
 
+Public NotInheritable Class Cache(Of T)
+    Public Shared Instance As T
+End Class
+
 Public Class Settings
     Private Shared _path As String
     Private _name As String
+    Private _other As String
     Private _count As Integer?
     Private _parent As Settings
-    Private ReadOnly _items As String() = New String(0) {}
+    Private ReadOnly _items As String() = New String(1) {}
     Private _list As List(Of Integer)
 
     Public Property State As Object
+
+    Public ReadOnly Property Name As String
+        Get
+            Return If(_name, CSharpImpl.__Assign(_name, ""default""))
+        End Get
+    End Property
+
+    Public Property Other As String
+        Get
+            Return _other
+        End Get
+        Set(value As String)
+            If _other Is Nothing Then _other = value
+        End Set
+    End Property
 
     Public Shared Sub SetPath()
         If _path Is Nothing Then _path = ""default""
     End Sub
 
-    Public Sub Fill(local As String)
+    Public Sub Fill(local As String, index As Integer)
         If local Is Nothing Then local = ""none""
         If _name Is Nothing Then _name = local
         If _parent._name Is Nothing Then _parent._name = _name
         If _count Is Nothing Then _count = 0
         If _items(0) Is Nothing Then _items(0) = local
+        If _items(index) Is Nothing Then _items(index) = local
         If State Is Nothing Then State = New Object()
+        If Cache(Of String).Instance Is Nothing Then Cache(Of String).Instance = local
+        If _name Is Nothing Then _name = If(_other, CSharpImpl.__Assign(_other, ""both""))
         Dim reset As Action = Sub()
                                   If _name Is Nothing Then _name = ""reset""
                               End Sub
+        Dim pick As Func(Of String, String) = Function(s) If(_name, CSharpImpl.__Assign(_name, s))
         reset()
+        Dim count = If(_count, CSharpImpl.__Assign(_count, 3).Value)
     End Sub
 
     Public Sub Init()
@@ -1121,7 +1162,7 @@ Public Class Settings
     End Function
 
     Public Function GetCount(value As Integer) As Integer
-        Return If(_count, CSharpImpl.__Assign(_count, value))
+        Return If(_count, CSharpImpl.__Assign(_count, value).Value)
     End Function
 
     Public Function GetNullableCount(value As Integer?) As Integer?
@@ -1139,6 +1180,30 @@ End Class
 
 1 target compilation errors:
 BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+    }
+
+    [Fact]
+    public async Task CoalesceAssignmentToTargetWithSideEffectsIsNotConvertedAsync()
+    {
+        var convertedCode = await ConvertAsync<CSToVBConversion>(@"public class Settings
+{
+    private readonly string[] _items = new string[2];
+    private int _next;
+
+    public Settings Parent { get; set; }
+    public string Name { get; set; }
+
+    private int Next() { return _next++; }
+
+    public void Fill()
+    {
+        _items[Next()] ??= ""item"";
+        Parent.Name ??= ""name"";
+    }
+}");
+
+        Assert.Contains("A ??= whose target may have side effects is not supported", convertedCode);
+        Assert.DoesNotContain("Is Nothing Then", convertedCode);
     }
 
     [Fact]

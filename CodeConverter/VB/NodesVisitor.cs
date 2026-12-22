@@ -1260,7 +1260,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// <summary>
     /// <c>a ??= b</c> evaluates and assigns b only when a is null, and its value is a afterwards
     /// (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-coalescing-operator); VB has no such operator.
-    /// The VB form reads the target twice, so a target that may have side effects to evaluate is not supported.
+    /// The VB form reads the target twice, so a target whose evaluation could have side effects is not supported.
     /// </summary>
     private VisualBasicSyntaxNode ConvertCoalesceAssignment(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
     {
@@ -1273,34 +1273,52 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 SyntaxFactory.SingletonList<StatementSyntax>(SyntaxFactory.SimpleAssignmentStatement(left, right)),
                 null);
         }
-        return SyntaxFactory.BinaryConditionalExpression(left, CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node)));
+        ExpressionSyntax assigned = CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node));
+        if (IsNullableValueTypeUnwrapped(node)) {
+            assigned = SyntaxFactory.SimpleMemberAccessExpression(assigned, SyntaxFactory.IdentifierName(nameof(Nullable<int>.Value)));
+        }
+        return SyntaxFactory.BinaryConditionalExpression(left, assigned);
     }
 
     private bool IsCoalesceAssignmentValueDiscarded(CSSyntax.AssignmentExpressionSyntax node) =>
-        IsReturnValueDiscarded(node) || node.Parent switch {
-            CSSyntax.ForStatementSyntax => true,
-            CSSyntax.ArrowExpressionClauseSyntax arrow => _semanticModel.GetDeclaredSymbol(arrow.Parent) is IMethodSymbol member && ReturnsNoValue(member),
-            CSSyntax.AnonymousFunctionExpressionSyntax lambda => _semanticModel.GetSymbolInfo(lambda).Symbol is IMethodSymbol function && ReturnsNoValue(function),
-            _ => false
+        node.Parent switch {
+            CSSyntax.AnonymousFunctionExpressionSyntax lambda => _semanticModel.GetSymbolInfo(lambda).Symbol is IMethodSymbol function && CommonConversions.ReturnsNoValue(function),
+            CSSyntax.ArrowExpressionClauseSyntax arrow => _semanticModel.GetDeclaredSymbol(arrow.Parent) is IMethodSymbol member && CommonConversions.ReturnsNoValue(member),
+            _ => IsReturnValueDiscarded(node)
         };
 
     /// <remarks>
-    /// An async method returning a non-generic Task or ValueTask returns no value either.
+    /// With a nullable value type target and a value of its underlying type, C# gives the underlying type (e.g. int for an int? target),
+    /// while VB's If would give the nullable type.
     /// </remarks>
-    private static bool ReturnsNoValue(IMethodSymbol method) =>
-        method.ReturnsVoid
-        || method.IsAsync && method.ReturnType is INamedTypeSymbol { IsGenericType: false, Name: "Task" or "ValueTask" } returnType
-            && returnType.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
+    private bool IsNullableValueTypeUnwrapped(CSSyntax.AssignmentExpressionSyntax node) =>
+        _semanticModel.GetTypeInfo(node.Left).Type.IsNullable() && _semanticModel.GetTypeInfo(node).Type is { } type && !type.IsNullable();
 
-    private static bool CanEvaluateTwice(CSSyntax.ExpressionSyntax target) =>
+    /// <summary>
+    /// The same location without side effects: locals, parameters, fields, types, this and base along the way,
+    /// a property only as the accessed member (its getter and setter run as often as in C#), and constant or local indices.
+    /// </summary>
+    private bool CanEvaluateTwice(CSSyntax.ExpressionSyntax target) =>
         target switch {
-            CSSyntax.IdentifierNameSyntax or CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax => true,
-            CSSyntax.MemberAccessExpressionSyntax memberAccess => CanEvaluateTwice(memberAccess.Expression),
             CSSyntax.ParenthesizedExpressionSyntax parenthesized => CanEvaluateTwice(parenthesized.Expression),
-            CSSyntax.ElementAccessExpressionSyntax elementAccess => CanEvaluateTwice(elementAccess.Expression)
-                && elementAccess.ArgumentList.Arguments.All(a => a.Expression is CSSyntax.LiteralExpressionSyntax or CSSyntax.IdentifierNameSyntax),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => IsRepeatableReceiver(elementAccess.Expression)
+                && elementAccess.ArgumentList.Arguments.All(a => _semanticModel.GetConstantValue(a.Expression).HasValue || SymbolOf(a.Expression) is ILocalSymbol or IParameterSymbol),
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol or IPropertySymbol,
+            CSSyntax.SimpleNameSyntax => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol,
             _ => false
         };
+
+    private bool IsRepeatableReceiver(CSSyntax.ExpressionSyntax receiver) =>
+        receiver switch {
+            CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax or CSSyntax.PredefinedTypeSyntax => true,
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => IsRepeatableReceiver(parenthesized.Expression),
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => SymbolOf(memberAccess) is INamespaceOrTypeSymbol
+                || IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol,
+            CSSyntax.NameSyntax name => SymbolOf(name) is ILocalSymbol or IParameterSymbol or IFieldSymbol or INamespaceOrTypeSymbol,
+            _ => false
+        };
+
+    private ISymbol SymbolOf(CSSyntax.ExpressionSyntax expression) => _semanticModel.GetSymbolInfo(expression).Symbol;
 
     private ExpressionSyntax CreateInlineAssignmentExpression(ExpressionSyntax left, ExpressionSyntax right, INamedTypeSymbol containingType)
     {
