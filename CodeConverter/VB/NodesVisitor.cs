@@ -777,8 +777,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var csEventFieldIdentifier = node.AccessorList?.Accessors
             .SelectMany(AccessorExpressions)
             .OfType<CSSyntax.AssignmentExpressionSyntax>()
-            .SelectMany(x => x.Left.DescendantNodesAndSelf().OfType<CSSyntax.IdentifierNameSyntax>())
-            .FirstOrDefault();
+            .Select(x => MemberOfThisTypeOrNull(x.Left))
+            .FirstOrDefault(x => x != null);
         var eventFieldIdentifier = (IdentifierNameSyntax)csEventFieldIdentifier?.Accept(TriviaConvertingVisitor, false);
 
         var raiseEventAccessor = SyntaxFactory.RaiseEventAccessorBlock(
@@ -789,7 +789,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             )
         );
         var eventFieldSymbol = csEventFieldIdentifier == null ? null : _semanticModel.GetSymbolInfo(csEventFieldIdentifier).Symbol;
-        if (eventFieldSymbol != null) {
+        if (eventFieldSymbol != null && !IsEventOfAnotherType(eventFieldSymbol, declaredSymbol)) {
             if (eventFieldSymbol.Kind == SymbolKind.Event) {
                 raiseEventAccessor = raiseEventAccessor.WithStatements(SyntaxFactory.SingletonList(
                         (StatementSyntax)SyntaxFactory.RaiseEventStatement(eventFieldIdentifier,
@@ -825,6 +825,24 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         accessors.Add(raiseEventAccessor);
         return SyntaxFactory.EventBlock(stmt, SyntaxFactory.List(accessors));
     }
+
+    /// <summary>
+    /// VB only raises an event declared in the same type (BC30029), so a RaiseEvent accessor can't forward to an inherited event.
+    /// </summary>
+    private static bool IsEventOfAnotherType(ISymbol eventFieldSymbol, ISymbol declaredEvent) =>
+        eventFieldSymbol is IEventSymbol && !SymbolEqualityComparer.Default.Equals(eventFieldSymbol.ContainingType, declaredEvent?.ContainingType);
+
+    /// <remarks>
+    /// The RaiseEvent accessor raises the member on Me (or the type's shared one), so a member of another object can't be forwarded to.
+    /// </remarks>
+    private CSSyntax.IdentifierNameSyntax MemberOfThisTypeOrNull(CSSyntax.ExpressionSyntax assigned) =>
+        assigned switch {
+            CSSyntax.IdentifierNameSyntax name => name,
+            CSSyntax.MemberAccessExpressionSyntax { Expression: CSSyntax.ThisExpressionSyntax, Name: CSSyntax.IdentifierNameSyntax name } => name,
+            CSSyntax.MemberAccessExpressionSyntax { Name: CSSyntax.IdentifierNameSyntax name } memberAccess
+                when _semanticModel.GetSymbolInfo(memberAccess.Expression).Symbol is ITypeSymbol => name,
+            _ => null
+        };
 
     private static IEnumerable<CSSyntax.ExpressionSyntax> AccessorExpressions(CSSyntax.AccessorDeclarationSyntax accessor) =>
         accessor.ExpressionBody != null

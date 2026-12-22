@@ -2795,4 +2795,100 @@ BC30109: 'Missing' is a class type and cannot be used as an expression.
 BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
     }
 
+    [Fact]
+    public async Task CustomEventForwardingToAnInheritedEventHasNoRaiseEventBodyAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Base {
+    public event EventHandler Changed;
+    public static event EventHandler Shared;
+}
+public class D : Base {
+    public event EventHandler Updated { add { Changed += value; } remove { Changed -= value; } }
+    public event EventHandler Qualified { add { Base.Shared += value; } remove { Base.Shared -= value; } }
+    public event EventHandler Unqualified { add { Shared += value; } remove { Shared -= value; } }
+}",
+            @"Imports System
+
+Public Class Base
+    Public Event Changed As EventHandler
+    Public Shared Event Shared As EventHandler
+End Class
+
+Public Class D
+    Inherits Base
+    Public Custom Event Updated As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler Changed, value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler Changed, value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Custom Event Qualified As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler [Shared], value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler [Shared], value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Custom Event Unqualified As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler [Shared], value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler [Shared], value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class");
+    }
+
+    [Fact]
+    public async Task CustomEventForwardingToAnotherObjectHasNoRaiseEventBodyAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Wrapper {
+    private Wrapper inner;
+    private EventHandler handler;
+    public event EventHandler Changed { add { inner.Changed += value; } remove { inner.Changed -= value; } }
+    public event EventHandler Handled { add { inner.handler += value; } remove { inner.handler -= value; } }
+}",
+            @"Imports System
+
+Public Class Wrapper
+    Private inner As Wrapper
+    Private handler As EventHandler
+    Public Custom Event Changed As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler inner.Changed, value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler inner.Changed, value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Custom Event Handled As EventHandler
+        AddHandler(value As EventHandler)
+            inner.handler = [Delegate].Combine(inner.handler, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            inner.handler = [Delegate].Remove(inner.handler, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class
+
+1 target compilation errors:
+BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+    }
+
 }

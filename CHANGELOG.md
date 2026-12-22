@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
 * Convert a custom event whose accessors are expression-bodied, or whose accessor assigns a name that doesn't bind, instead of failing
+* Leave the RaiseEvent accessor of a custom event empty when it forwards to an inherited event, which VB can't raise (BC30029)
 
 ## [10.0.2] - 2026-11-08
 
