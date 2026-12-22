@@ -544,8 +544,8 @@ BC30451: 'o' is not declared. It may be inaccessible due to its protection level
     int tesT = (int) o;
 }",
             @"Private Sub Test()
-    Dim lTest1 As Object = 5
-    Dim lTesT = CInt(o)
+    Dim lTest As Object = 5
+    Dim tesT = CInt(o)
 End Sub
 
 1 source compilation errors:
@@ -602,13 +602,13 @@ BC30451: 'o' is not declared. It may be inaccessible due to its protection level
 
     Public Custom Event Test As EventHandler
         AddHandler(value As EventHandler)
-            Dim lTeSt1 As Object = 5
-            Dim lTesT = CInt(o)
+            Dim lTeSt As Object = 5
+            Dim tesT = CInt(o)
             testField = [Delegate].Combine(testField, value)
         End AddHandler
         RemoveHandler(value As EventHandler)
-            Dim lTeSt1 As Object = 5
-            Dim lTesT = CInt(o)
+            Dim lTeSt As Object = 5
+            Dim tesT = CInt(o)
             testField = [Delegate].Remove(testField, value)
         End RemoveHandler
         RaiseEvent(sender As Object, e As EventArgs)

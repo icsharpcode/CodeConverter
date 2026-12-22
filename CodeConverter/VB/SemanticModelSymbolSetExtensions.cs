@@ -6,12 +6,9 @@ internal static class SemanticModelSymbolSetExtensions
 
     public static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsPerScope(this SemanticModel semanticModel, ISymbol symbol)
     {
-        return GetCsLocalSymbolsPerScope(semanticModel, symbol).Select(y => y.Union(symbol.Yield(), SymbolEqualityComparer.IncludeNullability));
+        return GetCsLocalSymbolsPerScope(semanticModel, symbol).Select(y => y.Distinct(SymbolEqualityComparer.IncludeNullability));
     }
 
-    /// <remarks>
-    /// In VB there's a special extra local defined with the same name as the method name, so the method symbol should be included in any conflict analysis
-    /// </remarks>
     private static IEnumerable<IEnumerable<ISymbol>> GetCsLocalSymbolsPerScope(SemanticModel semanticModel, ISymbol symbol)
     {
         switch (symbol) {
@@ -22,18 +19,29 @@ internal static class SemanticModelSymbolSetExtensions
             case IEventSymbol eventSymbol:
                 return GetCsSymbolsDeclaredByEvent(semanticModel, eventSymbol);
             case IFieldSymbol fieldSymbol:
-                return GetCsSymbolsDeclaredByField(semanticModel, fieldSymbol).Yield();
+                return GetCsSymbolsDeclaredByField(semanticModel, fieldSymbol).Append(fieldSymbol).Yield();
             default:
                 return Array.Empty<ISymbol>().Yield();
         }
     }
+
+    /// <remarks>
+    /// Only names that VB can't declare again are included, since a needless rename also changes the member names inferred from a variable, e.g. "new { total }":
+    /// <list type="bullet">
+    /// <item>A Function or Get has a special extra local with the name of the member (BC30290), but a Sub or Set hasn't.</item>
+    /// <item>A variable can't be named like a type parameter of its method (BC32089), but can be named like one of its class.</item>
+    /// </list>
+    /// </remarks>
     public static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsDeclaredByMethod<TNode>(SemanticModel semanticModel, IMethodSymbol methodSymbol, Func<TNode, CS.CSharpSyntaxNode> selectWhereNotNull, SymbolKind[] kinds)
     {
         if (methodSymbol == null) {
             return Enumerable.Empty<IEnumerable<ISymbol>>();
         }
         var bodies = DeclarationWhereNotNull(methodSymbol, selectWhereNotNull).Where(x => x.SyntaxTree == semanticModel.SyntaxTree);
-        return bodies.SelectMany(GetDeepestScopes).Select(scope => semanticModel.LookupSymbols(scope.SpanStart).Where(x => x.MatchesKind(kinds)));
+        var returnVariable = methodSymbol.ReturnsVoid ? Enumerable.Empty<ISymbol>() : (methodSymbol.AssociatedSymbol ?? methodSymbol).Yield();
+        return bodies.SelectMany(GetDeepestScopes).Select(scope => semanticModel.LookupSymbols(scope.SpanStart)
+            .Where(x => x.MatchesKind(kinds) && x is not ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type })
+            .Concat(returnVariable));
     }
 
     /// <summary>

@@ -93,6 +93,61 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         Assert.Equal(1 + 2 + 5, SiblingBlocksAroundLocal());
     }
 
+    private string log = "";
+
+    private void Order(int k)
+    {
+        switch (k) {
+            case 1:
+                var order = k + 1;
+                var pair = (order, k);
+                log += new { order, k }.ToString() + nameof(order) + pair.order;
+                Order(2);
+                break;
+            default:
+                log += "again";
+                break;
+        }
+    }
+
+    private void Reader()
+    {
+        using (var reader = new StringReader("a")) log += new { reader.ReadToEnd().Length, isNull = reader == null }.ToString();
+        foreach (var reader in new[] { 1, 2 }) log += new { reader }.ToString();
+    }
+
+    private int Total
+    {
+        set {
+            switch (value) {
+                case 1:
+                    var total = value;
+                    log += new { total }.ToString();
+                    break;
+            }
+        }
+    }
+
+    private class Holder<Entry>
+    {
+        public string Describe(Entry[] entries)
+        {
+            string result = typeof(Entry).Name;
+            foreach (Entry entry in entries) result += new { entry }.ToString();
+            return result;
+        }
+    }
+
+    [Fact]
+    public void VariableNamedLikeMemberWithoutReturnValueOrTypeParameterKeepsItsName()
+    {
+        Order(1);
+        Reader();
+        Total = 1;
+        Assert.Equal("{ order = 2, k = 1 }order2again{ Length = 1, isNull = False }{ reader = 1 }{ reader = 2 }{ total = 1 }", log);
+        Assert.Equal("Int32{ entry = 3 }", new Holder<int>().Describe(new[] { 3 }));
+    }
+
     private int position = 1000;
 
     private int LoopsReusingNameOfField(string text)
