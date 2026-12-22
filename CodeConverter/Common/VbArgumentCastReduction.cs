@@ -22,7 +22,7 @@ namespace ICSharpCode.CodeConverter.Common;
 /// </summary>
 /// <remarks>
 /// A constructor argument cast of another value that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long
-/// for a Long parameter. For an Object parameter Roslyn removes a cast that changes what is boxed, e.g. CLng of an Integer, in any call: not solved here).
+/// for a Long parameter. For an Object parameter Roslyn removes a cast that changes what is boxed, e.g. CLng of an Integer: not solved here).
 /// The casts after it are judged as if it went. Should the call bind differently when Roslyn keeps them all, every cast of the call is kept.
 /// A cast of a cast is judged like any other, from the outside in: of CObj(CStr(x)), CObj stays where it chooses the constructor, then CStr is Roslyn's to judge.
 /// </remarks>
