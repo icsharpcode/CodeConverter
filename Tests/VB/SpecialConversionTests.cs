@@ -646,6 +646,49 @@ BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protect
 End Function");
     }
     [Fact]
+    public async Task CaseConflict_VariableOfStatementWithoutBlockAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class TestClass {
+    int Total(int I, string[] Names, System.IDisposable Resource) {
+        int sum = 0;
+        for (int i = 0; i < 3; i++) sum += i;
+        foreach (var names in Names) sum += names.Length;
+        foreach (var total in Names)
+            if (total != null) sum += total.Length;
+        using (var resource = Resource) sum++;
+        switch (sum) {
+            case 1:
+                int SUM = 2;
+                return SUM;
+        }
+        return sum + I;
+    }
+}",
+            @"Friend Class TestClass
+    Private Function Total(I As Integer, Names As String(), Resource As IDisposable) As Integer
+        Dim lSum = 0
+        For lI = 0 To 2
+            lSum += lI
+        Next
+        For Each lNames In Names
+            lSum += lNames.Length
+        Next
+        For Each lTotal In Names
+            If Not Equals(lTotal, Nothing) Then lSum += lTotal.Length
+        Next
+        Using lResource = Resource
+            lSum += 1
+        End Using
+        Select Case lSum
+            Case 1
+                Dim SUM = 2
+                Return SUM
+        End Select
+        Return lSum + I
+    End Function
+End Class");
+    }
+    [Fact]
     public async Task NonConflictingArgument_PropertyAsync() {
         await TestConversionCSharpToVisualBasicAsync(
             @"public class TestClass {

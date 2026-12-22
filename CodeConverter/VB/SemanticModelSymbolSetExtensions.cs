@@ -33,13 +33,35 @@ internal static class SemanticModelSymbolSetExtensions
             return Enumerable.Empty<IEnumerable<ISymbol>>();
         }
         var bodies = DeclarationWhereNotNull(methodSymbol, selectWhereNotNull).Where(x => x.SyntaxTree == semanticModel.SyntaxTree);
-        return bodies.SelectMany(GetDeepestBlocks).Select(block => semanticModel.LookupSymbols(block.SpanStart).Where(x => x.MatchesKind(kinds)));
+        return bodies.SelectMany(GetDeepestScopes).Select(scope => semanticModel.LookupSymbols(scope.SpanStart).Where(x => x.MatchesKind(kinds)));
     }
 
-    private static IEnumerable<CSSyntax.BlockSyntax> GetDeepestBlocks(CS.CSharpSyntaxNode body)
+    /// <summary>
+    /// The innermost places where locals are in scope: looking up from each of them finds every local together with all those it can clash with.
+    /// </summary>
+    /// <remarks>
+    /// Not every local is declared in a block: a statement can declare a variable for a body that isn't one,
+    /// e.g. "for (int i = 0; i &lt; 3; i++) sum += i;", and the sections of a switch statement share its locals.
+    /// </remarks>
+    private static IEnumerable<CS.CSharpSyntaxNode> GetDeepestScopes(CS.CSharpSyntaxNode body)
     {
-        return body.DescendantNodesAndSelf().OfType<CSSyntax.BlockSyntax>().Where(x => !x.DescendantNodes().OfType<CSSyntax.BlockSyntax>().Any());
+        return body.DescendantNodesAndSelf().Where(IsScope).Where(x => !x.DescendantNodes().Any(IsScope)).Cast<CS.CSharpSyntaxNode>();
     }
+
+    private static bool IsScope(SyntaxNode node) => node is CSSyntax.BlockSyntax || IsBodyOfVariableDeclaringStatement(node) || IsFirstSwitchSection(node);
+
+    /// <remarks>One section is enough, since all sections of a switch statement see the same locals.</remarks>
+    private static bool IsFirstSwitchSection(SyntaxNode node) =>
+        node is CSSyntax.SwitchSectionSyntax section && section.Parent is CSSyntax.SwitchStatementSyntax switchStatement && switchStatement.Sections[0] == section;
+
+    private static bool IsBodyOfVariableDeclaringStatement(SyntaxNode node) =>
+        node.Parent switch {
+            CSSyntax.ForStatementSyntax { Declaration: not null } s => s.Statement == node,
+            CSSyntax.CommonForEachStatementSyntax s => s.Statement == node,
+            CSSyntax.UsingStatementSyntax { Declaration: not null } s => s.Statement == node,
+            CSSyntax.FixedStatementSyntax s => s.Statement == node,
+            _ => false
+        };
 
     private static IEnumerable<TResult> DeclarationWhereNotNull<TNode, TResult>(ISymbol symbol, Func<TNode, TResult> selectWhereNotNull)
     {

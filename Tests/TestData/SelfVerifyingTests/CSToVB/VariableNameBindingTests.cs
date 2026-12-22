@@ -31,6 +31,21 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         Assert.Equal(81, sum);
     }
 
+    private static int SumBelow(int Count, int[] Extras)
+    {
+        int sum = 0;
+        for (int count = 0; count < 3; count++) sum += count;
+        foreach (var extras in Extras) sum += extras;
+        foreach (var sumBelow in Extras) sum += sumBelow;
+        return sum + Count + Extras.Length;
+    }
+
+    [Fact]
+    public void VariableOfStatementWithoutBlockNamedLikeParameterOrMethodIsALocal()
+    {
+        Assert.Equal(3 + 2 * 30 + 10 + 2, SumBelow(10, new[] { 10, 20 }));
+    }
+
     [Fact]
     public void VariableNamedLikeTypeInItsInitializer()
     {
