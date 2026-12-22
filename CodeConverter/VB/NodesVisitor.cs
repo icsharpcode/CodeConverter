@@ -1034,8 +1034,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         if (node.IsKind(CS.SyntaxKind.DefaultLiteralExpression)) {
             var defaultValue = node.OutermostParenthesizedOrSelf();
-            bool hasParameterTypeAnyway = IsPassedToMember(defaultValue) && !VbMayHaveOtherMemberToCall(defaultValue);
-            return hasParameterTypeAnyway ? VisualBasicSyntaxFactory.NothingExpression : CreateTypedNothing(node);
+            bool getsItsTypeAnyway = defaultValue.Parent is CSSyntax.CastExpressionSyntax || IsPassedToMember(defaultValue) && !VbMayHaveOtherMemberToCall(defaultValue);
+            return getsItsTypeAnyway ? VisualBasicSyntaxFactory.NothingExpression : CreateTypedNothing(node);
         }
 
         if (node.IsKind(CS.SyntaxKind.NullLiteralExpression)) {

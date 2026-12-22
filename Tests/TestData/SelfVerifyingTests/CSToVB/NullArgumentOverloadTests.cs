@@ -180,6 +180,13 @@ public class NullArgumentOverloadTests
     }
 
     [Fact]
+    public static void NullPassedToCallThatIsTheReceiverOfAMemberAccess()
+    {
+        Assert.Equal(2, string.Join(",", "a", (string)null).Length);
+        Assert.Equal("string", Target.H(default).ToString());
+    }
+
+    [Fact]
     public static void NullWithoutValueTypeAlternativeIsUnchanged()
     {
         Assert.Equal("int?", Target.G(null, null));

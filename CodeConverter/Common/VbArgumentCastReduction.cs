@@ -8,7 +8,8 @@ namespace ICSharpCode.CodeConverter.Common;
 /// <item>A cast of Nothing in an argument throws a NullReferenceException in CastAnalyzer.CastPassedToParamArrayDefinitelyCantBeRemoved
 /// when Roslyn finds no parameter for the argument, which fails the simplification of the whole file. That's so for a tuple element,
 /// a RaiseEvent argument, an argument in the expanded form of a ParamArray, and any call that doesn't bind to exactly one symbol,
-/// which can come about during the reduction itself (e.g. a name reduced to one that binds to something else). So no such cast is left to Roslyn.</item>
+/// which can come about during the reduction itself (e.g. a name reduced to one that binds to something else). So no such cast is left to Roslyn,
+/// nor one within another cast that Roslyn might remove.</item>
 /// <item>A cast of Nothing in an attribute argument is removed even when the attribute's constructor is ambiguous without it.</item>
 /// <item>A cast in a constructor argument is removed even when another constructor is called without it, because
 /// SpeculationAnalyzer.ExpressionMightReferenceMember doesn't cover an object creation.</item>
@@ -20,7 +21,8 @@ namespace ICSharpCode.CodeConverter.Common;
 /// https://github.com/dotnet/roslyn/blob/main/src/Workspaces/SharedUtilitiesAndExtensions/Compiler/VisualBasic/Utilities/CastAnalyzer.vb
 /// </summary>
 /// <remarks>
-/// A constructor argument cast of another value that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long).
+/// A constructor argument cast of another value that may go is left to Roslyn, which can still keep it for the value it converts (e.g. CInt of a Long
+/// for a Long parameter. For an Object parameter Roslyn removes a cast that changes what is boxed, e.g. CLng of an Integer, in any call: not solved here).
 /// The casts after it are judged as if it went. Should the call bind differently when Roslyn keeps them all, every cast of the call is kept.
 /// A cast of a cast is judged like any other, from the outside in: of CObj(CStr(x)), CObj stays where it chooses the constructor, then CStr is Roslyn's to judge.
 /// </remarks>
@@ -46,15 +48,15 @@ internal class VbArgumentCastReduction
         var castsToKeep = ImmutableHashSet.CreateBuilder<SyntaxNode>();
 
         var casts = root.DescendantNodes().OfType<VBSyntax.ExpressionSyntax>().Where(e => GetCastOperandOrNull(e) != null).ToArray();
-        var nothingArguments = casts.Where(c => IsCastOfNothing(c) && GetArgumentOrNull(c) != null).ToImmutableHashSet();
-        var castsToJudge = casts.Where(c => nothingArguments.Contains(c) || GetArgumentOfNestOrNull(c)?.Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax);
+        var castsToJudge = casts.Where(c => GetArgumentOfNestOrNull(c) is { } argument
+            && (GetInnermostOperand(c).IsKind(VBasic.SyntaxKind.NothingLiteralExpression) || argument.Parent?.Parent is VBSyntax.ObjectCreationExpressionSyntax));
 
         foreach (var castsInCall in castsToJudge.GroupBy(c => GetCallOrNull(GetArgumentOfNestOrNull(c)))) {
             var removedHere = new List<VBSyntax.ExpressionSyntax>();
             var leftToRoslyn = new List<VBSyntax.ExpressionSyntax>();
             var kept = new List<VBSyntax.ExpressionSyntax>();
             foreach (var cast in castsInCall) {
-                bool isNothingArgument = nothingArguments.Contains(cast);
+                bool isNothingArgument = IsCastOfNothing(cast) && GetEnclosingCastsOfNest(cast).All(removedHere.Contains);
                 if (IsCastOfNothing(cast) && !isNothingArgument) {
                     // Within a kept cast it's no argument, so Roslyn can judge it. Otherwise it would become one when Roslyn removes the cast around it.
                     if (!cast.Ancestors().Any(kept.Contains)) kept.Add(cast);
@@ -87,6 +89,20 @@ internal class VbArgumentCastReduction
 
     private static bool IsCastOfNothing(VBSyntax.ExpressionSyntax cast) => GetCastOperandOrNull(cast).SkipIntoParens().IsKind(VBasic.SyntaxKind.NothingLiteralExpression);
 
+    /// <summary>What the casts of a nest convert, e.g. x for both casts of CObj(CStr(x))</summary>
+    private static VBSyntax.ExpressionSyntax GetInnermostOperand(VBSyntax.ExpressionSyntax cast)
+    {
+        while (GetCastOperandOrNull(cast) is { } operand) cast = operand.SkipIntoParens();
+        return cast;
+    }
+
+    private static IEnumerable<VBSyntax.ExpressionSyntax> GetEnclosingCastsOfNest(VBSyntax.ExpressionSyntax cast)
+    {
+        for (cast = cast.OutermostParenthesizedOrSelf(); cast.Parent is VBSyntax.ExpressionSyntax outerCast && GetCastOperandOrNull(outerCast) == cast; cast = outerCast.OutermostParenthesizedOrSelf()) {
+            yield return outerCast;
+        }
+    }
+
     /// <summary>
     /// E.g. the outer cast of CStr(CStr(o)), which the conversion can put around the one in the source. It's removed here, since Roslyn doesn't
     /// simplify it when the inner one is kept.
@@ -104,19 +120,15 @@ internal class VbArgumentCastReduction
     private static VBSyntax.ArgumentSyntax GetArgumentOrNull(VBSyntax.ExpressionSyntax expression) =>
         expression.OutermostParenthesizedOrSelf().Parent as VBSyntax.ArgumentSyntax;
 
-    /// <summary>The argument that <paramref name="cast"/> or a cast of it is, e.g. for both casts of CObj(CStr(x))</summary>
-    private static VBSyntax.ArgumentSyntax GetArgumentOfNestOrNull(VBSyntax.ExpressionSyntax cast)
-    {
-        cast = cast.OutermostParenthesizedOrSelf();
-        while (cast.Parent is VBSyntax.ExpressionSyntax outerCast && GetCastOperandOrNull(outerCast) == cast) cast = outerCast.OutermostParenthesizedOrSelf();
-        return cast.Parent as VBSyntax.ArgumentSyntax;
-    }
+    /// <summary>The argument that <paramref name="expression"/> or a cast of it is, e.g. for both casts of CObj(CStr(x))</summary>
+    private static VBSyntax.ArgumentSyntax GetArgumentOfNestOrNull(VBSyntax.ExpressionSyntax expression) =>
+        GetArgumentOrNull(GetEnclosingCastsOfNest(expression).LastOrDefault() ?? expression);
 
     /// <summary>The invocation, object creation, attribute or RaiseEvent statement the argument is passed to, also as an element of a tuple</summary>
     private static SyntaxNode GetCallOrNull(VBSyntax.ArgumentSyntax argument)
     {
         while (argument.Parent is VBSyntax.TupleExpressionSyntax tuple) {
-            argument = GetArgumentOrNull(tuple);
+            argument = GetArgumentOfNestOrNull(tuple);
             if (argument == null) return null;
         }
         return argument.Parent is VBSyntax.ArgumentListSyntax { Parent: VBSyntax.ExpressionSyntax or VBSyntax.AttributeSyntax or VBSyntax.RaiseEventStatementSyntax } argumentList ? argumentList.Parent : null;
@@ -130,7 +142,7 @@ internal class VbArgumentCastReduction
     private static bool NothingKeepsItsValueWithoutCast(VBSyntax.ExpressionSyntax cast, SyntaxNode call, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
         if (semanticModel.GetTypeInfo(cast, cancellationToken).Type is not { TypeKind: not TypeKind.Error } castType) return false;
-        var argument = GetArgumentOrNull(cast);
+        var argument = GetArgumentOfNestOrNull(cast);
         var arguments = (argument.Parent as VBSyntax.ArgumentListSyntax)?.Arguments ?? default;
         var parameters = GetCalledOrOnlyCandidateOrNull(call, semanticModel, cancellationToken)?.GetParameters() ?? ImmutableArray<IParameterSymbol>.Empty;
         bool isNamed = argument is VBSyntax.SimpleArgumentSyntax { NameColonEquals: not null };

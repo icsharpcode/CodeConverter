@@ -39,10 +39,11 @@ internal static class DocumentExtensions
         var toSimplify = originalRoot
             .DescendantNodes()
             .Where(n => !doNotSimplify.Contains(n));
-        var newRoot = originalRoot.ReplaceNodes(toSimplify.Concat(argumentCasts.CastsToKeep), (original, rewritten) =>
-            argumentCasts.CastsToKeep.Contains(original) ? rewritten.WithoutAnnotations(Simplifier.Annotation)
-            : (argumentCasts.RedundantCasts.Contains(original) ? VbArgumentCastReduction.WithoutCast(rewritten) : rewritten).WithAdditionalAnnotations(Simplifier.Annotation)
-        );
+        var newRoot = originalRoot.ReplaceNodes(toSimplify.Concat(argumentCasts.CastsToKeep).Concat(argumentCasts.RedundantCasts).Distinct(), (original, rewritten) => {
+            if (argumentCasts.CastsToKeep.Contains(original)) return rewritten.WithoutAnnotations(Simplifier.Annotation);
+            if (argumentCasts.RedundantCasts.Contains(original)) rewritten = VbArgumentCastReduction.WithoutCast(rewritten);
+            return doNotSimplify.Contains(original) ? rewritten : rewritten.WithAdditionalAnnotations(Simplifier.Annotation);
+        });
 
         var document = await convertedDocument.WithReducedRootAsync(newRoot, cancellationToken);
         return document;
