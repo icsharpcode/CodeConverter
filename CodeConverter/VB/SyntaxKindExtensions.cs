@@ -89,8 +89,6 @@ public static class SyntaxKindExtensions
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.ExternKeyword:
                 // not supported
                 return SyntaxKind.None;
-            case Microsoft.CodeAnalysis.CSharp.SyntaxKind.NewKeyword:
-                return SyntaxKind.OverloadsKeyword;
             case Microsoft.CodeAnalysis.CSharp.SyntaxKind.ParamsKeyword:
                 return SyntaxKind.ParamArrayKeyword;
             // others

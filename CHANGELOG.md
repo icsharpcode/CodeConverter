@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Keep a variable name from binding to another symbol with the same name: keep `As T` on a local, `Using`, `For` or `For Each` variable (also for `var`) where needed, e.g. `For month As Integer` vs the `Month` function or a field, and qualify a generic type named like a variable (`Global.Item(Of Integer)`)
 * Rename a `for`, `foreach`, `using` or `fixed` variable that differs only by case from a parameter, local or the member when the statement's body isn't a block, and a local declared directly in a `switch` section
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
+* Convert C#'s `new` on a field, constant, event, nested type, delegate or enum to Shadows, as Overloads isn't valid there, and drop it on a module member
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`

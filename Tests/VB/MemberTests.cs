@@ -585,6 +585,131 @@ End Class", conversionOptions: EmptyNamespaceOptionStrictOff);
     }
 
     [Fact]
+    public async Task NewModifierBecomesShadowsWhereOverloadsIsInvalidAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class B {
+    public int Field;
+    public const int Constant = 1;
+    public class Nested { }
+    public delegate void Handler();
+    public enum Kind { A }
+    public event EventHandler Changed;
+    public event EventHandler Custom { add { } remove { } }
+    public interface INested { }
+    public struct S { }
+    public void M() { }
+    public int P { get { return 0; } }
+    public int this[int i] { get { return i; } }
+}
+public class D : B {
+    public new int Field;
+    public new const int Constant = 2;
+    public new class Nested { }
+    public new delegate void Handler();
+    public new enum Kind { B }
+    public new event EventHandler Changed;
+    public new event EventHandler Custom { add { } remove { } }
+    public new interface INested { }
+    public new struct S { }
+    public new void M() { }
+    public new int P { get { return 1; } }
+    public new int this[int i] { get { return -i; } }
+}",
+            @"Imports System
+
+Public Class B
+    Public Field As Integer
+    Public Const Constant As Integer = 1
+    Public Class Nested
+    End Class
+    Public Delegate Sub Handler()
+    Public Enum Kind
+        A
+    End Enum
+    Public Event Changed As EventHandler
+    Public Custom Event Custom As EventHandler
+        AddHandler(value As EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Interface INested
+    End Interface
+    Public Structure S
+    End Structure
+    Public Sub M()
+    End Sub
+    Public ReadOnly Property P As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class D
+    Inherits B
+    Public Shadows Field As Integer
+    Public Shadows Const Constant As Integer = 2
+    Public Shadows Class Nested
+    End Class
+    Public Shadows Delegate Sub Handler()
+    Public Shadows Enum Kind
+        B
+    End Enum
+    Public Shadows Event Changed As EventHandler
+    Public Shadows Custom Event Custom As EventHandler
+        AddHandler(value As EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Shadows Interface INested
+    End Interface
+    Public Shadows Structure S
+    End Structure
+    Public Overloads Sub M()
+    End Sub
+    Public Overloads ReadOnly Property P As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+    Default Public Overloads ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return -i
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task NewModifierInModuleIsDroppedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public static class C {
+    public static new string ToString = """";
+    public static new bool Equals(object a, object b) { return false; }
+}",
+            @"Public Module C
+    Public ToString As String = """"
+    Public Function Equals(a As Object, b As Object) As Boolean
+        Return False
+    End Function
+End Module");
+    }
+
+    [Fact]
     public async Task TestMethodOverloadingInheritedMethodIsOverloadsAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
