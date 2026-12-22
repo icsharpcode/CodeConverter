@@ -1216,8 +1216,16 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         );
     }
 
+    /// <remarks>
+    /// C#'s null-forgiving operator only silences nullable warnings and has no effect at run time, so its operand is converted alone.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-forgiving
+    /// </remarks>
     public override VisualBasicSyntaxNode VisitPostfixUnaryExpression(CSSyntax.PostfixUnaryExpressionSyntax node)
     {
+        if (node.IsKind(CS.SyntaxKind.SuppressNullableWarningExpression)) {
+            return node.Operand.Accept(TriviaConvertingVisitor);
+        }
+
         var kind = CS.CSharpExtensions.Kind(node).ConvertToken(TokenContext.Local);
         if (IsReturnValueDiscarded(node)) {
             return SyntaxFactory.AssignmentStatement(CS.CSharpExtensions.Kind(node).ConvertToken(TokenContext.Local),
@@ -1538,6 +1546,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return SyntaxFactory.MyBaseExpression();
     }
 
+    /// <summary>Whether this is the null literal as written, however it's wrapped: "(null)" and "null!" are the same value</summary>
+    private static bool IsNullLiteral(CSSyntax.ExpressionSyntax expression)
+    {
+        while (true) {
+            expression = expression.SkipIntoParens();
+            if (expression is not CSSyntax.PostfixUnaryExpressionSyntax { RawKind: (int)CS.SyntaxKind.SuppressNullableWarningExpression } suppression) break;
+            expression = suppression.Operand;
+        }
+        return expression.IsKind(CS.SyntaxKind.NullLiteralExpression);
+    }
+
     public override VisualBasicSyntaxNode VisitBinaryExpression(CSSyntax.BinaryExpressionSyntax node)
     {
         var vbLeft = (ExpressionSyntax)node.Left.Accept(TriviaConvertingVisitor);
@@ -1572,8 +1591,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             return isNotEquals ? SyntaxFactory.NotExpression(opEquality) : opEquality;
         }
 
-        var isReferenceComparison = node.Left.IsKind(CS.SyntaxKind.NullLiteralExpression) ||
-                                    node.Right.IsKind(CS.SyntaxKind.NullLiteralExpression) ||
+        var isReferenceComparison = IsNullLiteral(node.Left) || IsNullLiteral(node.Right) ||
                                     leftConvertedType.IsReferenceType && rightConvertedType.IsReferenceType;
 
         if (isEquals && isReferenceComparison) {
@@ -2028,10 +2046,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     #region Types / Modifiers
 
+    /// <remarks>
+    /// C# needs nested array types to put a nullable annotation between ranks, e.g. "string[]?[]" is an array of "string[]?".
+    /// With the annotation dropped, VB writes one array type: the outer ranks, then those of the element.
+    /// </remarks>
     public override VisualBasicSyntaxNode VisitArrayType(CSSyntax.ArrayTypeSyntax node)
     {
-        return SyntaxFactory.ArrayType((TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor),
-            SyntaxFactory.List(node.RankSpecifiers.Select(rs => (ArrayRankSpecifierSyntax)rs.Accept(TriviaConvertingVisitor))));
+        var elementType = (TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor);
+        var ranks = node.RankSpecifiers.Select(rs => (ArrayRankSpecifierSyntax)rs.Accept(TriviaConvertingVisitor));
+        return elementType is VBSyntax.ArrayTypeSyntax elementArray
+            ? elementArray.WithRankSpecifiers(SyntaxFactory.List(ranks.Concat(elementArray.RankSpecifiers)))
+            : SyntaxFactory.ArrayType(elementType, SyntaxFactory.List(ranks));
     }
 
     public override VisualBasicSyntaxNode VisitArrayRankSpecifier(CSSyntax.ArrayRankSpecifierSyntax node)
@@ -2055,14 +2080,31 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
         // copy generic constraints
         var clause = FindClauseForParameter(node);
+        if (clause != null && !GetConstraintsWithVbEquivalent(clause).Any()) clause = null;
         return SyntaxFactory.TypeParameter(variance, _commonConversions.ConvertIdentifier(node.Identifier), (TypeParameterConstraintClauseSyntax)clause?.Accept(TriviaConvertingVisitor));
     }
 
     public override VisualBasicSyntaxNode VisitTypeParameterConstraintClause(CSSyntax.TypeParameterConstraintClauseSyntax node)
     {
-        if (node.Constraints.Count == 1)
-            return SyntaxFactory.TypeParameterSingleConstraintClause((ConstraintSyntax)node.Constraints[0].Accept(TriviaConvertingVisitor));
-        return SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(node.Constraints.Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor))));
+        var constraints = GetConstraintsWithVbEquivalent(node).Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor)).ToArray();
+        if (constraints.Length == 1)
+            return SyntaxFactory.TypeParameterSingleConstraintClause(constraints[0]);
+        return SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(constraints));
+    }
+
+    /// <remarks>
+    /// C#'s notnull and default constraints only inform nullable analysis: neither is a constraint in metadata, and VB has no equivalent.
+    /// notnull is a contextual keyword, so it is a type constraint wherever a type of that name is in scope.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/where-generic-type-constraint
+    /// </remarks>
+    private IEnumerable<CSSyntax.TypeParameterConstraintSyntax> GetConstraintsWithVbEquivalent(CSSyntax.TypeParameterConstraintClauseSyntax clause)
+    {
+        var hasNotNullConstraint = _semanticModel.GetSymbolInfo(clause.Name).Symbol is ITypeParameterSymbol { HasNotNullConstraint: true };
+        return clause.Constraints.Where(c => c switch {
+            CSSyntax.DefaultConstraintSyntax => false,
+            CSSyntax.TypeConstraintSyntax { Type: CSSyntax.IdentifierNameSyntax { Identifier.ValueText: "notnull" } } => !hasNotNullConstraint,
+            _ => true
+        });
     }
 
     public override VisualBasicSyntaxNode VisitClassOrStructConstraint(CSSyntax.ClassOrStructConstraintSyntax node)
@@ -2103,9 +2145,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return SyntaxFactory.PredefinedType(SyntaxFactory.Token(CS.CSharpExtensions.Kind(node.Keyword).ConvertToken()));
     }
 
+    /// <remarks>
+    /// For a reference type or an unconstrained type parameter, C#'s ? is a nullable annotation, not System.Nullable(Of T).
+    /// VB has no such annotation and only allows ? on a value type (BC33101), so the annotation is dropped.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/nullable-references
+    /// </remarks>
     public override VisualBasicSyntaxNode VisitNullableType(CSSyntax.NullableTypeSyntax node)
     {
-        return SyntaxFactory.NullableType((TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor));
+        var elementType = (TypeSyntax)node.ElementType.Accept(TriviaConvertingVisitor);
+        return _semanticModel.GetTypeInfo(node).Type is { TypeKind: not TypeKind.Error } type && !type.IsNullable()
+            ? elementType
+            : SyntaxFactory.NullableType(elementType);
     }
 
     public override VisualBasicSyntaxNode VisitOmittedTypeArgument(CSSyntax.OmittedTypeArgumentSyntax node)
