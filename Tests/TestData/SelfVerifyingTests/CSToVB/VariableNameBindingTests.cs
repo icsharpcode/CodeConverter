@@ -114,6 +114,24 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         Assert.Equal(1 + 2 + 5, SiblingBlocksAroundLocal());
     }
 
+    private int position = 1000;
+
+    private int LoopsReusingNameOfField(string text)
+    {
+        int total = 0;
+        for (int position = 0; position < text.Length && text[position] == ' '; position++) total++;
+        for (int position = 0; position < text.Length; position++) total += position;
+        foreach (var month in text.Split(',')) { if (int.TryParse(month, out int day)) total += day; }
+        foreach (var day in new[] { 100, 200 }) total += day;
+        return total + this.position;
+    }
+
+    [Fact]
+    public void LoopVariableNamedLikeAnEarlierLoopsVariableAndAField()
+    {
+        Assert.Equal(2 + (0 + 1 + 2 + 3) + 7 + 300 + 1000, LoopsReusingNameOfField("  7,"));
+    }
+
     [Fact]
     public void VariableNamedLikeTypeInItsInitializer()
     {

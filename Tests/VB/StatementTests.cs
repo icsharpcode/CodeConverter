@@ -1069,6 +1069,64 @@ End Class");
     }
 
     [Fact]
+    public async Task LoopVariableNamedLikeHoistedLocalReusesItAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"class TestClass
+{
+    private int position;
+
+    int Scan(string text)
+    {
+        int total = 0;
+        for (int position = 0; position < text.Length && text[position] == ' '; position++) total++;
+        for (int position = 0; position < text.Length; position++) total += position;
+        for (int month = 1; month < total; month *= 2) total--;
+        for (int month = 1; month <= 12; month++) total += month;
+        foreach (var part in text.Split(',')) { if (int.TryParse(part, out int day)) total += day; }
+        foreach (var day in new[] { 1, 2 }) total += day;
+        foreach (var year in new[] { 1, 2 }) total += year;
+        return total + this.position;
+    }
+}", @"Friend Class TestClass
+    Private position As Integer
+
+    Private Function Scan(text As String) As Integer
+        Dim total = 0
+        Dim position = 0
+
+        While position < text.Length AndAlso text(position) = "" ""c
+            total += 1
+            position += 1
+        End While
+        For position = 0 To text.Length - 1
+            total += position
+        Next
+        Dim month = 1
+
+        While month < total
+            total -= 1
+            month *= 2
+        End While
+        For month = 1 To 12
+            total += month
+        Next
+        Dim day As Integer = Nothing
+
+        For Each part In text.Split("",""c)
+            If Integer.TryParse(part, day) Then total += day
+        Next
+        For Each day In {1, 2}
+            total += day
+        Next
+        For Each year As Integer In {1, 2}
+            total += year
+        Next
+        Return total + Me.position
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task VariableNamedLikeATypeItIsNotStaysInferredAsync()
     {
         // The name can only mean the type of the variable itself, so here "As" wouldn't let the reducer drop the qualifier

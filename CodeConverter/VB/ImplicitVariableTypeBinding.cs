@@ -115,6 +115,7 @@ internal static class ImplicitVariableTypeBinding
         && GetExpressionsInScopeOfVariable(declarator) is { } expressionsInScope
         && (declarator.HasAnnotation(NeededAsClause) || declarator.Names.Any(n =>
             declarator.Parent is VBSyntax.ForStatementSyntax or VBSyntax.ForEachStatementSyntax && WouldReuseExistingSymbol(declarator.Parent.Parent, n, semanticModel)
+                && !IsLocalOfEnclosingBlock(declarator.Parent.Parent, n)
             || RefersToTypeWithSameName(expressionsInScope, n, semanticModel)));
 
     private static SyntaxNode[] GetExpressionsInScopeOfVariable(VBSyntax.VariableDeclaratorSyntax declarator) =>
@@ -130,11 +131,23 @@ internal static class ImplicitVariableTypeBinding
     /// only when looking its name up in the enclosing scope finds nothing, or only a type or type parameter
     /// (https://github.com/dotnet/roslyn/blob/main/src/Compilers/VisualBasic/Portable/Binding/ForOrForEachBlockBinder.vb).
     /// Look the name up at the start of the containing member: inside the loop its own variable hides the symbols that matter,
-    /// and positions just before the loop can belong to the previous statement's scope. C# doesn't allow locals of enclosing blocks with the same name.
+    /// and positions just before the loop can belong to the previous statement's scope. For the locals that misses, see <see cref="IsLocalOfEnclosingBlock"/>.
     /// </remarks>
     private static bool WouldReuseExistingSymbol(SyntaxNode loopBlock, VBSyntax.ModifiedIdentifierSyntax name, SemanticModel semanticModel) =>
         GetContainingMemberStart(loopBlock) is { } position
         && semanticModel.LookupSymbols(position, name: name.Identifier.ValueText).Any(s => s.Kind is not (SymbolKind.NamedType or SymbolKind.TypeParameter));
+
+    /// <summary>
+    /// C# doesn't allow a local of an enclosing block to have the loop variable's name, but the converter puts some there:
+    /// the variable of an earlier "for" loop that became a "While" loop, and out and pattern variables.
+    /// </summary>
+    /// <remarks>
+    /// "As" would then declare a second local hiding that one (BC30616), so the loop has to reuse it, which is what the name alone does.
+    /// </remarks>
+    private static bool IsLocalOfEnclosingBlock(SyntaxNode loopBlock, VBSyntax.ModifiedIdentifierSyntax name) =>
+        loopBlock.Ancestors().SelectMany(a => a.ChildNodes()).OfType<VBSyntax.LocalDeclarationStatementSyntax>()
+            .SelectMany(l => l.Declarators).SelectMany(d => d.Names)
+            .Any(n => CaseInsensitiveComparison.Equals(n.Identifier.ValueText, name.Identifier.ValueText));
 
     private static int? GetContainingMemberStart(SyntaxNode node) =>
         ((SyntaxNode)node.FirstAncestorOrSelf<VBSyntax.MethodBlockBaseSyntax>()?.BlockStatement ?? node.FirstAncestorOrSelf<VBSyntax.DeclarationStatementSyntax>())?.SpanStart;
