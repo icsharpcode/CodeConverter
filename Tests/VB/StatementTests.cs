@@ -2099,4 +2099,157 @@ End Class
 1 source compilation errors:
 CS0149: Method name expected");
     }
+
+    [Fact]
+    public async Task SwitchExpressionInStatementPositionAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Linq;
+
+public enum Size { Small, Medium, Large }
+
+public interface IShape { }
+public class Circle : IShape { }
+public class Square : IShape { }
+
+public class TestClass
+{
+    private string _label;
+
+    public IShape Create(string name)
+    {
+        return name switch {
+            ""circle"" => new Circle(),
+            ""square"" => new Square() as IShape,
+            _ => null
+        };
+    }
+
+    public string Describe(int count) => count switch {
+        < 0 => throw new ArgumentOutOfRangeException(nameof(count)),
+        0 => ""none"",
+        1 or 2 => ""few"",
+        >= 3 and <= 9 => ""some"",
+        _ => count.ToString()
+    };
+
+    public object Boxed(bool exact) {
+        return exact switch { true => 1, _ => 2.5 };
+    }
+
+    public int Weight(Size size)
+    {
+        var weight = size switch {
+            Size.Small => 1,
+            Size.Medium => 2,
+            Size.Large => 3
+        };
+        _label = size switch { Size.Small => ""S"", _ => ""L"" };
+        string[] names = new[] { 1, 2 }.Select(n => n switch { 1 => ""one"", _ => ""other"" }).ToArray();
+        return weight;
+    }
+}", @"Imports System
+Imports System.Linq
+
+Public Enum Size
+    Small
+    Medium
+    Large
+End Enum
+
+Public Interface IShape
+End Interface
+
+Public Class Circle
+    Implements IShape
+End Class
+
+Public Class Square
+    Implements IShape
+End Class
+
+Public Class TestClass
+    Private _label As String
+
+    Public Function Create(name As String) As IShape
+        Select Case name
+            Case ""circle""
+                Return New Circle()
+            Case ""square""
+                Return TryCast(New Square(), IShape)
+            Case Else
+                Return Nothing
+        End Select
+    End Function
+
+    Public Function Describe(count As Integer) As String
+        Select Case count
+            Case < 0
+                Throw New ArgumentOutOfRangeException(NameOf(count))
+            Case 0
+                Return ""none""
+            Case 1, 2
+                Return ""few""
+            Case 3 To 9
+                Return ""some""
+            Case Else
+                Return count.ToString()
+        End Select
+    End Function
+
+    Public Function Boxed(exact As Boolean) As Object
+        Select Case exact
+            Case True
+                Return CType(1, Double)
+            Case Else
+                Return 2.5
+        End Select
+    End Function
+
+    Public Function Weight(size As Size) As Integer
+        Dim lWeight As Integer
+
+        Select Case size
+            Case Size.Small
+                lWeight = 1
+            Case Size.Medium
+                lWeight = 2
+            Case Size.Large
+                lWeight = 3
+            Case Else
+                Throw New SwitchExpressionException()
+        End Select
+        Select Case size
+            Case Size.Small
+                _label = ""S""
+            Case Else
+                _label = ""L""
+        End Select
+        Dim names As String() = {1, 2}.[Select](Function(n)
+                                                    Select Case n
+                                                        Case 1
+                                                            Return ""one""
+                                                        Case Else
+                                                            Return ""other""
+                                                    End Select
+                                                End Function).ToArray()
+        Return lWeight
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task SwitchExpressionNotInStatementPositionOrWithPatternsVbCantCaseIsNotConvertedAsync()
+    {
+        var convertedCode = await ConvertAsync<CSToVBConversion>(@"public class TestClass
+{
+    public string NullArm(string s) { return s switch { null => ""none"", _ => s }; }
+    public string EmptyArm(string s) { return s switch { """" => ""empty"", _ => s }; }
+    public string TypeArm(object o) { return o switch { string text => text, _ => """" }; }
+    public string Guarded(int i) { return i switch { var x when x > 1 => ""big"", _ => ""small"" }; }
+    public void Argument(int i) { System.Console.WriteLine(i switch { 1 => ""one"", _ => ""other"" }); }
+}");
+
+        Assert.DoesNotContain("Select Case", convertedCode);
+    }
 }

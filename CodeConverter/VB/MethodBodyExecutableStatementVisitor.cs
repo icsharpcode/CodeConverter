@@ -49,6 +49,16 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
         var modifiers = CommonConversions.ConvertModifiers(node.Modifiers, TokenContext.Local);
         if (modifiers.Count == 0)
             modifiers = modifiers.Add(SyntaxFactory.Token(SyntaxKind.DimKeyword));
+        if (node.Declaration.Variables.Count == 1 && node.Declaration.Variables[0] is { Initializer.Value: var value } variable
+            && SwitchExpressionStatement.IsSwitchExpression(value, out var switchExpression) && _semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol local) {
+            var name = _commonConversions.ConvertIdentifier(variable.Identifier);
+            var declaration = SyntaxFactory.LocalDeclarationStatement(modifiers, SyntaxFactory.SingletonSeparatedList(
+                SyntaxFactory.VariableDeclarator(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.ModifiedIdentifier(name)),
+                    SyntaxFactory.SimpleAsClause((TypeSyntax)_commonConversions.VbSyntaxGenerator.TypeExpression(local.Type)), null)));
+            var select = _commonConversions.SwitchExpressionStatement.Convert(switchExpression,
+                arm => SyntaxFactory.SimpleAssignmentStatement(SyntaxFactory.IdentifierName(name.WithoutSourceMapping()), arm));
+            return SyntaxFactory.List(new[] { declaration, select });
+        }
         return SyntaxFactory.SingletonList<StatementSyntax>(
             SyntaxFactory.LocalDeclarationStatement(
                 modifiers, _commonConversions.RemodelVariableDeclaration(node.Declaration)
@@ -79,6 +89,12 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
 
     public override SyntaxList<StatementSyntax> VisitExpressionStatement(CSSyntax.ExpressionStatementSyntax node)
     {
+        if (node.Expression is CSSyntax.AssignmentExpressionSyntax { RawKind: (int)CS.SyntaxKind.SimpleAssignmentExpression } assignment
+            && SwitchExpressionStatement.IsSwitchExpression(assignment.Right, out var switchExpression) && IsReadWithoutSideEffects(assignment.Left)) {
+            var target = ((ExpressionSyntax)assignment.Left.Accept(_nodesVisitor)).WithoutSourceMapping();
+            return SyntaxFactory.SingletonList(_commonConversions.SwitchExpressionStatement.Convert(switchExpression,
+                arm => SyntaxFactory.SimpleAssignmentStatement(target, arm)));
+        }
         return SyntaxFactory.SingletonList(ConvertSingleExpression(node.Expression));
     }
 
@@ -572,8 +588,19 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
         return node.Accept(CommentConvertingVisitor);
     }
 
+    /// <remarks>C# evaluates the target before the switch, the Select Case after it, so only a target without side effects keeps the order.</remarks>
+    private bool IsReadWithoutSideEffects(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.IdentifierNameSyntax => true,
+            CSSyntax.MemberAccessExpressionSyntax { Expression: CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax } => true,
+            _ => false
+        };
+
     public override SyntaxList<StatementSyntax> VisitReturnStatement(CSSyntax.ReturnStatementSyntax node)
     {
+        if (SwitchExpressionStatement.IsSwitchExpression(node.Expression, out var switchExpression)) {
+            return SyntaxFactory.SingletonList(_commonConversions.SwitchExpressionStatement.Convert(switchExpression, arm => ReturnStatement(arm)));
+        }
         var vbExpression = node.Expression?.Accept(_nodesVisitor);
         return SyntaxFactory.SingletonList(ReturnStatement(vbExpression));
     }
