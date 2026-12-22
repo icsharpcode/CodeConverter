@@ -2726,4 +2726,73 @@ End Class
 Public Class Holder(Of T As notnull)
 End Class");
     }
+    [Fact]
+    public async Task CustomEventWithExpressionBodiedAccessorsAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class C {
+    private EventHandler handler;
+    public event EventHandler Changed {
+        add => handler = (EventHandler)Delegate.Combine(handler, value);
+        remove => handler = (EventHandler)Delegate.Remove(handler, value);
+    }
+}",
+            @"Imports System
+
+Public Class C
+    Private handler As EventHandler
+    Public Custom Event Changed As EventHandler
+        AddHandler(value As EventHandler)
+            CSharpImpl.__Assign(handler, CType([Delegate].Combine(handler, value), EventHandler))
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            CSharpImpl.__Assign(handler, CType([Delegate].Remove(handler, value), EventHandler))
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            handler?(sender, e)
+        End RaiseEvent
+    End Event
+
+    Private Class CSharpImpl
+        <Obsolete(""Please refactor calling code to use normal Visual Basic assignment"")>
+        Shared Function __Assign(Of T)(ByRef target As T, value As T) As T
+            target = value
+            Return value
+        End Function
+    End Class
+End Class
+
+2 target compilation errors:
+BC36637: The '?' character cannot be used here.
+BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+    }
+
+    [Fact]
+    public async Task CustomEventWithUnboundAccessorTargetAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class C {
+    public event EventHandler Changed { add { Missing += value; } remove { } }
+}",
+            @"Imports System
+
+Public Class C
+    Public Custom Event Changed As EventHandler
+        AddHandler(value As EventHandler)
+            Missing = [Delegate].Combine(Missing, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class
+
+1 source compilation errors:
+CS0103: The name 'Missing' does not exist in the current context
+2 target compilation errors:
+BC30109: 'Missing' is a class type and cannot be used as an expression.
+BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+    }
+
 }

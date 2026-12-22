@@ -775,10 +775,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 .WithAsClause(SyntaxFactory.SimpleAsClause(GetTypeSyntax(x.Type)))
         );
         var csEventFieldIdentifier = node.AccessorList?.Accessors
-            .SelectMany(x => x.Body.Statements)
-            .OfType<CSSyntax.ExpressionStatementSyntax>()
-            .Where(x => x.Expression != null)
-            .Select(x => x.Expression)
+            .SelectMany(AccessorExpressions)
             .OfType<CSSyntax.AssignmentExpressionSyntax>()
             .SelectMany(x => x.Left.DescendantNodesAndSelf().OfType<CSSyntax.IdentifierNameSyntax>())
             .FirstOrDefault();
@@ -791,8 +788,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(raiseEventParameters))
             )
         );
-        if (eventFieldIdentifier != null) {
-            if (_semanticModel.GetSymbolInfo(csEventFieldIdentifier).Symbol.Kind == SymbolKind.Event) {
+        var eventFieldSymbol = csEventFieldIdentifier == null ? null : _semanticModel.GetSymbolInfo(csEventFieldIdentifier).Symbol;
+        if (eventFieldSymbol != null) {
+            if (eventFieldSymbol.Kind == SymbolKind.Event) {
                 raiseEventAccessor = raiseEventAccessor.WithStatements(SyntaxFactory.SingletonList(
                         (StatementSyntax)SyntaxFactory.RaiseEventStatement(eventFieldIdentifier,
                             SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(raiseEventParameters.Select(x => SyntaxFactory.SimpleArgument(SyntaxFactory.IdentifierName(x.Identifier.Identifier))).Cast<ArgumentSyntax>())))
@@ -827,6 +825,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         accessors.Add(raiseEventAccessor);
         return SyntaxFactory.EventBlock(stmt, SyntaxFactory.List(accessors));
     }
+
+    private static IEnumerable<CSSyntax.ExpressionSyntax> AccessorExpressions(CSSyntax.AccessorDeclarationSyntax accessor) =>
+        accessor.ExpressionBody != null
+            ? accessor.ExpressionBody.Expression.Yield()
+            : accessor.Body?.Statements.OfType<CSSyntax.ExpressionStatementSyntax>().Select(s => s.Expression) ?? Enumerable.Empty<CSSyntax.ExpressionSyntax>();
 
     public override VisualBasicSyntaxNode VisitEventFieldDeclaration(CSSyntax.EventFieldDeclarationSyntax node)
     {
