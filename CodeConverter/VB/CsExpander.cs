@@ -1,4 +1,6 @@
 ﻿using ICSharpCode.CodeConverter.CSharp;
+using ICSharpCode.CodeConverter.Util.FromRoslyn;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Simplification;
 
@@ -12,8 +14,25 @@ internal class CsExpander : ISyntaxExpander
         Workspace workspace)
     {
         SyntaxNode expandedNode = Simplifier.Expand(node, semanticModel, workspace);
-        return WithNativeIntegerKeywords(WithoutGlobalOverqualification(expandedNode));
+        return WithNativeIntegerKeywords(WithoutGlobalOverqualification(WithVirtualCallsOnThis(expandedNode, node, semanticModel)));
     }
+
+    /// <summary>
+    /// The expansion qualifies an inherited member with "base", but unlike the unqualified name, MyBase.M() doesn't call an override of M in a derived class.
+    /// </summary>
+    private static SyntaxNode WithVirtualCallsOnThis(SyntaxNode expandedNode, SyntaxNode originalNode, SemanticModel semanticModel)
+    {
+        var addedBases = expandedNode.DescendantNodesAndSelf().OfType<BaseExpressionSyntax>()
+            .Where(b => b.Parent is MemberAccessExpressionSyntax parent && parent.HasAnnotation(Simplifier.Annotation)).ToArray();
+        if (!addedBases.Any() || semanticModel.GetEnclosingSymbol(originalNode.SpanStart)?.ContainingType is not { } type) return expandedNode;
+        return expandedNode.ReplaceNodes(addedBases.Where(b => IsOverridableAndVisible(((MemberAccessExpressionSyntax)b.Parent).Name.Identifier.ValueText, type)),
+            (original, _) => SyntaxFactory.ThisExpression().WithTriviaFrom(original));
+    }
+
+    /// <remarks>A member of the type whose name differs only by case hides the inherited one in VB, so that is only reachable through MyBase.</remarks>
+    private static bool IsOverridableAndVisible(string name, INamedTypeSymbol type) =>
+        type.GetBaseTypes().SelectMany(t => t.GetMembers(name)).Any(m => m.IsVirtual || m.IsOverride || m.IsAbstract) &&
+        !type.GetMembers().Any(m => m.Name != name && CaseInsensitiveComparison.Equals(m.Name, name));
 
     /// <summary>
     /// Roslyn displays System.IntPtr/UIntPtr with the C# keywords nint/nuint (the same types since C# 11), so the expansion

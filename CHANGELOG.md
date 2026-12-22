@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Convert a custom event whose accessors are expression-bodied, or whose accessor assigns a name that doesn't bind, instead of failing
 * Leave the RaiseEvent accessor of a custom event empty when it forwards to an inherited event, which VB can't raise (BC30029)
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
+* Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`
 * Rename an explicit interface implementation whose name would hide an inherited member, e.g. `Equals1` for `IEquatable(Of T).Equals`, numbering such names per type
 
 ## [10.0.2] - 2026-11-08

@@ -405,7 +405,7 @@ Public Class DerivedList
         End Get
     End Property
     Public Overloads Sub Add(item As Integer)
-        MyBase.Add(item)
+        Add(CObj(item))
     End Sub
     Public Overloads Sub Remove(item As Integer)
         Remove(Of Object)(item)

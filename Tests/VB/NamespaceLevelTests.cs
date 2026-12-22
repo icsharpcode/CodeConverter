@@ -691,7 +691,7 @@ Public Class Derived
         End Get
     End Property
     Private Sub Show1() Implements ICaption.Show
-        MyBase.Show()
+        Show()
     End Sub
     Private Custom Event Changed1 As EventHandler Implements ICaption.Changed
         AddHandler(value As EventHandler)
@@ -732,7 +732,7 @@ public class F : System.ComponentModel.Component, System.IDisposable {
             @"Public Class E
     Implements IEquatable(Of E)
     Private Function Equals1(other As E) As Boolean Implements IEquatable(Of E).Equals
-        Return MyBase.Equals(other)
+        Return Equals(other)
     End Function
 End Class
 
