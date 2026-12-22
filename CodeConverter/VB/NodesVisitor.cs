@@ -1446,10 +1446,17 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return IsPassedToMember(nullValue) && CanBeNamedInVb(type) ? (VisualBasicSyntaxNode)_commonConversions.VbSyntaxGenerator.CastExpression(type, nothing) : nothing;
     }
 
-    private static bool IsPassedToMember(CSSyntax.ExpressionSyntax value) =>
-        value.Parent is CSSyntax.ArgumentSyntax
-        || value.Parent.IsKind(CS.SyntaxKind.CollectionInitializerExpression)
-        || value.Parent.IsKind(CS.SyntaxKind.ComplexElementInitializerExpression);
+    /// <remarks>An element of a tuple is passed where its tuple is: a tuple has no parameter for its element, though it's an ArgumentSyntax too</remarks>
+    private static bool IsPassedToMember(CSSyntax.ExpressionSyntax value)
+    {
+        while (value.Parent is CSSyntax.ArgumentSyntax { Parent: CSSyntax.TupleExpressionSyntax tuple }) {
+            value = tuple;
+            while (value.Parent is CSSyntax.ParenthesizedExpressionSyntax parenthesized) value = parenthesized;
+        }
+        return value.Parent is CSSyntax.ArgumentSyntax
+            || value.Parent.IsKind(CS.SyntaxKind.CollectionInitializerExpression)
+            || value.Parent.IsKind(CS.SyntaxKind.ComplexElementInitializerExpression);
+    }
 
     /// <remarks>
     /// VB can't name an anonymous type or a pointer, and the converter doesn't convert dynamic. A dynamic parameter is Object to VB

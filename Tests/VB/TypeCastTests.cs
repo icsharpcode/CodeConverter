@@ -707,4 +707,21 @@ Public Class Usage
     End Function
 End Class");
     }
+
+    [Fact]
+    public async Task NullInTupleNotPassedToMemberStaysNothingAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public static (string, bool) Run() {
+        (string, int?) local = (null, null);
+        return (null, false);
+    }
+}",
+            @"Public Class Target
+    Public Shared Function Run() As (String, Boolean)
+        Dim local As (String, Integer?) = (Nothing, Nothing)
+        Return (Nothing, False)
+    End Function
+End Class");
+    }
 }
