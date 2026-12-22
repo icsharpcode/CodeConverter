@@ -5,6 +5,10 @@ namespace ICSharpCode.CodeConverter.Util;
 
 internal static class CSharpUtil
 {
+    /// <remarks>A method, delegate, etc. can be called nameof too.</remarks>
+    public static bool IsNameOf(this Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax node, SemanticModel semanticModel) =>
+        node.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax { Identifier.Text: "nameof" } name && semanticModel.GetSymbolInfo(name).ExtractBestMatch<ISymbol>() == null;
+
     /// <summary>
     /// Marks a lifted comparison whose operands may be null. A lifted &lt;, &lt;=, &gt; or &gt;= is false when an operand is null,
     /// so its opposite operator would be false too, rather than true.

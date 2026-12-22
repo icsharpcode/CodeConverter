@@ -17,32 +17,41 @@ internal class CsExpander : ISyntaxExpander
 
     /// <summary>
     /// The operand of nameof only supplies a name, but the expansion may cast it, e.g. nameof(Style) within the class Style becomes
-    /// nameof((Style)Style), whose VB form NameOf(CType(Style, Style)) has no name (BC37244). Its qualification is kept,
-    /// unless it qualifies an instance member with its type: VB allows neither NameOf(Style.Font.Size) (BC30469) nor NameOf(Base.ProtectedMember) (BC30389).
+    /// nameof((Style)Style), whose VB form NameOf(CType(Style, Style)) has no name (BC37244). Its qualification is kept where VB allows it.
     /// </summary>
     private static SyntaxNode WithNameableNameOfOperands(SyntaxNode expandedNode, SyntaxNode originalNode, SemanticModel semanticModel)
     {
-        var expandedOperands = NameOfOperands(expandedNode);
-        if (!expandedOperands.Any()) return expandedNode;
-        var replacements = expandedOperands.Zip(NameOfOperands(originalNode), (expanded, original) =>
-                (Expanded: expanded, Replacement: StartsWithInstanceMember(original, semanticModel) ? original : WithoutCasts(expanded)))
-            .Where(r => r.Expanded != r.Replacement)
-            .ToDictionary(r => r.Expanded, r => r.Replacement.WithTriviaFrom(r.Expanded));
-        return expandedNode.ReplaceNodes(replacements.Keys, (operand, _) => replacements[operand]);
+        if (originalNode is ExpressionSyntax { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax outer } } operand && outer.IsNameOf(semanticModel)) {
+            return NameableOperand((ExpressionSyntax)expandedNode, operand, semanticModel);
+        }
+        // The expansion neither adds, removes nor reorders invocations, so the operands correspond by position
+        var replacements = NameOfLikeInvocations(expandedNode).Zip(NameOfLikeInvocations(originalNode), (expanded, original) => (Expanded: expanded, Original: original))
+            .Where(i => i.Original.IsNameOf(semanticModel))
+            .ToDictionary(i => OnlyArgument(i.Expanded), i => NameableOperand(OnlyArgument(i.Expanded), OnlyArgument(i.Original), semanticModel));
+        return replacements.Any() ? expandedNode.ReplaceNodes(replacements.Keys, (expanded, _) => replacements[expanded]) : expandedNode;
     }
 
-    private static ExpressionSyntax[] NameOfOperands(SyntaxNode node) =>
+    private static IEnumerable<InvocationExpressionSyntax> NameOfLikeInvocations(SyntaxNode node) =>
         node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
-            .Where(invocation => invocation is { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments.Count: 1 })
-            .Select(invocation => invocation.ArgumentList.Arguments[0].Expression)
-            .ToArray();
+            .Where(i => i is { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments.Count: 1 });
 
-    private static bool StartsWithInstanceMember(ExpressionSyntax operand, SemanticModel semanticModel)
+    private static ExpressionSyntax OnlyArgument(InvocationExpressionSyntax invocation) => invocation.ArgumentList.Arguments[0].Expression;
+
+    private static ExpressionSyntax NameableOperand(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel) =>
+        (MustStayUnqualified(original, semanticModel) ? original : WithoutCasts(expanded)).WithTriviaFrom(expanded);
+
+    /// <remarks>
+    /// The expansion replaces an alias by the name of its target, and qualifies an instance member with its type. VB allows that for
+    /// NameOf(Style.Font), but not for NameOf(Style.Font.Size) (BC30469) or an inherited protected member (BC30389).
+    /// </remarks>
+    private static bool MustStayUnqualified(ExpressionSyntax operand, SemanticModel semanticModel)
     {
+        if (operand is IdentifierNameSyntax name && semanticModel.GetAliasInfo(name) != null) return true;
         var leftMost = operand.FollowProperty(e => (e as MemberAccessExpressionSyntax)?.Expression).Last();
         var symbolInfo = semanticModel.GetSymbolInfo(leftMost);
-        return (symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault()) is
-            { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method };
+        var symbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
+        return symbol is { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method } &&
+            (operand != leftMost || symbol.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal);
     }
 
     private static ExpressionSyntax WithoutCasts(ExpressionSyntax expression) => expression switch {

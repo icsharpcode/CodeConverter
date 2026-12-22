@@ -756,8 +756,72 @@ Friend Class Style
 
     Private Sub TestMethod(style As Style)
         Dim name = NameOf(Style) & NameOf(style) & NameOf(Math) & NameOf(Math.PI)
-        Dim lengths = Math.Max(NameOf(Length).Length, NameOf(TestMethod).Length)
+        Dim lengths = Math.Max(NameOf(Style.Length).Length, NameOf(TestMethod).Length)
     End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfAliasAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using Builder = System.Text.StringBuilder;
+
+public class TestClass
+{
+    public string TestMethod()
+    {
+        return nameof(Builder) + nameof(Builder).ToUpper();
+    }
+}", @"Imports Builder = System.Text.StringBuilder
+
+Public Class TestClass
+    Public Function TestMethod() As String
+        Return NameOf(Builder) & NameOf(Builder).ToUpper()
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfMemberBeforeLocalDifferingOnlyByCaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class TestClass
+{
+    public string Name { get; set; }
+
+    public string TestMethod()
+    {
+        string key = nameof(Name).ToLower();
+        string name = key + ""1"";
+        return name;
+    }
+}", @"Public Class TestClass
+    Public Property Name As String
+
+    Public Function TestMethod() As String
+        Dim key As String = NameOf(TestClass.Name).ToLower()
+        Dim name = key & ""1""
+        Return name
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task CallOfDelegateNamedNameOfKeepsCastAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+public class TestClass
+{
+    public int TestMethod(Func<object, string> nameof, double price)
+    {
+        return nameof((int)price).Length;
+    }
+}", @"Imports System
+
+Public Class TestClass
+    Public Function TestMethod([nameof] As Func(Of Object, String), price As Double) As Integer
+        Return [nameof](Math.Truncate(price)).Length
+    End Function
 End Class");
     }
 
@@ -783,7 +847,7 @@ public class Style : Base
     public string TestMethod(Style other)
     {
         return nameof(Font.Size).ToUpper() + nameof(other.Font.Size).ToUpper() + nameof(Default.Size).ToUpper()
-            + nameof(Inherited.Size).ToUpper() + nameof(Inherited).ToUpper() + nameof(Run).ToUpper();
+            + nameof(Inherited.Size).ToUpper() + nameof(Inherited).ToUpper() + nameof(Inherited) + nameof(Run).ToUpper();
     }
 }", @"Public Class Font
     Public Size As Integer
@@ -801,7 +865,7 @@ Public Class Style
     Public Shared [Default] As Font
 
     Public Function TestMethod(other As Style) As String
-        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Inherited).ToUpper() & NameOf(Run).ToUpper()
+        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Inherited).ToUpper() & NameOf(Inherited) & NameOf(Run).ToUpper()
     End Function
 End Class");
     }
