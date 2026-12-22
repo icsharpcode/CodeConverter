@@ -999,14 +999,20 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitTupleElement(CSSyntax.TupleElementSyntax node)
     {
-        return SyntaxFactory.TypedTupleElement((TypeSyntax)node.Type.Accept(TriviaConvertingVisitor));
+        var type = (TypeSyntax)node.Type.Accept(TriviaConvertingVisitor);
+        if (node.Identifier.IsKind(CS.SyntaxKind.None)) {
+            return SyntaxFactory.TypedTupleElement(type);
+        }
+        return SyntaxFactory.NamedTupleElement(_commonConversions.ConvertIdentifier(node.Identifier), SyntaxFactory.SimpleAsClause(type));
     }
 
     public override VisualBasicSyntaxNode VisitTupleExpression(CSSyntax.TupleExpressionSyntax node)
     {
         var args = node.Arguments.Select(a => {
             var expr = (ExpressionSyntax)a.Expression.Accept(TriviaConvertingVisitor);
-            return SyntaxFactory.SimpleArgument(expr);
+            var name = a.NameColon == null ? null
+                : SyntaxFactory.NameColonEquals(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(a.NameColon.Name.Identifier)));
+            return SyntaxFactory.SimpleArgument(name, expr);
         });
         return SyntaxFactory.TupleExpression(SyntaxFactory.SeparatedList(args));
     }

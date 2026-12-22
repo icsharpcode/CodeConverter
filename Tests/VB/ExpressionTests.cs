@@ -542,6 +542,48 @@ End Class");
     }
 
     [Fact]
+    public async Task TupleElementNamesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+
+public class TestClass
+{
+    private (int count, string name) _pair;
+    private List<(string key, int value)> _entries = new List<(string key, int value)>();
+
+    public (bool ok, string text) Fail() { return (ok: false, text: ""error""); }
+
+    public (int count, (string first, string last) person)? Find((int min, int max) range, (int, string label) mixed)
+    {
+        var literal = (count: range.min, name: mixed.label);
+        (int count, string @string) keyword = (1, ""a"");
+        Func<(int x, int y), int> sum = point => point.x + point.y;
+        _entries.Add((key: ""k"", value: literal.count));
+        return (keyword.count + _pair.count, (first: literal.name, last: keyword.@string));
+    }
+}", @"Imports System
+Imports System.Collections.Generic
+
+Public Class TestClass
+    Private _pair As (count As Integer, name As String)
+    Private _entries As List(Of (key As String, value As Integer)) = New List(Of (key As String, value As Integer))()
+
+    Public Function Fail() As (ok As Boolean, text As String)
+        Return (ok:=False, text:=""error"")
+    End Function
+
+    Public Function Find(range As (min As Integer, max As Integer), mixed As (Integer, label As String)) As (count As Integer, person As (first As String, last As String))?
+        Dim literal = (count:=range.min, name:=mixed.label)
+        Dim keyword As (count As Integer, [string] As String) = (1, ""a"")
+        Dim sum As Func(Of (x As Integer, y As Integer), Integer) = Function(point) point.x + point.y
+        _entries.Add((key:=""k"", value:=literal.count))
+        Return (keyword.count + _pair.count, (first:=literal.name, last:=keyword.string))
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task DeclarationExpressionAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System.Collections.Generic;
@@ -1332,7 +1374,7 @@ End Namespace");
     public async Task CreateValueTupleTypeAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"(double Sum, int Count) t2 = (4.5, 3);",
-            @"Dim t2 = (4.5, 3)"
+            @"Dim t2 As (Sum As Double, Count As Integer) = (4.5, 3)"
         );
     }
 

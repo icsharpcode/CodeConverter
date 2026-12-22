@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
+* Keep the element names of tuple types and tuple literals
 * Convert a custom event whose accessors are expression-bodied, or whose accessor assigns a name that doesn't bind, instead of failing
 * Leave the RaiseEvent accessor of a custom event empty when it forwards to an inherited event, which VB can't raise (BC30029)
 * Raise only a member holding the event's delegate from the RaiseEvent accessor of a custom event, not e.g. a counter its accessors also assign
