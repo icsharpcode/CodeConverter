@@ -1181,7 +1181,9 @@ internal partial class TestClass
     }
 }----- Exception 1 of 10 -----
 
-1 target compilation errors:
+3 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
 CS0159: No such label 'Failed' within the scope of the goto statement
 ----- Exception 2 of 10 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo Failed' at character 106
@@ -2000,10 +2002,15 @@ internal partial class TestClass
 
                  */
     }
-}----- Exception 1 of 2 -----
+}----- Exception 1 of 3 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 3 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo Failed' at character 140
 
------ Exception 2 of 2 -----
+----- Exception 3 of 3 -----
 CONVERSION ERROR: Conversion for ResumeLabelStatement not implemented, please report this issue in 'Resume Start' at character 246", incompatibleWithAutomatedCommentTesting: true);
     }
 
@@ -2433,10 +2440,15 @@ internal partial class TestClass
 
                  */
     }
-}----- Exception 1 of 2 -----
+}----- Exception 1 of 3 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 3 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo EH' at character 163
 
------ Exception 2 of 2 -----
+----- Exception 3 of 3 -----
 CONVERSION ERROR: Conversion for ResumeLabelStatement not implemented, please report this issue in 'Resume Retry' at character 287", incompatibleWithAutomatedCommentTesting: true);
     }
 
@@ -2674,13 +2686,18 @@ internal partial class TestClass
 
                  */
     }
-}----- Exception 1 of 3 -----
+}----- Exception 1 of 4 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 4 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo H' at character 149
 
------ Exception 2 of 3 -----
+----- Exception 3 of 4 -----
 CONVERSION ERROR: Conversion for OnErrorGoToZeroStatement not implemented, please report this issue in 'On Error GoTo 0' at character 312
 
------ Exception 3 of 3 -----
+----- Exception 4 of 4 -----
 CONVERSION ERROR: Conversion for ResumeLabelStatement not implemented, please report this issue in 'Resume Cleanup' at character 337", incompatibleWithAutomatedCommentTesting: true);
     }
 
@@ -2738,7 +2755,12 @@ internal partial class TestClass
 
         Boom();
     }
-}CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo H' at character 129", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo H' at character 129", incompatibleWithAutomatedCommentTesting: true);
     }
 
     /// <summary>
@@ -2818,13 +2840,18 @@ internal partial class TestClass
 
                  */
     }
-}----- Exception 1 of 3 -----
+}----- Exception 1 of 4 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 4 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo EH' at character 158
 
------ Exception 2 of 3 -----
+----- Exception 3 of 4 -----
 CONVERSION ERROR: Conversion for OnErrorGoToZeroStatement not implemented, please report this issue in 'On Error GoTo 0' at character 255
 
------ Exception 3 of 3 -----
+----- Exception 4 of 4 -----
 CONVERSION ERROR: Conversion for ResumeLabelStatement not implemented, please report this issue in 'Resume Again' at character 280", incompatibleWithAutomatedCommentTesting: true);
     }
 
