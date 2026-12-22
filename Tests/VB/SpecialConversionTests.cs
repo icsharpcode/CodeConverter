@@ -59,10 +59,7 @@ WARNING: Expression at character 85 contained the checked keyword before convers
             Return value
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
     [Fact]
     public async Task DerivedClass_AssignAsync() {
@@ -97,10 +94,7 @@ Public Class DerivedClass
             Return value
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.", conversionOptions: EmptyNamespaceOptionStrictOff);
+End Class", conversionOptions: EmptyNamespaceOptionStrictOff);
     }
     [Fact]
     public async Task DoNotGenerateAssignInSeveralClasses_ObsoleteShouldAlsoBeFullQualifiedAsync() {
@@ -128,10 +122,7 @@ class TestClass2 { }",
 End Class
 
 Friend Class TestClass2
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.", conversionOptions: EmptyNamespaceOptionStrictOff);
+End Class", conversionOptions: EmptyNamespaceOptionStrictOff);
     }
 
     [Fact]
@@ -628,10 +619,8 @@ End Class
 
 1 source compilation errors:
 CS0103: The name 'o' does not exist in the current context
-3 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: 'o' is not declared. It may be inaccessible due to its protection level.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+1 target compilation errors:
+BC30451: 'o' is not declared. It may be inaccessible due to its protection level.");
     }
     [Fact]
     public async Task CaseConflict_LocalWithArgumentMethodAsync() {
@@ -644,6 +633,49 @@ BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protect
     Dim lTesT As Integer = test
     Return lTesT
 End Function");
+    }
+    [Fact]
+    public async Task CaseConflict_VariableOfStatementWithoutBlockAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class TestClass {
+    int Total(int I, string[] Names, System.IDisposable Resource) {
+        int sum = 0;
+        for (int i = 0; i < 3; i++) sum += i;
+        foreach (var names in Names) sum += names.Length;
+        foreach (var total in Names)
+            if (total != null) sum += total.Length;
+        using (var resource = Resource) sum++;
+        switch (sum) {
+            case 1:
+                int SUM = 2;
+                return SUM;
+        }
+        return sum + I;
+    }
+}",
+            @"Friend Class TestClass
+    Private Function Total(I As Integer, Names As String(), Resource As IDisposable) As Integer
+        Dim lSum = 0
+        For lI = 0 To 2
+            lSum += lI
+        Next
+        For Each lNames In Names
+            lSum += lNames.Length
+        Next
+        For Each lTotal In Names
+            If Not Equals(lTotal, Nothing) Then lSum += lTotal.Length
+        Next
+        Using lResource = Resource
+            lSum += 1
+        End Using
+        Select Case lSum
+            Case 1
+                Dim SUM = 2
+                Return SUM
+        End Select
+        Return lSum + I
+    End Function
+End Class");
     }
     [Fact]
     public async Task NonConflictingArgument_PropertyAsync() {
@@ -702,11 +734,7 @@ Public Class TestClass
             valueField?(sender, e)
         End RaiseEvent
     End Event
-End Class
-
-2 target compilation errors:
-BC36637: The '?' character cannot be used here.
-BC30451: '[Delegate]' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
     [Fact]
     public async Task CaseConflict_FieldAndInterfacePropertyAsync() {

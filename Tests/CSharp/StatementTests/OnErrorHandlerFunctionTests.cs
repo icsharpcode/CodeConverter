@@ -341,7 +341,12 @@ internal partial class TestClass
              */
         }
     }
-}CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 223", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 223", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -381,7 +386,12 @@ internal partial class TestClass
 
                  */
     }
-}CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 215", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 215", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -426,7 +436,12 @@ internal partial class TestClass
              */
         }
     }
-}CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 333", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 333", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -475,7 +490,12 @@ internal partial class TestClass
              */
         }
     }
-}CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 354", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 354", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -546,16 +566,21 @@ internal partial class TestClass
 
                  */
     }
-}----- Exception 1 of 4 -----
+}----- Exception 1 of 5 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 5 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo First' at character 63
 
------ Exception 2 of 4 -----
+----- Exception 3 of 5 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo Second' at character 153
 
------ Exception 3 of 4 -----
+----- Exception 4 of 5 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 270
 
------ Exception 4 of 4 -----
+----- Exception 5 of 5 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 300", incompatibleWithAutomatedCommentTesting: true);
     }
 
@@ -606,7 +631,12 @@ internal partial class TestClass
              */
         }
     }
-}CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 307", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 307", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -658,9 +688,7 @@ internal partial class TestClass
         }
         return;
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code", incompatibleWithAutomatedCommentTesting: true);
+}", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -967,28 +995,33 @@ internal partial class TestClass
              */
         }
     }
-}----- Exception 1 of 8 -----
+}----- Exception 1 of 9 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+----- Exception 2 of 9 -----
 CONVERSION ERROR: Conversion for ResumeStatement not implemented, please report this issue in 'Resume' at character 261
 
------ Exception 2 of 8 -----
+----- Exception 3 of 9 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 359
 
------ Exception 3 of 8 -----
+----- Exception 4 of 9 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo First' at character 418
 
------ Exception 4 of 8 -----
+----- Exception 5 of 9 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo Second' at character 508
 
------ Exception 5 of 8 -----
+----- Exception 6 of 9 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 625
 
------ Exception 6 of 8 -----
+----- Exception 7 of 9 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 655
 
------ Exception 7 of 8 -----
+----- Exception 8 of 9 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 954
 
------ Exception 8 of 8 -----
+----- Exception 9 of 9 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 1299", incompatibleWithAutomatedCommentTesting: true);
     }
 
@@ -1045,10 +1078,15 @@ internal partial class TestClass
         Console.WriteLine(code);
         return 2;
     }
-}----- Exception 1 of 2 -----
+}----- Exception 1 of 3 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorGoToStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+----- Exception 2 of 3 -----
 CONVERSION ERROR: Conversion for OnErrorGoToLabelStatement not implemented, please report this issue in 'On Error GoTo Failed' at character 79
 
------ Exception 2 of 2 -----
+----- Exception 3 of 3 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 269", incompatibleWithAutomatedCommentTesting: true);
     }
 
