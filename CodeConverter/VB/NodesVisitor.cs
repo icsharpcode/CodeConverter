@@ -1803,6 +1803,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
         }
 
+        if (expression is IdentifierNameSyntax or MemberAccessExpressionSyntax && expression.TryGetInferredMemberName() == node.NameEquals.Name.Identifier.ValueText) {
+            return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
+        }
+
         var dotWithoutElasticTrivia = SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.DotToken, SyntaxFactory.TriviaList());
         return SyntaxFactory.NamedFieldInitializer(KeyKeywordWithoutElasticSpace(), dotWithoutElasticTrivia,
             (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor), SyntaxFactory.Token(SyntaxKind.EqualsToken), expression);

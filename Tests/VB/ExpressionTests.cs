@@ -1134,6 +1134,44 @@ End Class");
     }
 
     [Fact]
+    public async Task AnonymousTypeFieldNamedAfterItsValueStaysAKeyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class Movie {
+    public string Title { get; set; }
+    public object Run(Movie m) {
+        return new { Title = m.Title, Other = m.Title };
+    }
+    public object RunLowerCase(Movie m) {
+        return new { title = m.Title };
+    }
+    public int Size() { return 0; }
+    public object RunCall(System.Collections.Generic.List<int> list) {
+        return new { Count = list.Count, Size = Size() };
+    }
+}", @"Public Class Movie
+    Public Property Title As String
+    Public Function Run(m As Movie) As Object
+        Return New With {Key m.Title,
+Key .Other = m.Title
+        }
+    End Function
+    Public Function RunLowerCase(m As Movie) As Object
+        Return New With {
+            Key .title = m.Title
+        }
+    End Function
+    Public Function Size() As Integer
+        Return 0
+    End Function
+    Public Function RunCall(list As List(Of Integer)) As Object
+        Return New With {Key list.Count,
+            Key .Size = Size()
+        }
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task ObjectInitializerExpression2Async()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass

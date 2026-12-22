@@ -58,7 +58,17 @@ internal static class DocumentExtensions
                // Roslyn bug: Tries to simplify to "InferredFieldInitializerSyntax" which cannot be placed within an ObjectCreationExpression https://github.com/icsharpcode/CodeConverter/issues/484
                || n is VBSyntax.ObjectCreationExpressionSyntax
                || ImplicitVariableTypeBinding.WouldBindDifferentlyWithoutAsClause(n, semanticModel)
-               || ImplicitVariableTypeBinding.IsQualifiedHiddenGenericType(n, semanticModel);
+               || ImplicitVariableTypeBinding.IsQualifiedHiddenGenericType(n, semanticModel)
+               // Roslyn bug: a named field whose name differs from the inferred one in case only is simplified to the inferred form, which
+               // drops its Key and the case of its name
+               || n is VBSyntax.NamedFieldInitializerSyntax field && IsNamedAfterItsValueInAnotherCase(field);
+    }
+
+    private static bool IsNamedAfterItsValueInAnotherCase(VBSyntax.NamedFieldInitializerSyntax field)
+    {
+        var name = field.Name.Identifier.ValueText;
+        var inferredName = Microsoft.CodeAnalysis.VisualBasic.SyntaxExtensions.TryGetInferredMemberName(field.Expression);
+        return string.Equals(name, inferredName, StringComparison.OrdinalIgnoreCase) && !string.Equals(name, inferredName, StringComparison.Ordinal);
     }
 
     private static bool CsWouldBeSimplifiedIncorrectly(SyntaxNode n)
