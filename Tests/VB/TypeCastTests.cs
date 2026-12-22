@@ -838,4 +838,61 @@ Public Class Target
     End Function
 End Class");
     }
+
+    [Fact]
+    public async Task NullAttributeArgumentKeepsOverloadAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class A : Attribute {
+    public string Name;
+    public A(int i) { }
+    public A(object o) { }
+    public A(string s, Type t) { }
+    public A(int i, params string[] values) { }
+}
+[A(null)]
+public class C1 { }
+[A(null, null)]
+public class C2 { }
+[A(null, Name = null)]
+public class C3 { }
+[Obsolete(null)]
+public class C4 { }
+[A(1, ""a"", null)]
+public class C5 { }",
+            @"Imports System
+
+Public Class A
+    Inherits Attribute
+    Public Name As String
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(o As Object)
+    End Sub
+    Public Sub New(s As String, t As Type)
+    End Sub
+    Public Sub New(i As Integer, ParamArray values As String())
+    End Sub
+End Class
+
+<A(DirectCast(Nothing, Object))>
+Public Class C1
+End Class
+
+<A(Nothing, Nothing)>
+Public Class C2
+End Class
+
+<A(DirectCast(Nothing, Object), Name:=Nothing)>
+Public Class C3
+End Class
+
+<Obsolete(Nothing)>
+Public Class C4
+End Class
+
+<A(1, ""a"", Nothing)>
+Public Class C5
+End Class");
+    }
 }

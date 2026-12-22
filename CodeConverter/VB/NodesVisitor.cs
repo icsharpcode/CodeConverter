@@ -1453,7 +1453,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             value = tuple;
             while (value.Parent is CSSyntax.ParenthesizedExpressionSyntax parenthesized) value = parenthesized;
         }
-        return value.Parent is CSSyntax.ArgumentSyntax
+        return value.Parent is CSSyntax.ArgumentSyntax or CSSyntax.AttributeArgumentSyntax { NameEquals: null }
             || value.Parent.IsKind(CS.SyntaxKind.CollectionInitializerExpression)
             || value.Parent.IsKind(CS.SyntaxKind.ComplexElementInitializerExpression);
     }

@@ -6,8 +6,23 @@ public static class NullArgumentExtensions
     public static string E(this string s, object o) { return "object"; }
 }
 
+public class NullArgumentMarkerAttribute : System.Attribute
+{
+    public string Chosen;
+    public NullArgumentMarkerAttribute(int i) { Chosen = "int"; }
+    public NullArgumentMarkerAttribute(object o) { Chosen = "object"; }
+    public NullArgumentMarkerAttribute(string s, System.Type t) { Chosen = "string, Type"; }
+    public NullArgumentMarkerAttribute(int i, params string[] values) { Chosen = "int, params"; }
+}
+
 public class NullArgumentOverloadTests
 {
+    [NullArgumentMarker(null)]
+    public class MarkedWithNull { }
+
+    [NullArgumentMarker(null, null)]
+    public class MarkedWithTwoNulls { }
+
     public class Target
     {
         public string Chosen;
@@ -94,6 +109,13 @@ public class NullArgumentOverloadTests
         target.Raised += (sender, e) => args = e;
         target.Raise();
         Assert.Null(args);
+    }
+
+    [Fact]
+    public static void NullInAttributePicksTheSameOverloadAsInCSharp()
+    {
+        Assert.Equal("object", ((NullArgumentMarkerAttribute)System.Attribute.GetCustomAttribute(typeof(MarkedWithNull), typeof(NullArgumentMarkerAttribute))).Chosen);
+        Assert.Equal("string, Type", ((NullArgumentMarkerAttribute)System.Attribute.GetCustomAttribute(typeof(MarkedWithTwoNulls), typeof(NullArgumentMarkerAttribute))).Chosen);
     }
 
     [Fact]
