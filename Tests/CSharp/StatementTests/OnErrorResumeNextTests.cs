@@ -421,7 +421,12 @@ internal partial class TestClass
         while (items.Count > n)
             n += 1;
     }
-}CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 162", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 162", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -644,7 +649,12 @@ internal partial class TestClass
             Console.WriteLine(""failed"");
         }
     }
-}CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 63", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 63", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -918,7 +928,12 @@ internal partial class TestClass
         var q = new { X = Boom() };
         Console.WriteLine(q.X);
     }
-}CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 161", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 161", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -991,9 +1006,7 @@ internal partial class TestClass
                 break;
         }
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code", incompatibleWithAutomatedCommentTesting: true);
+}", incompatibleWithAutomatedCommentTesting: true);
     }
 
     [Fact]
@@ -1045,9 +1058,7 @@ internal partial class TestClass
         {
         }
     }
-}
-1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code");
+}");
     }
 
     [Fact]
@@ -1140,7 +1151,7 @@ internal partial class TestClass
 }----- Exception 1 of 2 -----
 
 1 target compilation errors:
-CS0825: The contextual keyword 'var' may only appear within a local variable declaration or in script code
+CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
 ----- Exception 2 of 2 -----
 CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 209", incompatibleWithAutomatedCommentTesting: true);
     }
@@ -1240,10 +1251,15 @@ internal partial struct S
         while (LoopCondition())
             x += 1;
     }
-}----- Exception 1 of 2 -----
+}----- Exception 1 of 3 -----
+
+2 target compilation errors:
+CS1029: #error: 'Cannot convert ResumeStatementSyntax - see comment for details'
+CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
+----- Exception 2 of 3 -----
 CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please report this issue in 'Resume Next' at character 270
 
------ Exception 2 of 2 -----
+----- Exception 3 of 3 -----
 CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 321", incompatibleWithAutomatedCommentTesting: true);
     }
 
@@ -1297,7 +1313,12 @@ internal partial class TestClass
             Foo();
         }
     }
-}CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 121", incompatibleWithAutomatedCommentTesting: true);
+}----- Exception 1 of 2 -----
+
+1 target compilation errors:
+CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
+----- Exception 2 of 2 -----
+CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 121", incompatibleWithAutomatedCommentTesting: true);
     }
 
     /// <summary>

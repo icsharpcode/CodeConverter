@@ -6,12 +6,9 @@ internal static class SemanticModelSymbolSetExtensions
 
     public static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsPerScope(this SemanticModel semanticModel, ISymbol symbol)
     {
-        return GetCsLocalSymbolsPerScope(semanticModel, symbol).Select(y => y.Union(symbol.Yield(), SymbolEqualityComparer.IncludeNullability));
+        return GetCsLocalSymbolsPerScope(semanticModel, symbol).Select(y => y.Distinct(SymbolEqualityComparer.IncludeNullability));
     }
 
-    /// <remarks>
-    /// In VB there's a special extra local defined with the same name as the method name, so the method symbol should be included in any conflict analysis
-    /// </remarks>
     private static IEnumerable<IEnumerable<ISymbol>> GetCsLocalSymbolsPerScope(SemanticModel semanticModel, ISymbol symbol)
     {
         switch (symbol) {
@@ -22,7 +19,7 @@ internal static class SemanticModelSymbolSetExtensions
             case IEventSymbol eventSymbol:
                 return GetCsSymbolsDeclaredByEvent(semanticModel, eventSymbol);
             case IFieldSymbol fieldSymbol:
-                return GetCsSymbolsDeclaredByField(semanticModel, fieldSymbol).Yield();
+                return GetCsSymbolsDeclaredByField(semanticModel, fieldSymbol).Append(fieldSymbol).Yield();
             default:
                 return Array.Empty<ISymbol>().Yield();
         }
@@ -33,13 +30,57 @@ internal static class SemanticModelSymbolSetExtensions
             return Enumerable.Empty<IEnumerable<ISymbol>>();
         }
         var bodies = DeclarationWhereNotNull(methodSymbol, selectWhereNotNull).Where(x => x.SyntaxTree == semanticModel.SyntaxTree);
-        return bodies.SelectMany(GetDeepestBlocks).Select(block => semanticModel.LookupSymbols(block.SpanStart).Where(x => x.MatchesKind(kinds)));
+        return bodies.SelectMany(GetDeepestScopes).Select(scope => GetSymbolsToKeepDistinct(semanticModel, methodSymbol, scope, kinds));
     }
 
-    private static IEnumerable<CSSyntax.BlockSyntax> GetDeepestBlocks(CS.CSharpSyntaxNode body)
+    /// <remarks>
+    /// In VB there's a special extra local defined with the same name as a Function or Get, so the member is included in the conflict analysis.
+    /// A Sub or Set has no such local, and a variable can also be named like a type parameter of its class.
+    /// Those are only included for the variables of a block, where the rename also avoids less direct clashes, e.g. a generic call to the Sub within itself, or a field named like the type parameter.
+    /// For other variables the rename would be needless, and change the member names inferred from them, e.g. "new { total }".
+    /// </remarks>
+    private static IEnumerable<ISymbol> GetSymbolsToKeepDistinct(SemanticModel semanticModel, IMethodSymbol methodSymbol, CS.CSharpSyntaxNode scope, SymbolKind[] kinds)
     {
-        return body.DescendantNodesAndSelf().OfType<CSSyntax.BlockSyntax>().Where(x => !x.DescendantNodes().OfType<CSSyntax.BlockSyntax>().Any());
+        var member = methodSymbol.AssociatedSymbol ?? methodSymbol;
+        var symbols = LookupSymbols(scope).Append(member).ToArray();
+        if (scope is CSSyntax.BlockSyntax) return symbols;
+
+        var namesOfBlockVariables = new HashSet<string>(LookupSymbols(scope.FirstAncestorOrSelf<CSSyntax.BlockSyntax>())
+            .Where(x => !MayShareNameWithVariable(x)).Select(SymbolRenamer.GetName), StringComparer.OrdinalIgnoreCase);
+        return symbols.Where(x => !MayShareNameWithVariable(x) || namesOfBlockVariables.Contains(SymbolRenamer.GetName(x)));
+
+        IEnumerable<ISymbol> LookupSymbols(CS.CSharpSyntaxNode node) => semanticModel.LookupSymbols(node.SpanStart).Where(x => x.MatchesKind(kinds));
+
+        bool MayShareNameWithVariable(ISymbol symbol) =>
+            symbol is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } || methodSymbol.ReturnsVoid && SymbolEqualityComparer.Default.Equals(symbol, member);
     }
+
+    /// <summary>
+    /// The innermost places where locals are in scope: looking up from each of them finds every local together with all those it can clash with.
+    /// </summary>
+    /// <remarks>
+    /// Not every local is declared in a block: a statement can declare a variable for a body that isn't one,
+    /// e.g. "for (int i = 0; i &lt; 3; i++) sum += i;", and the sections of a switch statement share its locals.
+    /// </remarks>
+    private static IEnumerable<CS.CSharpSyntaxNode> GetDeepestScopes(CS.CSharpSyntaxNode body)
+    {
+        return body.DescendantNodesAndSelf().Where(IsScope).Where(x => !x.DescendantNodes().Any(IsScope)).Cast<CS.CSharpSyntaxNode>();
+    }
+
+    private static bool IsScope(SyntaxNode node) => node is CSSyntax.BlockSyntax || IsBodyOfVariableDeclaringStatement(node) || IsFirstSwitchSection(node);
+
+    /// <remarks>One section is enough for the locals its statements declare, since all sections of a switch statement see those. A case label's pattern variables aren't covered.</remarks>
+    private static bool IsFirstSwitchSection(SyntaxNode node) =>
+        node is CSSyntax.SwitchSectionSyntax section && section.Parent is CSSyntax.SwitchStatementSyntax switchStatement && switchStatement.Sections[0] == section;
+
+    private static bool IsBodyOfVariableDeclaringStatement(SyntaxNode node) =>
+        node.Parent switch {
+            CSSyntax.ForStatementSyntax { Declaration: not null } s => s.Statement == node,
+            CSSyntax.CommonForEachStatementSyntax s => s.Statement == node,
+            CSSyntax.UsingStatementSyntax { Declaration: not null } s => s.Statement == node,
+            CSSyntax.FixedStatementSyntax s => s.Statement == node,
+            _ => false
+        };
 
     private static IEnumerable<TResult> DeclarationWhereNotNull<TNode, TResult>(ISymbol symbol, Func<TNode, TResult> selectWhereNotNull)
     {

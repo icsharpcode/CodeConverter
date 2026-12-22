@@ -186,20 +186,43 @@ public class ProjectConversion
         var firstPassResults = _documentsToConvert.ParallelSelectAwaitAsync(d => FirstPassLoggedAsync(d, phaseProgress), Env.MaxDop, _cancellationToken);
         var (proj1, docs1) = await _projectContentsConverter.GetConvertedProjectAsync(await firstPassResults.ToArraySafeAsync(_cancellationToken));
 
-        var warnings = await GetProjectWarningsAsync(_projectContentsConverter.SourceProject, proj1);
-        if (!string.IsNullOrWhiteSpace(warnings)) {
-            var warningPath = Path.Combine(_projectContentsConverter.SourceProject.GetDirectoryPath(), "ConversionWarnings.txt");
-            yield return new ConversionResult { SourcePathOrNull = warningPath, Exceptions = new[] { warnings } };
-        }
-
         phaseProgress = StartPhase(progress, "Phase 2 of 2:");
         var secondPassResults = proj1.GetDocuments(docs1).ParallelSelectAwaitAsync(d => SecondPassLoggedAsync(d, phaseProgress), Env.MaxDop, _cancellationToken);
-        await foreach (var result in secondPassResults.SelectSafe(CreateConversionResult).WithCancellation(_cancellationToken)) {
+        if (_showCompilationErrors) {
+            var convertedDocuments = await secondPassResults.ToArraySafeAsync(_cancellationToken);
+            var warnings = await GetProjectWarningsAsync(_projectContentsConverter.SourceProject, WithConvertedText(proj1, convertedDocuments));
+            if (!string.IsNullOrWhiteSpace(warnings)) {
+                var warningPath = Path.Combine(_projectContentsConverter.SourceProject.GetDirectoryPath(), "ConversionWarnings.txt");
+                yield return new ConversionResult { SourcePathOrNull = warningPath, Exceptions = new[] { warnings } };
+            }
+            secondPassResults = convertedDocuments.AsAsyncEnumerable();
+        }
+
+        await foreach (var result in secondPassResults.SelectSafe(d => CreateConversionResult(d.Output)).WithCancellation(_cancellationToken)) {
             yield return result;
         }
         await foreach (var result in _projectContentsConverter.GetAdditionalConversionResultsAsync(_additionalDocumentsToConvert, _cancellationToken)) {
             yield return result;
         }
+    }
+
+    /// <summary>
+    /// What the second pass made of a document: the <paramref name="Output"/> to return, which is just the selected node when there's a selection,
+    /// and the whole <paramref name="ConvertedRoot"/> it's part of (null if the first pass failed).
+    /// </summary>
+    private readonly record struct SecondPassResult(WipFileConversion<SyntaxNode> Output, DocumentId DocumentId, SyntaxNode ConvertedRoot);
+
+    /// <summary>
+    /// The project as its converted files will be read back from disk. The first pass project isn't what's output: the second pass can fix or break it,
+    /// and only parsing the text finds a tree that doesn't round-trip.
+    /// </summary>
+    private static Project WithConvertedText(Project firstPassProject, IEnumerable<SecondPassResult> convertedDocuments)
+    {
+        var solution = firstPassProject.Solution;
+        foreach (var converted in convertedDocuments.Where(d => d.ConvertedRoot != null)) {
+            solution = solution.WithDocumentText(converted.DocumentId, SourceText.From(converted.ConvertedRoot.ToFullString()));
+        }
+        return solution.GetProject(firstPassProject.Id);
     }
 
     private ConversionResult CreateConversionResult(WipFileConversion<SyntaxNode> r)
@@ -214,22 +237,23 @@ public class ProjectConversion
         return strProgress;
     }
 
-    private async Task<WipFileConversion<SyntaxNode>> SecondPassLoggedAsync(WipFileConversion<Document> firstPassResult, IProgress<string> progress)
+    private async Task<SecondPassResult> SecondPassLoggedAsync(WipFileConversion<Document> firstPassResult, IProgress<string> progress)
     {
         if (firstPassResult.Wip != null) {
             LogStart(firstPassResult.SourcePath, "simplification", progress);
-            var (convertedNode, errors) = await SingleSecondPassHandledAsync(firstPassResult.Wip);
+            var (convertedNode, convertedRoot, errors) = await SingleSecondPassHandledAsync(firstPassResult.Wip);
             var result = firstPassResult.With(convertedNode, firstPassResult.Errors.Concat(errors).Union(GetErrorsFromAnnotations(convertedNode)).ToArray());
             LogEnd(firstPassResult, "simplification", progress);
-            return result;
+            return new SecondPassResult(result, firstPassResult.Wip.Id, convertedRoot);
         }
 
-        return firstPassResult.With(default(SyntaxNode));
+        return new SecondPassResult(firstPassResult.With(default(SyntaxNode)), null, null);
     }
 
-    private async Task<(SyntaxNode convertedDoc, string[] errors)> SingleSecondPassHandledAsync(Document convertedDocument)
+    private async Task<(SyntaxNode convertedNode, SyntaxNode convertedRoot, string[] errors)> SingleSecondPassHandledAsync(Document convertedDocument)
     {
         SyntaxNode selectedNode = null;
+        SyntaxNode convertedRoot = null;
         string[] errors = Array.Empty<string>();
         try {
             Document document = await _languageConversion.SingleSecondPassAsync(convertedDocument);
@@ -240,24 +264,24 @@ public class ProjectConversion
                 selectedNode = _projectContentsConverter.OptionalOperations.Format(selectedNode, document);
                 if (extraLeadingTrivia.Any(t => !t.IsWhitespaceOrEndOfLine())) selectedNode = selectedNode.WithPrependedLeadingTrivia(extraLeadingTrivia);
                 if (extraTrailingTrivia.Any(t => !t.IsWhitespaceOrEndOfLine())) selectedNode = selectedNode.WithAppendedTrailingTrivia(extraTrailingTrivia);
+                if (_showCompilationErrors) convertedRoot = _projectContentsConverter.OptionalOperations.Format(await document.GetSyntaxRootAsync(_cancellationToken), document);
             } else {
                 selectedNode = await document.GetSyntaxRootAsync(_cancellationToken);
                 selectedNode = _projectContentsConverter.OptionalOperations.Format(selectedNode, document);
                 var convertedDoc = document.WithSyntaxRoot(selectedNode);
                 selectedNode = await convertedDoc.GetSyntaxRootAsync(_cancellationToken);
+                convertedRoot = selectedNode;
             }
         } catch (Exception e) {
             errors = new[] { e.ToString() };
         }
 
-        var convertedNode = selectedNode ?? await convertedDocument.GetSyntaxRootAsync(_cancellationToken);
-        return (convertedNode, errors);
+        var firstPassRoot = await convertedDocument.GetSyntaxRootAsync(_cancellationToken);
+        return (selectedNode ?? firstPassRoot, convertedRoot ?? firstPassRoot, errors);
     }
 
     private async Task<string> GetProjectWarningsAsync(Project source, Project converted)
     {
-        if (!_showCompilationErrors) return null;
-
         var sourceCompilation = await source.GetCompilationAsync(_cancellationToken);
         var convertedCompilation = await converted.GetCompilationAsync(_cancellationToken);
         return CompilationWarnings.WarningsForCompilation(sourceCompilation, "source") + CompilationWarnings.WarningsForCompilation(convertedCompilation, "target");
