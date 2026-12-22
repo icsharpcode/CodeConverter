@@ -6,6 +6,15 @@ public static class NullArgumentExtensions
     public static string E(this string s, object o) { return "object"; }
 }
 
+public interface INullArgumentTaker<T>
+{
+    string Take(T x, string y);
+}
+
+public interface INullArgumentTakerOfIntAndObject : INullArgumentTaker<int>, INullArgumentTaker<object>
+{
+}
+
 public class NullArgumentMarkerAttribute : System.Attribute
 {
     public string Chosen;
@@ -88,6 +97,12 @@ public class NullArgumentOverloadTests
         public string Chosen;
         public TupleBox((int, int) pair) { Chosen = "int, int"; }
         public TupleBox((object, long) pair) { Chosen = "object, long"; }
+    }
+
+    public class Taker : INullArgumentTakerOfIntAndObject
+    {
+        public string Take(int x, string y) { return "int"; }
+        public string Take(object x, string y) { return "object"; }
     }
 
     public class Bag : System.Collections.IEnumerable
@@ -191,6 +206,13 @@ public class NullArgumentOverloadTests
     {
         int number = 1;
         Assert.Equal("object, long", new TupleBox((null, (long)number)).Chosen);
+    }
+
+    [Fact]
+    public static void NullForTypeParameterOfInterfaceInheritedTwicePicksTheSameOverloadAsInCSharp()
+    {
+        INullArgumentTakerOfIntAndObject taker = new Taker();
+        Assert.Equal("object", taker.Take(null, "a"));
     }
 
     [Fact]

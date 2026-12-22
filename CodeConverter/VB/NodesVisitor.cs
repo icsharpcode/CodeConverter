@@ -1467,7 +1467,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     /// <summary>
     /// Whether VB could see a second member with the name of the one C# called with <paramref name="passedValue"/>: another constructor
-    /// or indexer of the type, or another method that a lookup in the receiver's type finds, whose name differs at most in case.
+    /// or indexer of the type, or another method that a lookup in the receiver's type finds, whose name differs at most in case
+    /// (one method of a generic interface counts once for each construction that's inherited, which have different parameter types).
     /// Where that isn't worked out here, it's assumed.
     /// </summary>
     private bool VbMayHaveOtherMemberToCall(CSSyntax.ExpressionSyntax passedValue)
@@ -1488,7 +1489,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 return receiverTypes.Any(t => t == null || t.TypeKind is TypeKind.Error or TypeKind.Dynamic) || receiverTypes
                     .SelectMany(t => _semanticModel.LookupSymbols(passedValue.SpanStart, t, includeReducedExtensionMethods: true))
                     .Where(m => m is IMethodSymbol && CaseInsensitiveComparison.Equals(m.Name, method.Name))
-                    .Select(m => m.OriginalDefinition).Distinct<ISymbol>(SymbolEqualityComparer.Default).Count() != 1;
+                    .Distinct<ISymbol>(SymbolEqualityComparer.Default).Count() != 1;
             case IPropertySymbol when call is CSSyntax.ElementAccessExpressionSyntax elementAccess:
                 return CS.CSharpExtensions.GetIndexerGroup(_semanticModel, elementAccess.Expression).Length > 1;
             default:
