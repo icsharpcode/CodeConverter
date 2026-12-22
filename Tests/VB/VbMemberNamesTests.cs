@@ -44,6 +44,19 @@ public class OverridingBase : NamedBase
         Assert.Equal("Foo", new VbMemberNames(converted).Of(Indexer(converted, "OverridingBase")));
     }
 
+    [Fact]
+    public void PartialTypesExplicitImplementationsInTwoFilesGetDistinctNames()
+    {
+        var first = CSharpSyntaxTree.ParseText("public interface I1 { int Count(); } public partial class C : I1 { int I1.Count() { return 1; } }", path: "First.cs");
+        var second = CSharpSyntaxTree.ParseText("public interface I2 { int Count(); } public partial class C : I2 { int I2.Count() { return 2; } }", path: "Second.cs");
+        var compilation = CSharpCompilation.Create("Converted", new[] { second, first }, DefaultReferences.NetStandard2, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var explicitImplementations = compilation.GetTypeByMetadataName("C").GetMembers().OfType<IMethodSymbol>().Where(m => m.ExplicitInterfaceImplementations.Any()).ToArray();
+
+        var names = explicitImplementations.Select(new VbMemberNames(compilation).ExplicitImplementationNameOf).OrderBy(n => n).ToArray();
+
+        Assert.Equal(new[] { "Count1", "Count2" }, names);
+    }
+
     private static CSharpCompilation CreateCompilation(string assemblyName, string source, params MetadataReference[] references) =>
         CSharpCompilation.Create(assemblyName, new[] { CSharpSyntaxTree.ParseText(source) },
             DefaultReferences.NetStandard2.Concat(references), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

@@ -53,7 +53,6 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private readonly CSharpHelperMethodDefinition _cSharpHelperMethodDefinition;
     private readonly CommonConversions _commonConversions;
     private readonly NativeIntegerOperators _nativeIntegerOperators;
-    private readonly HashSet<string> _addedNames = new();
     private readonly VbMemberNames _vbMemberNames;
 
     private int _placeholder = 1;
@@ -592,7 +591,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         _vbMemberNames.InheritedMembersByName(member.ContainingType)[_vbMemberNames.Of(member)].Any(m => m.Kind == member.Kind && IsOverloadable(m));
 
     /// <remarks>
-    /// PERF: Computational complexity high due to starting with all members and narrowing down
+    /// PERF: for a member that isn't an explicit implementation, every member of every base type and interface is scanned
     /// </remarks>
     private ImplementsClauseSyntax CreateImplementsClauseSyntaxOrNull(ISymbol memberInfo, ref SyntaxToken id)
     {
@@ -600,12 +599,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var explicitImplementors = memberInfo.ExplicitInterfaceImplementations();
         if (explicitImplementors.Any()) {
             //https://github.com/icsharpcode/CodeConverter/issues/492
-#pragma warning disable RS1024 // Compare symbols correctly - analyzer bug, I'm using a string not the default ambiguous comparer
-            var memberNames = memberInfo.ContainingType.GetMembers().ToLookup(_vbMemberNames.UndottedNameOf, StringComparer.OrdinalIgnoreCase);
-#pragma warning restore RS1024 // Compare symbols correctly
-            string explicitMemberName = _vbMemberNames.UndottedNameOf(memberInfo);
-            var hasDuplicateNames = memberNames[explicitMemberName].Count() > 1;
-            if (hasDuplicateNames) id = SyntaxFactory.Identifier(NameGenerator.Generic.GenerateUniqueName(explicitMemberName, n => !memberNames.Contains(n) && _addedNames.Add(n)));
+            id = WithName(id, _vbMemberNames.ExplicitImplementationNameOf(memberInfo));
         } else {
             var containingType = memberInfo.ContainingType;
             var baseClassesAndInterfaces = containingType.GetAllBaseClassesAndInterfaces(true);
@@ -655,13 +649,12 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private static SyntaxTokenList WithShadowsInsteadOfOverloads(SyntaxTokenList modifiers) =>
         SyntaxFactory.TokenList(modifiers.Where(m => !m.IsKind(SyntaxKind.OverloadsKeyword))).Add(SyntaxFactory.Token(SyntaxKind.ShadowsKeyword));
 
-    private SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer)
-    {
-        if (indexer == null) return id;
-        var name = _vbMemberNames.Of(indexer);
-        if (name == id.ValueText) return id;
-        return id.CopyAnnotationsTo(CommonConversions.IdentifierEscapedIfKeyword(name).WithLeadingTrivia(id.LeadingTrivia).WithTrailingTrivia(id.TrailingTrivia));
-    }
+    private SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer) =>
+        indexer == null ? id : WithName(id, _vbMemberNames.Of(indexer));
+
+    private static SyntaxToken WithName(SyntaxToken id, string name) =>
+        name == id.ValueText ? id
+            : id.CopyAnnotationsTo(CommonConversions.IdentifierEscapedIfKeyword(name).WithLeadingTrivia(id.LeadingTrivia).WithTrailingTrivia(id.TrailingTrivia));
 
     /// <remarks>
     /// The implementing indexer's own name can differ from the interface indexer's.

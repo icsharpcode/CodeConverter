@@ -435,6 +435,317 @@ End Interface");
     }
 
     [Fact]
+    public async Task ExplicitImplementationNamedLikeDestructorOrAccessorIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public interface IF { void Finalize(); int get_Value(); }
+public class C : IF {
+    ~C() { }
+    public int Value { get { return 0; } }
+    void IF.Finalize() { }
+    int IF.get_Value() { return 1; }
+}", @"Public Interface [IF]
+    Sub Finalize()
+    Function get_Value() As Integer
+End Interface
+
+Public Class C
+    Implements [IF]
+    Protected Overrides Sub Finalize()
+    End Sub
+    Public ReadOnly Property Value As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Private Sub Finalize1() Implements [IF].Finalize
+    End Sub
+    Private Function get_Value1() As Integer Implements [IF].get_Value
+        Return 1
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ExplicitImplementationNamesAreNumberedPerTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class E : System.IEquatable<E> {
+    bool System.IEquatable<E>.Equals(E other) { return false; }
+}
+public class F : System.IEquatable<F> {
+    bool System.IEquatable<F>.Equals(F other) { return false; }
+}
+public interface I1 { void Foo(); }
+public interface I2 { void FOO(); }
+public class G : I1, I2 {
+    void I1.Foo() { }
+    void I2.FOO() { }
+}", @"Public Class E
+    Implements IEquatable(Of E)
+    Private Function Equals1(other As E) As Boolean Implements IEquatable(Of E).Equals
+        Return False
+    End Function
+End Class
+
+Public Class F
+    Implements IEquatable(Of F)
+    Private Function Equals1(other As F) As Boolean Implements IEquatable(Of F).Equals
+        Return False
+    End Function
+End Class
+
+Public Interface I1
+    Sub Foo()
+End Interface
+
+Public Interface I2
+    Sub FOO()
+End Interface
+
+Public Class G
+    Implements I1, I2
+    Private Sub Foo1() Implements I1.Foo
+    End Sub
+    Private Sub FOO2() Implements I2.FOO
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task ExplicitImplementationNameAvoidsNamesInItsBodyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public interface ICount { int Count(); }
+public class CountBase { public int Count() { return 0; } }
+public class C : CountBase, ICount {
+    int ICount.Count() { int count1 = 2; return count1; }
+}
+public class E : System.IEquatable<E> {
+    bool System.IEquatable<E>.Equals(E equals1) { return equals1 == null; }
+}", @"Public Interface ICount
+    Function Count() As Integer
+End Interface
+
+Public Class CountBase
+    Public Function Count() As Integer
+        Return 0
+    End Function
+End Class
+
+Public Class C
+    Inherits CountBase
+    Implements ICount
+    Private Function Count2() As Integer Implements ICount.Count
+        Dim count1 = 2
+        Return count1
+    End Function
+End Class
+
+Public Class E
+    Implements IEquatable(Of E)
+    Private Function Equals2(equals1 As E) As Boolean Implements IEquatable(Of E).Equals
+        Return equals1 Is Nothing
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ExplicitImplementationWithKeywordNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public interface IJob { void Error(); void Property(); }
+public class JobBase { public void Error() { } }
+public class Job : JobBase, IJob {
+    void IJob.Error() { }
+    void IJob.Property() { }
+}", @"Public Interface IJob
+    Sub [Error]()
+    Sub [Property]()
+End Interface
+
+Public Class JobBase
+    Public Sub [Error]()
+    End Sub
+End Class
+
+Public Class Job
+    Inherits JobBase
+    Implements IJob
+    Private Sub Error1() Implements IJob.Error
+    End Sub
+    Private Sub [Property]() Implements IJob.Property
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task ExplicitIndexerImplementationIsRenamedUnderAnInheritedIndexerAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public interface IFoo { int this[int i] { get; } }
+public class B {
+    public virtual int this[int i] { get { return i; } }
+}
+public class D : B, IFoo {
+    int IFoo.this[int i] { get { return -i; } }
+    public int Use() { return this[1]; }
+}", @"Public Interface IFoo
+    Default ReadOnly Property Item(i As Integer) As Integer
+End Interface
+
+Public Class B
+    Default Public Overridable ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class D
+    Inherits B
+    Implements IFoo
+    Private ReadOnly Property Item1(i As Integer) As Integer Implements IFoo.Item
+        Get
+            Return -i
+        End Get
+    End Property
+    Public Function Use() As Integer
+        Return Me(1)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ExplicitImplementationNamedLikeInternalMemberOfAnotherAssemblyKeepsItsNameAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public interface IState { object CaptureDispatchState(); }
+public class StateException : System.Exception, IState {
+    object IState.CaptureDispatchState() { return null; }
+}", @"Public Interface IState
+    Function CaptureDispatchState() As Object
+End Interface
+
+Public Class StateException
+    Inherits Exception
+    Implements IState
+    Private Function CaptureDispatchState() As Object Implements IState.CaptureDispatchState
+        Return Nothing
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ClassExplicitlyImplementsInterfaceMemberNamedLikeBaseMemberAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public interface ICaption {
+    string Title { get; }
+    void Show();
+    event EventHandler Changed;
+    int Count();
+    int Hidden { get; }
+}
+public class Grand {
+    protected int count;
+}
+public class Base : Grand {
+    public string Title { get; set; }
+    protected virtual void Show() { }
+    public event EventHandler Changed;
+    private int Hidden;
+}
+public class Derived : Base, ICaption {
+    string ICaption.Title { get { return Title; } }
+    void ICaption.Show() { Show(); }
+    event EventHandler ICaption.Changed { add { Changed += value; } remove { Changed -= value; } }
+    int ICaption.Count() { return count; }
+    int ICaption.Hidden { get { return 1; } }
+    public void Run() { this.Title = ""a""; Title = ""b""; this.Show(); }
+}",
+            @"Imports System
+
+Public Interface ICaption
+    ReadOnly Property Title As String
+    Sub Show()
+    Event Changed As EventHandler
+    Function Count() As Integer
+    ReadOnly Property Hidden As Integer
+End Interface
+
+Public Class Grand
+    Protected count As Integer
+End Class
+
+Public Class Base
+    Inherits Grand
+    Public Property Title As String
+    Protected Overridable Sub Show()
+    End Sub
+    Public Event Changed As EventHandler
+    Private Hidden As Integer
+End Class
+
+Public Class Derived
+    Inherits Base
+    Implements ICaption
+    Private ReadOnly Property Title1 As String Implements ICaption.Title
+        Get
+            Return Title
+        End Get
+    End Property
+    Private Sub Show1() Implements ICaption.Show
+        MyBase.Show()
+    End Sub
+    Private Custom Event Changed1 As EventHandler Implements ICaption.Changed
+        AddHandler(value As EventHandler)
+            AddHandler Changed, value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler Changed, value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Private Function Count1() As Integer Implements ICaption.Count
+        Return count
+    End Function
+    Private ReadOnly Property Hidden As Integer Implements ICaption.Hidden
+        Get
+            Return 1
+        End Get
+    End Property
+    Public Sub Run()
+        Title = ""a""
+        Title = ""b""
+        Show()
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task ExplicitImplementationOfEqualsAndDisposeIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class E : System.IEquatable<E> {
+    bool System.IEquatable<E>.Equals(E other) { return Equals((object)other); }
+}
+public class F : System.ComponentModel.Component, System.IDisposable {
+    void System.IDisposable.Dispose() { Dispose(); }
+}",
+            @"Public Class E
+    Implements IEquatable(Of E)
+    Private Function Equals1(other As E) As Boolean Implements IEquatable(Of E).Equals
+        Return MyBase.Equals(other)
+    End Function
+End Class
+
+Public Class F
+    Inherits ComponentModel.Component
+    Implements IDisposable
+    Private Sub Dispose1() Implements IDisposable.Dispose
+        Dispose()
+    End Sub
+End Class");
+    }
+
+    [Fact]
     public async Task ClassImplementsInterface2Async()
     {
         await TestConversionCSharpToVisualBasicAsync("class test : System.IComparable { }",
