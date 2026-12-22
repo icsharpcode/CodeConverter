@@ -149,7 +149,7 @@ internal static class ImplicitVariableTypeBinding
     /// but without "As" it's BC30980, and with it the result is the same text.
     /// </remarks>
     private static bool RefersToTypeWithSameName(IEnumerable<SyntaxNode> expressions, VBSyntax.ModifiedIdentifierSyntax name, SemanticModel semanticModel) =>
-        GetUnqualifiableTypeReferences(expressions, name.Identifier.ValueText, semanticModel).Any()
+        GetReducibleReferencesToTypeOfVariable(expressions, name, semanticModel).Any()
         || GetIdentifiers(expressions, name.Identifier.ValueText)
             .Any(n => semanticModel.GetSymbolInfo(n).Symbol is ILocalSymbol local && local.Locations.Any(l => l.SourceSpan == name.Identifier.Span));
 
@@ -210,16 +210,29 @@ internal static class ImplicitVariableTypeBinding
         && GetType(genericName, semanticModel) is not null;
 
     /// <summary>
-    /// Names of a type or namespace in an expression that the reducer can leave unqualified,
-    /// because the same name already refers to that symbol at the start of the containing member.
+    /// Names of the variable's own type in an expression that the reducer can leave unqualified,
+    /// because the same name already refers to that type at the start of the containing member.
     /// A qualifier that is needed ("Res.Icon.Load()" outside "Res") stays, and the name can't bind to the local.
     /// </summary>
-    private static IEnumerable<VBSyntax.IdentifierNameSyntax> GetUnqualifiableTypeReferences(IEnumerable<SyntaxNode> expressions, string name, SemanticModel semanticModel) =>
-        GetIdentifiers(expressions, name)
-            .Where(n => n.Parent is VBSyntax.MemberAccessExpressionSyntax or VBSyntax.NameOfExpressionSyntax
-                        && semanticModel.GetSymbolInfo(n).Symbol is INamespaceOrTypeSymbol symbol
-                        && (n.Parent is not VBSyntax.MemberAccessExpressionSyntax { Name: var qualified } || qualified != n
-                            || GetContainingMemberStart(n) is { } position
-                            && semanticModel.LookupNamespacesAndTypes(position, name: n.Identifier.ValueText)
-                                .Any(s => SymbolEqualityComparer.Default.Equals(s.OriginalDefinition, symbol.OriginalDefinition))));
+    /// <remarks>
+    /// A name may only mean both a variable and a type when that type is the variable's
+    /// (https://learn.microsoft.com/en-us/dotnet/visual-basic/reference/language-specification/expressions#identical-type-and-member-names).
+    /// For a variable of any other type the reducer keeps enough of the qualifier with or without "As" ("Dim path = IO.Path.Combine(a, b)"),
+    /// and a namespace's name is never reduced to the variable's, so there "As" would only be noise.
+    /// </remarks>
+    private static IEnumerable<VBSyntax.IdentifierNameSyntax> GetReducibleReferencesToTypeOfVariable(IEnumerable<SyntaxNode> expressions, VBSyntax.ModifiedIdentifierSyntax name, SemanticModel semanticModel)
+    {
+        var typeNameCandidates = GetIdentifiers(expressions, name.Identifier.ValueText)
+            .Where(n => n.Parent is VBSyntax.MemberAccessExpressionSyntax or VBSyntax.NameOfExpressionSyntax).ToArray();
+        if (!typeNameCandidates.Any() || VBasic.VisualBasicExtensions.GetDeclaredSymbol(semanticModel, name) is not ILocalSymbol { Type: { } variableType }) {
+            return Enumerable.Empty<VBSyntax.IdentifierNameSyntax>();
+        }
+        return typeNameCandidates.Where(n =>
+            semanticModel.GetSymbolInfo(n).Symbol is ITypeSymbol type
+            && SymbolEqualityComparer.Default.Equals(type, variableType)
+            && (n.Parent is not VBSyntax.MemberAccessExpressionSyntax { Name: var qualified } || qualified != n
+                || GetContainingMemberStart(n) is { } position
+                && semanticModel.LookupNamespacesAndTypes(position, name: n.Identifier.ValueText)
+                    .Any(s => SymbolEqualityComparer.Default.Equals(s.OriginalDefinition, type.OriginalDefinition))));
+    }
 }

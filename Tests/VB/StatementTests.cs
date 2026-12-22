@@ -1069,6 +1069,47 @@ End Class");
     }
 
     [Fact]
+    public async Task VariableNamedLikeATypeItIsNotStaysInferredAsync()
+    {
+        // The name can only mean the type of the variable itself, so here "As" wouldn't let the reducer drop the qualifier
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Diagnostics;
+using System.IO;
+
+class TestClass
+{
+    string M(string a, string b)
+    {
+        var path = Path.Combine(a, b);
+        string directory = Directory.GetDirectoryRoot(path);
+        var diagnostics = System.Diagnostics.Process.GetProcessById(1);
+        var stream = nameof(Stream);
+        foreach (var console in Console.Title) directory += console;
+        using (var file = File.OpenRead(path)) directory += file.Length;
+        return directory + new FileInfo(path).Length + diagnostics.Id + stream;
+    }
+}", @"Imports System
+Imports System.Diagnostics
+Imports System.IO
+
+Friend Class TestClass
+    Private Function M(a As String, b As String) As String
+        Dim path = IO.Path.Combine(a, b)
+        Dim directory = IO.Directory.GetDirectoryRoot(path)
+        Dim diagnostics = Process.GetProcessById(1)
+        Dim stream = NameOf(IO.Stream)
+        For Each console In System.Console.Title
+            directory += console
+        Next
+        Using file = IO.File.OpenRead(path)
+            directory += file.Length
+        End Using
+        Return directory & New FileInfo(path).Length.ToString() & diagnostics.Id.ToString() & stream
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task GenericTypeNamedLikeVariableKeepsItsQualifierAsync()
     {
         // The compilation error is reported for the first pass, before the name is qualified (the self-verifying VariableNameBindingTests compile the result)

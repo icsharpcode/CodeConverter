@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using Xunit;
 
@@ -41,6 +42,22 @@ public class VariableNamesThatMeanSomethingElseInVisualBasic
         Assert.NotNull(icon);
         Assert.NotNull(typedIcon);
         Assert.Equal(6, entries);
+    }
+
+    [Fact]
+    public void VariableNamedLikeATypeItIsNot()
+    {
+        var path = Path.Combine("a", "b");
+        string directory = Path.GetDirectoryName(path);
+        var stream = nameof(Stream);
+        var diagnostics = System.Diagnostics.Stopwatch.StartNew();
+        int files = 0;
+        foreach (var file in Path.GetInvalidPathChars()) files++;
+        using (var textReader = TextReader.Null) files += textReader.Peek();
+        Assert.Equal("a", directory);
+        Assert.Equal("Stream", stream);
+        Assert.True(diagnostics.IsRunning);
+        Assert.Equal(Path.GetInvalidPathChars().Length - 1, files);
     }
 
     [Fact]
