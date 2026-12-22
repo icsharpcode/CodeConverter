@@ -26,6 +26,14 @@ public class NullArgumentOverloadTests
         public string this[object o] { get { return "object"; } }
         public static string P(int i) { return "int"; }
         public static string P(params int[] values) { return values == null ? "null array" : "params"; }
+        public static string X(params string[] values) { return "params"; }
+        public static string X(string s, int i) { return "int"; }
+        public static string T((string, int) t) { return "string"; }
+        public static string T((int, int) t) { return "int"; }
+        public static string TwoNulls(string s, int i) { return "string, int"; }
+        public static string TwoNulls(object o, string s) { return "object, string"; }
+        public event System.EventHandler Raised;
+        public void Raise() { Raised?.Invoke(this, null); }
     }
 
     public class Bag : System.Collections.IEnumerable
@@ -62,6 +70,19 @@ public class NullArgumentOverloadTests
         Assert.Equal("object", new Bag { null }.Last);
         Assert.Equal("object", new Generic<int>().Add(null));
         Assert.Equal("object", "s".E(null));
+    }
+
+    [Fact]
+    public static void NullWhereRoslynFindsNoParameterPicksTheSameOverloadAsInCSharp()
+    {
+        Assert.Equal("params", Target.X("a", null));
+        Assert.Equal("string", Target.T((null, 1)));
+        Assert.Equal("object, string", Target.TwoNulls(null, null));
+        var target = new Target(1);
+        object args = "not raised";
+        target.Raised += (sender, e) => args = e;
+        target.Raise();
+        Assert.Null(args);
     }
 
     [Fact]

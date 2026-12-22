@@ -724,4 +724,73 @@ End Class");
     End Function
 End Class");
     }
+
+    /// <summary>
+    /// Roslyn's VB cast reducer throws for a cast of Nothing in these arguments, which left the whole file unsimplified
+    /// </summary>
+    [Fact]
+    public async Task NullArgumentRoslynFindsNoParameterForAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Target {
+    public event EventHandler Changed;
+    public static string P(params string[] values) { return ""params""; }
+    public static string Q(params string[] values) { return ""params""; }
+    public static string Q(string s, int i) { return ""int""; }
+    public static string T((string, int) pair) { return ""string""; }
+    public static string T((int, int) pair) { return ""int""; }
+    public static string U((string, int?) pair) { return ""single""; }
+    public void Run(Action<string, object> callback) {
+        Changed?.Invoke(this, null);
+        if (Changed != null) Changed(this, default);
+        callback?.Invoke(null, null);
+        var chosen = P(""a"", null) + P(""a"", null, default) + Q(""a"", null) + string.Join("","", ""a"", null)
+            + T((null, 1)) + U((null, null)) + U(((null), default));
+    }
+}",
+            @"Imports System
+
+Public Class Target
+    Public Event Changed As EventHandler
+    Public Shared Function P(ParamArray values As String()) As String
+        Return ""params""
+    End Function
+    Public Shared Function Q(ParamArray values As String()) As String
+        Return ""params""
+    End Function
+    Public Shared Function Q(s As String, i As Integer) As String
+        Return ""int""
+    End Function
+    Public Shared Function T(pair As (String, Integer)) As String
+        Return ""string""
+    End Function
+    Public Shared Function T(pair As (Integer, Integer)) As String
+        Return ""int""
+    End Function
+    Public Shared Function U(pair As (String, Integer?)) As String
+        Return ""single""
+    End Function
+    Public Sub Run(callback As Action(Of String, Object))
+        RaiseEvent Changed(Me, Nothing)
+        RaiseEvent Changed(Me, Nothing)
+        callback?.Invoke(Nothing, Nothing)
+        Dim chosen = P(""a"", Nothing) & P(""a"", Nothing, Nothing) & Q(""a"", DirectCast(Nothing, String)) & String.Join("","", ""a"", Nothing) & T((DirectCast(Nothing, String), 1)) & U((Nothing, Nothing)) & U((Nothing, Nothing))
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task DefaultLiteralInTupleKeepsItsTypeAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Target {
+    public static (string, bool) Run() {
+        return (default, false);
+    }
+}",
+            @"Public Class Target
+    Public Shared Function Run() As (String, Boolean)
+        Return (DirectCast(Nothing, String), False)
+    End Function
+End Class");
+    }
 }

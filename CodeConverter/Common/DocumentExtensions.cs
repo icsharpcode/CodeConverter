@@ -21,13 +21,17 @@ internal static class DocumentExtensions
                 ? VbWouldBeSimplifiedIncorrectly
                 : CsWouldBeSimplifiedIncorrectly;
         var originalRoot = await convertedDocument.GetSyntaxRootAsync(cancellationToken);
-        var nodesWithUnresolvedTypes = (await convertedDocument.GetSemanticModelAsync(cancellationToken)).GetDiagnostics(cancellationToken: cancellationToken)
+        var semanticModel = await convertedDocument.GetSemanticModelAsync(cancellationToken);
+        var argumentCasts = convertedDocument.Project.Language == LanguageNames.VisualBasic
+            ? VbArgumentCastReduction.Analyze(originalRoot, semanticModel, cancellationToken)
+            : VbArgumentCastReduction.None;
+        var nodesWithUnresolvedTypes = semanticModel.GetDiagnostics(cancellationToken: cancellationToken)
             .Where(d => d.Id == unresolvedTypeDiagnosticId && d.Location.IsInSource)
             .Select(d => originalRoot.FindNode(d.Location.SourceSpan).GetAncestor<TUsingDirectiveSyntax>())
             .ToLookup(d => (SyntaxNode) d);
         var nodesToConsider = originalRoot
             .DescendantNodes()
-            .Where(n => nodesWithUnresolvedTypes.Contains(n) || wouldBeSimplifiedIncorrectly(n))
+            .Where(n => nodesWithUnresolvedTypes.Contains(n) || wouldBeSimplifiedIncorrectly(n) || argumentCasts.CastsToKeep.Contains(n))
             .ToArray();
         var doNotSimplify = nodesToConsider
             .SelectMany(n => n.AncestorsAndSelf())
@@ -35,8 +39,9 @@ internal static class DocumentExtensions
         var toSimplify = originalRoot
             .DescendantNodes()
             .Where(n => !doNotSimplify.Contains(n));
-        var newRoot = originalRoot.ReplaceNodes(toSimplify, (_, rewritten) =>
-            rewritten.WithAdditionalAnnotations(Simplifier.Annotation)
+        var newRoot = originalRoot.ReplaceNodes(toSimplify.Concat(argumentCasts.CastsToKeep), (original, rewritten) =>
+            argumentCasts.CastsToKeep.Contains(original) ? rewritten.WithoutAnnotations(Simplifier.Annotation)
+            : (argumentCasts.RedundantCasts.Contains(original) ? VbArgumentCastReduction.WithoutCast(rewritten) : rewritten).WithAdditionalAnnotations(Simplifier.Annotation)
         );
 
         var document = await convertedDocument.WithReducedRootAsync(newRoot, cancellationToken);
