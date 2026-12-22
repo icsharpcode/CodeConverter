@@ -222,7 +222,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.ClassBlock(
             SyntaxFactory.ClassStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -250,7 +250,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.StructureBlock(
             SyntaxFactory.StructureStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -269,7 +269,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.InterfaceBlock(
             SyntaxFactory.InterfaceStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -285,7 +285,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             .Types.OfType<CSSyntax.SimpleBaseTypeSyntax>().Single().Type.Accept(TriviaConvertingVisitor);
         return SyntaxFactory.EnumBlock(
             SyntaxFactory.EnumStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 baseType == null ? null : SyntaxFactory.SimpleAsClause(baseType)
             ),
             SyntaxFactory.List(members)
@@ -307,7 +307,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var methodInfo = _semanticModel.GetDeclaredSymbol(node) as INamedTypeSymbol;
         if (methodInfo?.DelegateInvokeMethod.GetReturnType()?.SpecialType == SpecialType.System_Void) {
             return SyntaxFactory.DelegateSubStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
                 (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
                 null
@@ -315,7 +315,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         return SyntaxFactory.DelegateFunctionStatement(
-            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers, GetTypeContext(node)),
+            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
             id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
             (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
             SyntaxFactory.SimpleAsClause((TypeSyntax)node.ReturnType.Accept(TriviaConvertingVisitor))
@@ -766,15 +766,26 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 throw new ArgumentOutOfRangeException(nameof(member), parentTypeKind, null);
         }
     }
+
     /// <remarks>
     /// A type declared in another type is a member of it: without a modifier it is private, or public in an interface, as in C#.
     /// Friend would expand the access of a protected or private base type (BC30509), and VB doesn't allow it in an interface (BC31070).
+    /// A partial type takes its access from any of its parts, and VB makes a nested one without any Public, so a private one says so.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/accessibility-levels
     /// </remarks>
-    private static TokenContext GetTypeContext(CSSyntax.MemberDeclarationSyntax type) => type.Parent switch {
-        CSSyntax.InterfaceDeclarationSyntax => TokenContext.TypeInInterface,
-        CSSyntax.TypeDeclarationSyntax => TokenContext.TypeInType,
-        _ => TokenContext.Global
-    };
+    private SyntaxTokenList ConvertTypeModifiers(CSSyntax.MemberDeclarationSyntax type)
+    {
+        var symbol = _semanticModel.GetDeclaredSymbol(type);
+        var context = symbol?.ContainingType switch {
+            null => TokenContext.Global,
+            { TypeKind: TypeKind.Interface } => TokenContext.TypeInInterface,
+            _ => TokenContext.TypeInType
+        };
+        var modifiers = CommonConversions.ConvertModifiers(type.Modifiers, context);
+        var isPrivateWithoutModifier = context == TokenContext.TypeInType && symbol.DeclaredAccessibility == Accessibility.Private
+            && !modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword));
+        return isPrivateWithoutModifier ? modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.PrivateKeyword)) : modifiers;
+    }
 
     private static bool CanBeModule(CSSyntax.TypeDeclarationSyntax type) {
         var parentType = type.GetAncestor<CSSyntax.TypeDeclarationSyntax>();

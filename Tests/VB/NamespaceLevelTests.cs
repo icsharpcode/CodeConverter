@@ -836,7 +836,7 @@ End Class");
 End Module");
     }
     [Fact]
-    public async Task NestedTypesWithoutModifierArePrivateAsync() {
+    public async Task NestedTypesWithoutModifierKeepCSharpDefaultAccessAsync() {
         await TestConversionCSharpToVisualBasicAsync(@"public class Outer {
     protected class Document { }
     class DialogDocument : Document { }
@@ -847,6 +847,10 @@ End Module");
 }
 public struct Holder {
     class Nested { }
+    partial class Split : Outer { }
+    partial class Split { }
+    partial class Exposed { }
+    public partial class Exposed { }
 }
 public interface IContainer {
     class Nested { }
@@ -868,6 +872,15 @@ End Class
 
 Public Structure Holder
     Private Class Nested
+    End Class
+    Private Partial Class Split
+        Inherits Outer
+    End Class
+    Private Partial Class Split
+    End Class
+    Partial Class Exposed
+    End Class
+    Public Partial Class Exposed
     End Class
 End Structure
 
