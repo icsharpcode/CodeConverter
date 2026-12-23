@@ -469,9 +469,21 @@ internal class CommonConversions
 
     private static SyntaxToken? ConvertModifier(SyntaxToken m, TokenContext context = TokenContext.Global)
     {
-        var token = CSharpExtensions.Kind(m).ConvertToken(context);
+        var token = m.IsKind(CSSyntaxKind.NewKeyword) ? ConvertNewModifier(m.Parent, context) : CSharpExtensions.Kind(m).ConvertToken(context);
         return token == SyntaxKind.None ? null : new SyntaxToken?(SyntaxFactory.Token(token));
     }
+
+    /// <summary>
+    /// VB allows Overloads only on a method, property or operator; on any other member, Shadows hides the inherited members of that name
+    /// as C#'s new does. A module member can be neither, as a module inherits nothing.
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/modifiers/overloads
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/modifiers/shadows
+    /// </summary>
+    private static SyntaxKind ConvertNewModifier(SyntaxNode declaration, TokenContext context) =>
+        context == TokenContext.MemberInModule ? SyntaxKind.None
+        : declaration is null or CSSyntax.MethodDeclarationSyntax or CSSyntax.PropertyDeclarationSyntax or CSSyntax.IndexerDeclarationSyntax
+            or CSSyntax.OperatorDeclarationSyntax or CSSyntax.ConversionOperatorDeclarationSyntax ? SyntaxKind.OverloadsKeyword
+        : SyntaxKind.ShadowsKeyword;
 
     internal SeparatedSyntaxList<VariableDeclaratorSyntax> RemodelVariableDeclaration(CSSyntax.VariableDeclarationSyntax declaration)
     {
