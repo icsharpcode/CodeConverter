@@ -228,7 +228,10 @@ internal class VbMemberNames
     private static IEnumerable<IPropertySymbol> OwnIndexers(INamedTypeSymbol type) =>
         type.GetMembers().Where(IsNonExplicitIndexer).Cast<IPropertySymbol>();
 
-    private bool IsConverted(INamedTypeSymbol type) => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
+    private bool IsConverted(INamedTypeSymbol type) => IsConverted(type, _compilation);
+
+    /// <returns>Whether the symbol is declared in the project being converted, as opposed to metadata or a referenced project</returns>
+    public static bool IsConverted(ISymbol symbol, Compilation compilation) => SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly);
 
     private static string OwnIndexerName(INamedTypeSymbol type) => OwnIndexers(type).FirstOrDefault()?.MetadataName ?? DefaultIndexerName;
 

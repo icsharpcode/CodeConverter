@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Rename a `for`, `foreach`, `using` or `fixed` variable that differs only by case from a parameter, local or the member when the statement's body isn't a block, and a local declared directly in a `switch` section
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
+* Give an override of one property accessor the accessors of the property it overrides: ReadOnly/WriteOnly, or the inherited accessor calling MyBase (BC30124, BC30362)
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
