@@ -44,6 +44,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
 * Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`, unless VB could bind it to another member of the type
 * Rename an explicit interface implementation whose name would hide an inherited member, e.g. `Equals1` for `IEquatable(Of T).Equals`, numbering such names per type
+* Don't add a cast to the operand of `nameof`, `nameof(Style).Length` in the class `Style` became `NameOf(CType(Style, Style))` (BC37244), and don't qualify it where VB doesn't allow that, `nameof(Font.Size)` became `NameOf(Style.Font.Size)` (BC30469)
+* Keep an alias in `nameof` instead of replacing it by its target's name
+* Keep the event name in `nameof`, `nameof(Changed)` became `NameOf(ChangedEvent)`
 
 ## [10.0.2] - 2026-11-08
 

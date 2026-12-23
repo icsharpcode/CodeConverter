@@ -1315,7 +1315,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitInvocationExpression(CSSyntax.InvocationExpressionSyntax node)
     {
-        if (IsNameOfExpression(node)) {
+        if (node.IsNameOf(_semanticModel)) {
             var argument = node.ArgumentList.Arguments.Single().Expression;
             var convertedExpression = (ExpressionSyntax)argument.Accept(TriviaConvertingVisitor);
             if (convertedExpression is UnaryExpressionSyntax ues) {
@@ -1367,11 +1367,6 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 throw new NotSupportedException(
                     $"Cannot get SimpleNameSyntax from {expressionSyntax.Kind()}:\r\n{expressionSyntax}");
         }
-    }
-
-    private bool IsNameOfExpression(CSSyntax.InvocationExpressionSyntax node)
-    {
-        return node.Expression is CSSyntax.IdentifierNameSyntax {Identifier.Text: "nameof"} methodIdentifier && _semanticModel.GetSymbolInfo(methodIdentifier).ExtractBestMatch<ISymbol>() == null;
     }
 
     public override VisualBasicSyntaxNode VisitConditionalExpression(CSSyntax.ConditionalExpressionSyntax node)

@@ -15,7 +15,7 @@ internal class CsExpander : ISyntaxExpander
         Workspace workspace)
     {
         SyntaxNode expandedNode = Simplifier.Expand(node, semanticModel, workspace);
-        return WithNativeIntegerKeywords(WithoutGlobalOverqualification(WithVirtualCallsOnThis(expandedNode, node, semanticModel, workspace)));
+        return WithNameableNameOfOperands(WithNativeIntegerKeywords(WithoutGlobalOverqualification(WithVirtualCallsOnThis(expandedNode, node, semanticModel, workspace))), node, semanticModel);
     }
 
     /// <summary>
@@ -91,6 +91,68 @@ internal class CsExpander : ISyntaxExpander
     private static bool ArgumentsHaveParameterTypes(SimpleNameSyntax name, SemanticModel semanticModel) =>
         name.Parent is InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } && semanticModel.GetSymbolInfo(name).Symbol is IMethodSymbol { Parameters: var parameters } &&
         arguments.Count == parameters.Length && arguments.Zip(parameters, (a, p) => a.NameColon == null && p.RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(a.Expression).Type, p.Type)).All(same => same);
+
+    /// <summary>
+    /// The operand of nameof only supplies a name, but the expansion may cast it, e.g. nameof(Style) within the class Style becomes
+    /// nameof((Style)Style), whose VB form NameOf(CType(Style, Style)) has no name (BC37244). Its qualification is kept where VB allows it.
+    /// </summary>
+    private static SyntaxNode WithNameableNameOfOperands(SyntaxNode expandedNode, SyntaxNode originalNode, SemanticModel semanticModel)
+    {
+        if (originalNode is ExpressionSyntax { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax outer } } operand && outer.IsNameOf(semanticModel)) {
+            return NameableOperand((ExpressionSyntax)expandedNode, operand, semanticModel);
+        }
+        // The expansion neither adds, removes nor reorders invocations, so the operands correspond by position
+        var replacements = NameOfLikeInvocations(expandedNode).Zip(NameOfLikeInvocations(originalNode), (expanded, original) => (Expanded: expanded, Original: original))
+            .Where(i => i.Original.IsNameOf(semanticModel))
+            .ToDictionary(i => OnlyArgument(i.Expanded), i => NameableOperand(OnlyArgument(i.Expanded), OnlyArgument(i.Original), semanticModel));
+        return replacements.Any() ? expandedNode.ReplaceNodes(replacements.Keys, (expanded, _) => replacements[expanded]) : expandedNode;
+    }
+
+    private static IEnumerable<InvocationExpressionSyntax> NameOfLikeInvocations(SyntaxNode node) =>
+        node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+            .Where(i => i is { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments.Count: 1 });
+
+    private static ExpressionSyntax OnlyArgument(InvocationExpressionSyntax invocation) => invocation.ArgumentList.Arguments[0].Expression;
+
+    private static ExpressionSyntax NameableOperand(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel) =>
+        NameableOperandWithoutTrivia(WithoutCasts(expanded), original, semanticModel).WithTriviaFrom(expanded);
+
+    /// <remarks>
+    /// The expansion replaces an alias by the name of its target, and qualifies an instance member with its declaring type. VB allows that for
+    /// NameOf(Style.Font), but not for NameOf(Style.Font.Size) (BC30469). A protected member has to be accessed through the current type (BC30389).
+    /// </remarks>
+    private static ExpressionSyntax NameableOperandWithoutTrivia(ExpressionSyntax expanded, ExpressionSyntax original, SemanticModel semanticModel)
+    {
+        if (original is IdentifierNameSyntax name && semanticModel.GetAliasInfo(name) != null) return original;
+
+        var leftMost = original.FollowProperty(e => (e as MemberAccessExpressionSyntax)?.Expression).Last();
+        var symbolInfo = semanticModel.GetSymbolInfo(leftMost);
+        var symbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
+        if (symbol is not { IsStatic: false, Kind: SymbolKind.Field or SymbolKind.Property or SymbolKind.Event or SymbolKind.Method }) return expanded;
+        if (original != leftMost) return original;
+
+        // A protected internal member is accessible through its declaring type within its assembly
+        var needsInheritingType = symbol.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedAndInternal ||
+            symbol.DeclaredAccessibility == Accessibility.ProtectedOrInternal && !SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, semanticModel.Compilation.Assembly);
+        return needsInheritingType && expanded is MemberAccessExpressionSyntax qualified && InheritingTypeName(symbol.ContainingType, semanticModel.GetEnclosingSymbol(original.SpanStart)) is { } typeName
+            ? qualified.WithExpression(typeName)
+            : expanded;
+    }
+
+    /// <returns>The name of the innermost type around the position that inherits from the type, null if that is the type itself</returns>
+    private static ExpressionSyntax InheritingTypeName(INamedTypeSymbol declaringType, ISymbol enclosingSymbol)
+    {
+        var enclosingType = (enclosingSymbol as INamedTypeSymbol ?? enclosingSymbol?.ContainingType)
+            .FollowProperty(t => t.ContainingType).FirstOrDefault(t => t.InheritsFromOrEquals(declaringType));
+        if (enclosingType == null || SymbolEqualityComparer.Default.Equals(enclosingType.OriginalDefinition, declaringType.OriginalDefinition)) return null;
+        return SyntaxFactory.ParseExpression(enclosingType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+    }
+
+    private static ExpressionSyntax WithoutCasts(ExpressionSyntax expression) => expression switch {
+        CastExpressionSyntax cast => WithoutCasts(cast.Expression),
+        ParenthesizedExpressionSyntax parenthesized => WithoutCasts(parenthesized.Expression),
+        _ => expression
+    };
 
     /// <summary>
     /// Roslyn displays System.IntPtr/UIntPtr with the C# keywords nint/nuint (the same types since C# 11), so the expansion
