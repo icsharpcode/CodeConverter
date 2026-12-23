@@ -1787,7 +1787,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 SyntaxFactory.Token(SyntaxKind.WithKeyword),
                 SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.OpenBraceToken, fields.Length > 0 ? LineBreakBefore(fields[0]) : SyntaxFactory.TriviaList()),
                 SyntaxFactory.SeparatedList(fields, commas),
-                SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.CarriageReturnLineFeed), SyntaxKind.CloseBraceToken, SyntaxFactory.TriviaList()))
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(Environment.NewLine)), SyntaxKind.CloseBraceToken, SyntaxFactory.TriviaList()))
         );
     }
 
@@ -1807,9 +1807,14 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
         }
 
+        return NamedKeyField(((IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor)).Identifier, expression);
+    }
+
+    private static NamedFieldInitializerSyntax NamedKeyField(SyntaxToken name, ExpressionSyntax value)
+    {
         var dotWithoutElasticTrivia = SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.DotToken, SyntaxFactory.TriviaList());
-        return SyntaxFactory.NamedFieldInitializer(KeyKeywordWithoutElasticSpace(), dotWithoutElasticTrivia,
-            (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor), SyntaxFactory.Token(SyntaxKind.EqualsToken), expression);
+        return SyntaxFactory.NamedFieldInitializer(KeyKeywordWithoutElasticSpace(), dotWithoutElasticTrivia, SyntaxFactory.IdentifierName(name),
+            SyntaxFactory.Token(SyntaxKind.EqualsToken), value);
     }
 
     /// <summary>
@@ -1818,7 +1823,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// the dot have no elastic trivia, and the line breaks that rule would make are explicit, before Key.
     /// </summary>
     private static SyntaxTriviaList LineBreakBefore(FieldInitializerSyntax field) =>
-        field is NamedFieldInitializerSyntax ? SyntaxFactory.TriviaList(SyntaxFactory.CarriageReturnLineFeed) : SyntaxFactory.TriviaList(SyntaxFactory.Space);
+        field is NamedFieldInitializerSyntax ? SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(Environment.NewLine)) : SyntaxFactory.TriviaList(SyntaxFactory.Space);
 
     private static SyntaxToken KeyKeywordWithoutElasticSpace() =>
         SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.ElasticMarker), SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
@@ -1946,8 +1951,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             if (body.Continuation.Body != null) {
                 foreach (var clause in ConvertQueryBody(body.Continuation.Body)) {
                     var groupKeyAccesses = clause.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-                        .Where(node => IsGroupKeyAccess(node, csGroupId));
-                    yield return clause.ReplaceNodes(groupKeyAccesses, (_, _) => SyntaxFactory.IdentifierName(newGroupKeyName));
+                        .Where(node => IsGroupKeyAccess(node, csGroupId)).ToArray();
+                    var groupKeyFields = groupKeyAccesses.Select(access => access.Parent).OfType<InferredFieldInitializerSyntax>();
+                    yield return clause.ReplaceNodes(groupKeyAccesses.Concat<SyntaxNode>(groupKeyFields), (original, _) => original is InferredFieldInitializerSyntax field
+                        ? NamedKeyField(((MemberAccessExpressionSyntax)field.Expression).Name.Identifier, SyntaxFactory.IdentifierName(newGroupKeyName))
+                        : SyntaxFactory.IdentifierName(newGroupKeyName));
                 }
             }
         }

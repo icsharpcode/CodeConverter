@@ -1145,6 +1145,12 @@ End Class");
         return new { title = m.Title };
     }
     public int Size() { return 0; }
+    public object RunConditional(Movie m) {
+        return new { Title = m?.Title };
+    }
+    public object RunGroup(Movie[] movies) {
+        return from m in movies group m by m.Title into g select new { Title = g.Key, Key = g.Key };
+    }
     public object RunCall(System.Collections.Generic.List<int> list) {
         return new { Count = list.Count, Size = Size() };
     }
@@ -1163,12 +1169,25 @@ Key .Other = m.Title
     Public Function Size() As Integer
         Return 0
     End Function
+    Public Function RunConditional(m As Movie) As Object
+        Return New With {
+            Key .Title = m?.Title
+        }
+    End Function
+    Public Function RunGroup(movies As Movie()) As Object
+        Return From m In movies Group m By __groupByKey1__ = m.Title Into g = Group Select New With {
+            Key .Title = __groupByKey1__, Key .Key = __groupByKey1__
+        }
+    End Function
     Public Function RunCall(list As List(Of Integer)) As Object
         Return New With {Key list.Count,
             Key .Size = Size()
         }
     End Function
-End Class");
+End Class
+
+1 source compilation errors:
+CS1935: Could not find an implementation of the query pattern for source type 'Movie[]'.  'GroupBy' not found.  Are you missing required assembly references or a using directive for 'System.Linq'?");
     }
 
     [Fact]

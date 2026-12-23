@@ -74,4 +74,26 @@ public class AnonymousTypeEqualityTests
         Assert.Equal(2, caseDiffers.Count);
         Assert.NotNull(caseDiffers[0].GetType().GetProperty("title"));
     }
+
+    [Fact]
+    public static void GroupKeyFieldKeepsItsName()
+    {
+        var movies = new[] { new Movie { Title = "A", Genre = "Drama" }, new Movie { Title = "B", Genre = "Comedy" } };
+
+        var named = (from m in movies group m by m.Genre into g select new { Key = g.Key, Count = g.Count() }).ToList();
+        var inferred = (from m in movies group m by m.Genre into g select new { g.Key }).ToList();
+
+        Assert.Equal("Drama", named[0].Key);
+        Assert.Equal("Comedy", inferred[1].Key);
+    }
+
+    [Fact]
+    public static void ConditionalAccessFieldStaysAKey()
+    {
+        var movies = new[] { new Movie { Title = "A" }, new Movie { Title = "A" }, null };
+
+        var distinct = movies.Select(m => new { Title = m?.Title }).Distinct().Count();
+
+        Assert.Equal(2, distinct);
+    }
 }
