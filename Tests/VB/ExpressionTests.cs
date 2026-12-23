@@ -568,6 +568,7 @@ public class TestClass
         (int a, int b)[] pairs = new (int a, int b)[1];
         var inferred = (range.min, mixed.label);
         (int a, int A, int rest, int item1, int item5) invalid = (a: 1, A: 2, 3, item1: 4, 5);
+        invalid.A = invalid.a + invalid.rest + invalid.item5;
         return (keyword.count + _pair.count, (first: literal.name, last: keyword.@string));
     }
 }", @"Imports System
@@ -594,6 +595,7 @@ Public Class TestClass
         Dim pairs = New(a As Integer, b As Integer)(0) {}
         Dim inferred = (range.min, mixed.label)
         Dim invalid As (Integer, Integer, Integer, Integer, item5 As Integer) = (1, 2, 3, 4, 5)
+        invalid.Item2 = invalid.Item1 + invalid.Item3 + invalid.item5
         Return (keyword.count + _pair.count, (first:=literal.name, last:=keyword.string))
     End Function
 End Class");

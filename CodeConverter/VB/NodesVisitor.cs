@@ -4,6 +4,7 @@ using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using ICSharpCode.CodeConverter.VB.Trivia;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 using ArgumentListSyntax = Microsoft.CodeAnalysis.VisualBasic.Syntax.ArgumentListSyntax;
@@ -1001,7 +1002,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         var type = (TypeSyntax)node.Type.Accept(TriviaConvertingVisitor);
         var names = node.Parent is CSSyntax.TupleTypeSyntax tupleType ? tupleType.Elements.Select(e => e.Identifier.ValueText).ToList() : new List<string> { node.Identifier.ValueText };
-        if (node.Identifier.IsKind(CS.SyntaxKind.None) || !IsValidVbTupleElementName(names, names.IndexOf(node.Identifier.ValueText))) {
+        if (node.Identifier.IsKind(CS.SyntaxKind.None) || !VbTupleElementNames.IsValid(names, names.IndexOf(node.Identifier.ValueText))) {
             return SyntaxFactory.TypedTupleElement(type);
         }
         return SyntaxFactory.NamedTupleElement(_commonConversions.ConvertIdentifier(node.Identifier), SyntaxFactory.SimpleAsClause(type));
@@ -1012,35 +1013,12 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var names = node.Arguments.Select(a => a.NameColon?.Name.Identifier.ValueText).ToList();
         var args = node.Arguments.Select((a, position) => {
             var expr = (ExpressionSyntax)a.Expression.Accept(TriviaConvertingVisitor);
-            var name = a.NameColon == null || !IsValidVbTupleElementName(names, position) ? null
+            var name = a.NameColon == null || !VbTupleElementNames.IsValid(names, position) ? null
                 : SyntaxFactory.NameColonEquals(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(a.NameColon.Name.Identifier)));
             return SyntaxFactory.SimpleArgument(name, expr);
         });
         return SyntaxFactory.TupleExpression(SyntaxFactory.SeparatedList(args));
     }
-
-    /// <summary>
-    /// VB checks tuple element names ignoring case (BC37260-BC37262,
-    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/data-types/tuples),
-    /// so a name C# accepts only by its case is dropped: the element stays reachable as ItemN.
-    /// </summary>
-    private static bool IsValidVbTupleElementName(IReadOnlyList<string> names, int position)
-    {
-        var name = names[position];
-        if (ReservedTupleElementNames.Contains(name)) return false;
-        if (IsItemName(name, out var itemNumber)) return itemNumber == position + 1;
-        return names.Count(n => CaseInsensitiveComparison.Equals(n, name)) == 1;
-    }
-
-    private static bool IsItemName(string name, out int itemNumber)
-    {
-        itemNumber = 0;
-        var digits = name.Length > 4 && name.StartsWith("Item", StringComparison.OrdinalIgnoreCase) ? name.Substring(4) : "";
-        return digits.Length is > 0 and < 10 && digits[0] != '0' && digits.All(char.IsDigit) && int.TryParse(digits, out itemNumber);
-    }
-
-    private static readonly HashSet<string> ReservedTupleElementNames = new(
-        new[] { "CompareTo", "Deconstruct", "Equals", "GetHashCode", "Rest", "ToString" }, CaseInsensitiveComparison.Comparer);
 
     public override VisualBasicSyntaxNode VisitParenthesizedVariableDesignation(CSSyntax.ParenthesizedVariableDesignationSyntax node)
     {
@@ -2244,6 +2222,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         if (_semanticModel.GetNativeIntegerTypeOrNull(node) is { } nativeIntegerType) {
             return _commonConversions.GetFullyQualifiedNameSyntax(nativeIntegerType, allowGlobalPrefix: false);
+        }
+        if (node.Parent is CSSyntax.MemberAccessExpressionSyntax or CSSyntax.MemberBindingExpressionSyntax
+            && _semanticModel.GetSymbolInfo(node).Symbol is IFieldSymbol field && VbTupleElementNames.ItemNameIfInvalid(field) is { } itemName
+            && _semanticModel.GetAncestorOperationOrNull<INameOfOperation>(node) == null) {
+            return SyntaxFactory.IdentifierName(itemName);
         }
         return WrapTypedNameIfNecessary(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(node.Identifier)), node);
     }

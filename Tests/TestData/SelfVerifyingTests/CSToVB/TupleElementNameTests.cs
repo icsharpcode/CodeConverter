@@ -37,5 +37,11 @@ public class TupleElementNameTests
         Assert.Equal(2, mixed.Item2);
         Assert.Equal(4, mixed.Item4);
         Assert.Equal(5, mixed.item5);
+        Assert.Equal(1, mixed.a);
+        mixed.A = 7;
+        Assert.Equal(7, mixed.A);
+        Assert.Equal(3, mixed.rest);
+        (int a, int A)? optional = (8, 9);
+        Assert.Equal(9, optional?.A);
     }
 }
