@@ -620,6 +620,88 @@ End Class",
     }
 
     [Fact]
+    public async Task NameOfEventAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.ComponentModel;
+
+class BaseClass
+{
+    public event EventHandler BaseChanged;
+}
+
+class TestClass : BaseClass
+{
+    public event EventHandler Changed;
+    public static event EventHandler StaticChanged;
+    public event EventHandler Custom { add { } remove { } }
+    public string Name = nameof(Changed);
+
+    [Description(nameof(Changed))]
+    void TestMethod(TestClass other)
+    {
+        string names = nameof(other.Changed) + nameof(StaticChanged) + nameof(TestClass.StaticChanged) + nameof(BaseChanged) + nameof(Custom);
+    }
+}", @"Imports System
+Imports System.ComponentModel
+
+Friend Class BaseClass
+    Public Event BaseChanged As EventHandler
+End Class
+
+Friend Class TestClass
+    Inherits BaseClass
+    Public Event Changed As EventHandler
+    Public Shared Event StaticChanged As EventHandler
+    Public Custom Event Custom As EventHandler
+        AddHandler(value As EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Name As String = NameOf(Changed)
+
+    <Description(NameOf(Changed))>
+    Private Sub TestMethod(other As TestClass)
+        Dim names = NameOf(other.Changed) & NameOf(StaticChanged) & NameOf(StaticChanged) & NameOf(BaseChanged) & NameOf(Custom)
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task EventAsValueAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class TestClass
+{
+    public event EventHandler Changed;
+
+    void TestMethod()
+    {
+        EventHandler handler = Changed;
+        bool hasHandlers = Changed != null;
+        Changed?.Invoke(this, EventArgs.Empty);
+        Changed += (s, e) => { };
+    }
+}", @"Imports System
+
+Friend Class TestClass
+    Public Event Changed As EventHandler
+
+    Private Sub TestMethod()
+        Dim handler = ChangedEvent
+        Dim hasHandlers = ChangedEvent IsNot Nothing
+        RaiseEvent Changed(Me, EventArgs.Empty)
+        AddHandler Changed, Sub(s, e)
+                            End Sub
+    End Sub
+End Class");
+    }
+
+    [Fact]
     public async Task NameOfAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass
@@ -634,6 +716,194 @@ End Class",
 
     Private Sub TestMethod()
     End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfContainingTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+
+class Style
+{
+    public int Length = nameof(Style).Length;
+    public string Upper = nameof(Style).ToUpper().Trim();
+    public int Wrapped = Wrap(nameof(Style)).Length;
+    public int Generic = nameof(List<int>).Length;
+    public int Interpolated = $""{nameof(Style)}"".Length;
+
+    static string Wrap(string s) => s;
+
+    void TestMethod(Style style)
+    {
+        string name = nameof(Style) + nameof(style) + nameof(Math) + nameof(Math.PI);
+        int lengths = Math.Max(nameof(Length).Length, nameof(TestMethod).Length);
+    }
+}", @"Imports System
+Imports System.Collections.Generic
+
+Friend Class Style
+    Public Length As Integer = NameOf(Style).Length
+    Public Upper As String = NameOf(Style).ToUpper().Trim()
+    Public Wrapped As Integer = Wrap(NameOf(Style)).Length
+    Public Generic As Integer = NameOf(List(Of Integer)).Length
+    Public Interpolated As Integer = $""{NameOf(Style)}"".Length
+
+    Private Shared Function Wrap(s As String) As String
+        Return s
+    End Function
+
+    Private Sub TestMethod(style As Style)
+        Dim name = NameOf(Style) & NameOf(style) & NameOf(Math) & NameOf(Math.PI)
+        Dim lengths = Math.Max(NameOf(Style.Length).Length, NameOf(TestMethod).Length)
+    End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfAliasAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using Builder = System.Text.StringBuilder;
+
+public class TestClass
+{
+    public string TestMethod()
+    {
+        return nameof(Builder) + nameof(Builder).ToUpper();
+    }
+}", @"Imports Builder = System.Text.StringBuilder
+
+Public Class TestClass
+    Public Function TestMethod() As String
+        Return NameOf(Builder) & NameOf(Builder).ToUpper()
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfMemberBeforeLocalDifferingOnlyByCaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class TestClass
+{
+    protected string Name { get; set; }
+
+    public string TestMethod()
+    {
+        string key = nameof(Name).ToLower();
+        string name = key + ""1"";
+        return name;
+    }
+}", @"Public Class TestClass
+    Protected Property Name As String
+
+    Public Function TestMethod() As String
+        Dim key As String = NameOf(TestClass.Name).ToLower()
+        Dim name = key & ""1""
+        Return name
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfPublicMemberOfPrivateBaseClassBeforeLocalNamedLikeTheTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class TestClass
+{
+    private class Base
+    {
+        public string Name;
+    }
+
+    private class Item : Base
+    {
+        public string TestMethod()
+        {
+            string key = nameof(Name);
+            string item = ""i"";
+            return key + item;
+        }
+    }
+}", @"Public Class TestClass
+    Private Class Base
+        Public Name As String
+    End Class
+
+    Private Class Item
+        Inherits Base
+        Public Function TestMethod() As String
+            Dim key = NameOf(Name)
+            Dim item = ""i""
+            Return key & item
+        End Function
+    End Class
+End Class");
+    }
+
+    [Fact]
+    public async Task CallOfDelegateNamedNameOfKeepsCastAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+public class TestClass
+{
+    public int TestMethod(Func<object, string> nameof, double price)
+    {
+        return nameof((int)price).Length;
+    }
+}", @"Imports System
+
+Public Class TestClass
+    Public Function TestMethod([nameof] As Func(Of Object, String), price As Double) As Integer
+        Return [nameof](Math.Truncate(price)).Length
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfMemberOfInstanceMemberAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class Font
+{
+    public int Size;
+}
+
+public class Base
+{
+    protected Font Inherited { get; set; }
+    protected internal Font Shared { get; set; }
+    protected void Run() { }
+}
+
+public class Style : Base
+{
+    public Font Font;
+    public static Font Default;
+
+    public string TestMethod(Style other)
+    {
+        return nameof(Font.Size).ToUpper() + nameof(other.Font.Size).ToUpper() + nameof(Default.Size).ToUpper()
+            + nameof(Inherited.Size).ToUpper() + nameof(Inherited).ToUpper() + nameof(Inherited) + nameof(Shared) + nameof(Run).ToUpper();
+    }
+}", @"Public Class Font
+    Public Size As Integer
+End Class
+
+Public Class Base
+    Protected Property Inherited As Font
+    Protected Friend Property [Shared] As Font
+    Protected Sub Run()
+    End Sub
+End Class
+
+Public Class Style
+    Inherits Base
+    Public Font As Font
+    Public Shared [Default] As Font
+
+    Public Function TestMethod(other As Style) As String
+        Return NameOf(Font.Size).ToUpper() & NameOf(other.Font.Size).ToUpper() & NameOf([Default].Size).ToUpper() & NameOf(Inherited.Size).ToUpper() & NameOf(Style.Inherited).ToUpper() & NameOf(Style.Inherited) & NameOf(Base.Shared) & NameOf(Run).ToUpper()
+    End Function
 End Class");
     }
 
@@ -1716,6 +1986,25 @@ Public Class Node
         Name = Nothing
         Return text & [Next].Next.Name & suffix() & length.ToString() & viaConditionalAccess
     End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task NameOfTypeBesideMemberOfSameNameIgnoringCaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class TestClass
+{
+    int console;
+    Action action;
+    string s = nameof(Console.Out);
+}", @"Imports System
+
+Friend Class TestClass
+    Private console As Integer
+    Private action As Action
+    Private s As String = NameOf(System.Console.Out)
 End Class");
     }
 }
