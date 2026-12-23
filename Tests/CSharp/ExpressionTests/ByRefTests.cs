@@ -819,8 +819,8 @@ public partial class OutParameterIsEnforcedByCSharpCompileError
     }
 }
 2 target compilation errors:
-CS0269: Use of unassigned out parameter 'arg'
-CS0177: The out parameter 'arg' must be assigned to before control leaves the current method");
+CS0177: The out parameter 'arg' must be assigned to before control leaves the current method
+CS0269: Use of unassigned out parameter 'arg'");
         // These compile errors are the correct conversion - VB doesn't enforce out parameters not being used for input, or being assigned before output
     }
 

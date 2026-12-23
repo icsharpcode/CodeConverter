@@ -529,8 +529,8 @@ BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Mai
 End Interface
 
 2 target compilation errors:
-BC30603: Statement cannot appear within an interface body.
-BC30270: 'Private' is not valid on an interface method declaration.");
+BC30270: 'Private' is not valid on an interface method declaration.
+BC30603: Statement cannot appear within an interface body.");
     }
 
     [Fact]
@@ -1787,9 +1787,9 @@ Friend Class TestClass
 End Class
 
 3 source compilation errors:
+CS0238: 'TestClass.TestMethod<T, T2, T3>(out T, ref T2, T3)' cannot be sealed because it is not an override
 CS1003: Syntax error, '(' expected
 CS1026: ) expected
-CS0238: 'TestClass.TestMethod<T, T2, T3>(out T, ref T2, T3)' cannot be sealed because it is not an override
 1 target compilation errors:
 BC31088: 'NotOverridable' cannot be specified for methods that do not override another method.");
     }
@@ -2366,9 +2366,9 @@ Private Shared Function OpenProcess(dwDesiredAccess As AccessMask, bInheritHandl
 End Function
 
 3 source compilation errors:
-CS0246: The type or namespace name 'AccessMask' could not be found (are you missing a using directive or an assembly reference?)
 CS0246: The type or namespace name 'DllImportAttribute' could not be found (are you missing a using directive or an assembly reference?)
 CS0246: The type or namespace name 'DllImport' could not be found (are you missing a using directive or an assembly reference?)
+CS0246: The type or namespace name 'AccessMask' could not be found (are you missing a using directive or an assembly reference?)
 1 target compilation errors:
 BC30002: Type 'AccessMask' is not defined.");
     }

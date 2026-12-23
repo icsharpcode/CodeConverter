@@ -21,10 +21,12 @@ public static class CompilationWarnings
         return $"{Environment.NewLine}{errorStrings.Count} workspace errors:{Environment.NewLine}{String.Join(Environment.NewLine, errorStrings)}";
     }
 
+    /// <remarks>Ordered because the compiler reports the errors of different types and members in a varying order</remarks>
     private static List<string> GetErrorDiagnosticStrings(IReadOnlyCollection<Diagnostic> diagnosticList)
     {
-        return diagnosticList.Where(d => d.Severity >= DiagnosticSeverity.Error).Select(d => $"{d.Id}: {d.GetMessage()}")
-            .Distinct().ToList();
+        return diagnosticList.Where(d => d.Severity >= DiagnosticSeverity.Error)
+            .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal).ThenBy(d => d.Location.SourceSpan).ThenBy(d => d.Id, StringComparer.Ordinal)
+            .Select(d => $"{d.Id}: {d.GetMessage()}").Distinct().ToList();
     }
 
     private static List<string> GetErrorDiagnosticStrings(IReadOnlyCollection<WorkspaceDiagnostic> diagnosticList)
