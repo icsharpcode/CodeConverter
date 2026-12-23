@@ -795,6 +795,211 @@ End Class");
 End Class");
     }
 
+    [Fact]
+    public async Task CastWithinConstructorArgumentSelectingOverloadIsKeptAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class P
+{
+    public P(int i) { }
+    public P(long l) { }
+
+    public static P Conditional(bool b, long l) { return new P(b ? (int)l : 0); }
+}",
+            @"Public Class P
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(l As Long)
+    End Sub
+
+    Public Shared Function Conditional(b As Boolean, l As Long) As P
+        Return New P(If(b, CInt(l), 0))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task RedundantCastInConstructorArgumentOperandKeepsItsParenthesesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class P
+{
+    public P(int i) { }
+    public P(long l) { }
+
+    public static P Product(long a, long b, long c) { return new P((long)(a + b) * c); }
+}",
+            @"Public Class P
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(l As Long)
+    End Sub
+
+    Public Shared Function Product(a As Long, b As Long, c As Long) As P
+        Return New P((a + b) * c)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task CastSelectingConstructorOverloadAfterTryCastWithinArgumentIsKeptAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class P
+{
+    public P(object o, long l) { }
+    public P(string s, int i) { }
+
+    public static P As(bool b, object o, int i) { return new P(b ? o as string : null, (long)i); }
+}",
+            @"Public Class P
+    Public Sub New(o As Object, l As Long)
+    End Sub
+    Public Sub New(s As String, i As Integer)
+    End Sub
+
+    Public Shared Function [As](b As Boolean, o As Object, i As Integer) As P
+        Return New P(If(b, TryCast(o, String), Nothing), CLng(i))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task CastSelectingConstructorOverloadAfterCastOfCallWithoutArgumentsIsKeptAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class P
+{
+    public P(long a, long b) { }
+    public P(int a, int b) { }
+
+    static long GetL() { return 1; }
+    public static P Call(bool b, int m) { return new P(b ? (int)GetL() : 0, (long)m); }
+}",
+            @"Public Class P
+    Public Sub New(a As Long, b As Long)
+    End Sub
+    Public Sub New(a As Integer, b As Integer)
+    End Sub
+
+    Private Shared Function GetL() As Long
+        Return 1
+    End Function
+    Public Shared Function [Call](b As Boolean, m As Integer) As P
+        Return New P(If(b, CInt(GetL()), 0), CLng(m))
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task CastInLambdaSelectingConstructorOverloadIsKeptAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+public class P
+{
+    public P(Func<int> f) { }
+    public P(Func<long> f) { }
+
+    public static P Expression(long l) { return new P(() => (int)l); }
+    public static P Block(long l) { return new P(() => { Console.WriteLine(l); return (int)l; }); }
+}
+
+public class Q
+{
+    public Q(Func<long> f) { }
+
+    public static Q Single(int i) { return new Q(() => (long)i); }
+}",
+            @"Imports System
+
+Public Class P
+    Public Sub New(f As Func(Of Integer))
+    End Sub
+    Public Sub New(f As Func(Of Long))
+    End Sub
+
+    Public Shared Function Expression(l As Long) As P
+        Return New P(Function() CInt(l))
+    End Function
+    Public Shared Function Block(l As Long) As P
+        Return New P(Function()
+                         Console.WriteLine(l)
+                         Return CInt(l)
+                     End Function)
+    End Function
+End Class
+
+Public Class Q
+    Public Sub New(f As Func(Of Long))
+    End Sub
+
+    Public Shared Function [Single](i As Integer) As Q
+        Return New Q(Function() i)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task CastsSelectingConstructorOverloadTogetherKeepEnoughOfThemAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class P
+{
+    public P(int i) { }
+    public P(long l) { }
+    public static P Either(bool b, int x, int y) { return new P(b ? (long)x : (long)y); }
+    public static P Sum(int x, int y) { return new P((long)x + (long)y); }
+}
+
+public class Q
+{
+    public Q(int a, int b) { }
+    public Q(long a, long b) { }
+    public static Q Both(int a, int b) { return new Q((long)a, (long)b); }
+}
+
+public class R
+{
+    public R(int a, long b, long c) { }
+    public R(long a, int b, int c) { }
+    public static R Mixed(long l, int a, int b) { return new R((int)l, (long)a, (long)b); }
+}",
+            @"Public Class P
+    Public Sub New(i As Integer)
+    End Sub
+    Public Sub New(l As Long)
+    End Sub
+    Public Shared Function Either(b As Boolean, x As Integer, y As Integer) As P
+        Return New P(If(b, x, CLng(y)))
+    End Function
+    Public Shared Function Sum(x As Integer, y As Integer) As P
+        Return New P(x + CLng(y))
+    End Function
+End Class
+
+Public Class Q
+    Public Sub New(a As Integer, b As Integer)
+    End Sub
+    Public Sub New(a As Long, b As Long)
+    End Sub
+    Public Shared Function Both(a As Integer, b As Integer) As Q
+        Return New Q(a, CLng(b))
+    End Function
+End Class
+
+Public Class R
+    Public Sub New(a As Integer, b As Long, c As Long)
+    End Sub
+    Public Sub New(a As Long, b As Integer, c As Integer)
+    End Sub
+    Public Shared Function Mixed(l As Long, a As Integer, b As Integer) As R
+        Return New R(CInt(l), a, CLng(b))
+    End Function
+End Class");
+    }
+
     /// <summary>
     /// Roslyn's VB cast reducer removes a cast from a constructor argument without checking which constructor is then called
     /// </summary>
