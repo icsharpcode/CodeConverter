@@ -3,6 +3,7 @@
 2. Clone the repo and write a test case - copy the closest existing test as a starting point (or look for one converting the other way).
 3. Check how the code in the opposite conversion works - there may already be a solution to the problem.
 4. Implement a solution. If it involves a lot of code changes, discuss on the issue to avoid conflicts and check it's the best approach before putting lots of work in.
+5. Add a line to the Unreleased section of CHANGELOG.md. Put it next to a related entry, or at a random place in the list, rather than at the end: lines that several branches add in the same place conflict on GitHub.
 
 ## Deciding what the output should be
 Sometimes it's hard to figure out the "correct" conversion for some code. Our priorities are to generate

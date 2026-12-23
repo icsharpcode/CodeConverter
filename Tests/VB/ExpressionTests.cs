@@ -1363,8 +1363,8 @@ End Namespace");
 End Class
 
 2 source compilation errors:
-CS1002: ; expected
-CS0246: The type or namespace name 'Action<>' could not be found (are you missing a using directive or an assembly reference?)");
+CS0246: The type or namespace name 'Action<>' could not be found (are you missing a using directive or an assembly reference?)
+CS1002: ; expected");
     }
 
     [Fact]
