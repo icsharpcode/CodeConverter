@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
+* Repeat the default values of optional parameters on a member that implements or overrides another and leaves them out, as VB requires
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
