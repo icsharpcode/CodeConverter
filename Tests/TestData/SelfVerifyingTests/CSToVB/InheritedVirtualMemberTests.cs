@@ -67,4 +67,81 @@ public class InheritedVirtualMemberTests
     {
         Assert.Equal("titlefield", new Middle().Titles());
     }
+
+    public class ClashDerived : Middle
+    {
+        public override string Title { get { return "override"; } }
+    }
+
+    public class Property
+    {
+        public virtual int Value { get { return 1; } }
+    }
+
+    public class KeywordNamedBaseUser : Property
+    {
+        private readonly int value = 10;
+        public int Sum() { return Value + value; }
+    }
+
+    public class KeywordNamedBaseOverride : KeywordNamedBaseUser
+    {
+        public override int Value { get { return 2; } }
+    }
+
+    public class BackingFieldBase
+    {
+        public virtual int _Count { get { return 1; } }
+    }
+
+    public class BackingFieldUser : BackingFieldBase
+    {
+        public int Count { get; set; } = 10;
+        public int Read() { return _Count; }
+    }
+
+    public class BackingFieldOverride : BackingFieldUser
+    {
+        public override int _Count { get { return 2; } }
+    }
+
+    public class ComputedPropertyBase
+    {
+        protected virtual int _Size { get { return 1; } }
+    }
+
+    public class ComputedPropertyUser : ComputedPropertyBase
+    {
+        public int Size { get { return 10; } }
+        public int Read() { return _Size; }
+    }
+
+    public class ComputedPropertyOverride : ComputedPropertyUser
+    {
+        protected override int _Size { get { return 2; } }
+    }
+
+    [Fact]
+    public static void PropertyWithoutBackingFieldDoesNotHideAProtectedMember()
+    {
+        ComputedPropertyUser user = new ComputedPropertyOverride();
+        Assert.Equal(2, user.Read());
+    }
+
+    [Fact]
+    public static void InheritedMemberHiddenByAFieldDifferingOnlyByCaseReachesTheOverride()
+    {
+        Middle middle = new ClashDerived();
+        Assert.Equal("overridefield", middle.Titles());
+        KeywordNamedBaseUser user = new KeywordNamedBaseOverride();
+        Assert.Equal(12, user.Sum());
+    }
+
+    [Fact]
+    public static void InheritedMemberNamedLikeAVisualBasicBackingFieldIsReached()
+    {
+        Assert.Equal(1, new BackingFieldUser().Read());
+        BackingFieldUser user = new BackingFieldOverride();
+        Assert.Equal(2, user.Read());
+    }
 }

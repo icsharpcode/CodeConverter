@@ -2927,4 +2927,53 @@ Public Class Wrapper
 End Class");
     }
 
+    [Fact]
+    public async Task InheritedVirtualMemberHiddenInVisualBasicIsCalledThroughItsDeclaringTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class B {
+    public virtual int Value { get; set; }
+    protected virtual int Size { get { return 1; } }
+    public virtual int _Count { get { return 1; } }
+    public virtual System.EventHandler ChangedEvent { get { return null; } }
+}
+public class C : B {
+    private int value;
+    private int size;
+    public int Count { get; set; }
+    public event System.EventHandler Changed;
+    public int Run() { return Value + value + Size + size + _Count; }
+    public object Handler() { return ChangedEvent; }
+}", @"Public Class B
+    Public Overridable Property Value As Integer
+    Protected Overridable ReadOnly Property Size As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+    Public Overridable ReadOnly Property _Count As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+    Public Overridable ReadOnly Property ChangedEvent As EventHandler
+        Get
+            Return Nothing
+        End Get
+    End Property
+End Class
+
+Public Class C
+    Inherits B
+    Private value As Integer
+    Private size As Integer
+    Public Property Count As Integer
+    Public Event Changed As EventHandler
+    Public Function Run() As Integer
+        Return CType(Me, B).Value + value + MyBase.Size + size + CType(Me, B)._Count
+    End Function
+    Public Function Handler() As Object
+        Return CType(Me, B).ChangedEvent
+    End Function
+End Class");
+    }
 }
