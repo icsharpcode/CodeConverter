@@ -2583,6 +2583,164 @@ CS0535: 'OwnerClass' does not implement interface member 'INotifyPropertyChanged
 BC30149: Class 'OwnerClass' must implement 'Event PropertyChanged As PropertyChangedEventHandler' for interface 'INotifyPropertyChanged'.");
     }
     [Fact]
+    public async Task TestBaseIndexerAccessAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Collections;
+using System.Runtime.CompilerServices;
+
+class TestList : ArrayList
+{
+    public override object this[int index]
+    {
+        get { return base[index]; }
+        set { base[index] = value; }
+    }
+
+    void TestMethod(ArrayList other)
+    {
+        base[0] = this[1];
+        var item = base[2] ?? other[3];
+    }
+}
+
+class TestGrid
+{
+    [IndexerName(""Cell"")]
+    public virtual int this[int row, int column] { get { return 0; } set { } }
+    [IndexerName(""Cell"")]
+    public virtual int this[string name] => 0;
+}
+
+class DerivedGrid : TestGrid
+{
+    public override int this[int row, int column]
+    {
+        get { return base[row, column] + 1; }
+        set { base[row, column] += value; }
+    }
+    public override int this[string name] => base[name];
+}
+
+class NewList
+{
+    [IndexerName(""New"")]
+    public virtual int this[int index] => index;
+}
+
+class DerivedNewList : NewList
+{
+    public override int this[int index] => base[index] + 1;
+}", @"Imports System.Collections
+Imports System.Runtime.CompilerServices
+
+Friend Class TestList
+    Inherits ArrayList
+    Default Public Overrides Property Item(index As Integer) As Object
+        Get
+            Return MyBase.Item(index)
+        End Get
+        Set(value As Object)
+            MyBase.Item(index) = value
+        End Set
+    End Property
+
+    Private Sub TestMethod(other As ArrayList)
+        MyBase.Item(0) = Me(1)
+        Dim item = If(MyBase.Item(2), other(3))
+    End Sub
+End Class
+
+Friend Class TestGrid
+    <IndexerName(""Cell"")>
+    Default Public Overridable Property Cell(row As Integer, column As Integer) As Integer
+        Get
+            Return 0
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+    <IndexerName(""Cell"")>
+    Default Public Overridable ReadOnly Property Cell(name As String) As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+End Class
+
+Friend Class DerivedGrid
+    Inherits TestGrid
+    Default Public Overrides Overloads Property Cell(row As Integer, column As Integer) As Integer
+        Get
+            Return MyBase.Cell(row, column) + 1
+        End Get
+        Set(value As Integer)
+            MyBase.Cell(row, column) += value
+        End Set
+    End Property
+    Default Public Overrides Overloads ReadOnly Property Cell(name As String) As Integer
+        Get
+            Return MyBase.Cell(name)
+        End Get
+    End Property
+End Class
+
+Friend Class NewList
+    <IndexerName(""New"")>
+    Default Public Overridable ReadOnly Property [New](index As Integer) As Integer
+        Get
+            Return index
+        End Get
+    End Property
+End Class
+
+Friend Class DerivedNewList
+    Inherits NewList
+    Default Public Overrides ReadOnly Property [New](index As Integer) As Integer
+        Get
+            Return MyBase.[New](index) + 1
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestBaseIndexerNamedNewInLowerCaseAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Runtime.CompilerServices;
+
+class NewList
+{
+    [IndexerName(""new"")]
+    public virtual int this[int index] => index;
+}
+
+class DerivedNewList : NewList
+{
+    public override int this[int index] => base[index] + 1;
+}", @"Imports System.Runtime.CompilerServices
+
+Friend Class NewList
+    <IndexerName(""new"")>
+    Default Public Overridable ReadOnly Property [new](index As Integer) As Integer
+        Get
+            Return index
+        End Get
+    End Property
+End Class
+
+Friend Class DerivedNewList
+    Inherits NewList
+    Default Public Overrides ReadOnly Property [new](index As Integer) As Integer
+        Get
+            Return MyBase.[new](index) + 1
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
     public async Task TestIndexerAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
