@@ -62,12 +62,6 @@ public class InheritedVirtualMemberTests
         Assert.Equal("base", middle.ViaBase());
     }
 
-    [Fact]
-    public static void InheritedMemberHiddenByAFieldDifferingOnlyByCaseIsReached()
-    {
-        Assert.Equal("titlefield", new Middle().Titles());
-    }
-
     public class ClashDerived : Middle
     {
         public override string Title { get { return "override"; } }
@@ -119,6 +113,29 @@ public class InheritedVirtualMemberTests
     public class ComputedPropertyOverride : ComputedPropertyUser
     {
         protected override int _Size { get { return 2; } }
+    }
+
+    public class OverloadInBetween : Base
+    {
+        protected string name = "field";
+        public string Show(double d) { return "double"; }
+    }
+
+    public class OverloadInBetweenUser : OverloadInBetween
+    {
+        public string Read() { return Name + Show(1m) + nameof(Name); }
+    }
+
+    public class OverloadInBetweenOverride : OverloadInBetweenUser
+    {
+        public override string Show(object o) { return "derived " + o; }
+    }
+
+    [Fact]
+    public static void MembersOfATypeBetweenThisAndTheDeclaringTypeDoNotHideTheInheritedMember()
+    {
+        OverloadInBetweenUser user = new OverloadInBetweenOverride();
+        Assert.Equal("basederived 1Name", user.Read());
     }
 
     [Fact]

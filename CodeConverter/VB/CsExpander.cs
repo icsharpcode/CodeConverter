@@ -26,52 +26,46 @@ internal class CsExpander : ISyntaxExpander
         var addedBases = expandedNode.DescendantNodesAndSelf().OfType<BaseExpressionSyntax>()
             .Where(b => b.Parent is MemberAccessExpressionSyntax parent && parent.HasAnnotation(Simplifier.Annotation)).ToArray();
         if (!addedBases.Any() || semanticModel.GetEnclosingSymbol(originalNode.SpanStart)?.ContainingType is not { } type) return expandedNode;
-        var castTargets = DeclaringTypesToCastTo(addedBases, type, originalNode, semanticModel);
+        var inheritedMembers = InheritedMembersByAddedBase(addedBases, type, originalNode, semanticModel);
         var generator = SyntaxGenerator.GetGenerator(workspace, LanguageNames.CSharp);
-        return expandedNode.ReplaceNodes(addedBases, (original, rewritten) => {
-            var name = ((MemberAccessExpressionSyntax)original.Parent).Name.Identifier.ValueText;
-            if (IsOverridableAndFoundThroughMe(name, type, originalNode, semanticModel)) return SyntaxFactory.ThisExpression().WithTriviaFrom(original);
-            if (castTargets.TryGetValue(original, out var declaringType)) {
-                return SyntaxFactory.ParenthesizedExpression(SyntaxFactory.CastExpression((TypeSyntax)generator.TypeExpression(declaringType), SyntaxFactory.ThisExpression())).WithTriviaFrom(original);
-            }
-            return rewritten;
+        return expandedNode.ReplaceNodes(inheritedMembers.Keys, (original, rewritten) => {
+            var (name, symbol) = inheritedMembers[original];
+            if (!symbol.IsVirtual && !symbol.IsOverride && !symbol.IsAbstract) return rewritten;
+            if (IsFoundThroughMe(name, symbol, type, semanticModel)) return SyntaxFactory.ThisExpression().WithTriviaFrom(original);
+            // VB (like C#) doesn't allow a protected member to be accessed through a base type, so MyBase stays for one
+            if (!semanticModel.Compilation.IsSymbolAccessibleWithin(symbol, type, symbol.ContainingType)) return rewritten;
+            return SyntaxFactory.ParenthesizedExpression(SyntaxFactory.CastExpression((TypeSyntax)generator.TypeExpression(symbol.ContainingType), SyntaxFactory.ThisExpression())).WithTriviaFrom(original);
         });
     }
 
-    /// <summary>
-    /// Where MyBase has to stay for VB to find the member, a cast of Me to the member's declaring type finds it too and still reaches an override.
-    /// VB (like C#) doesn't allow a protected member to be accessed through a base type, so MyBase stays for one.
-    /// </summary>
     /// <remarks>The expansion adds "base" to the implicit references to inherited instance members in document order, so they pair up with the original names.</remarks>
-    private static Dictionary<BaseExpressionSyntax, INamedTypeSymbol> DeclaringTypesToCastTo(BaseExpressionSyntax[] addedBases, INamedTypeSymbol type, SyntaxNode originalNode, SemanticModel semanticModel)
+    private static Dictionary<BaseExpressionSyntax, (SimpleNameSyntax Name, ISymbol Symbol)> InheritedMembersByAddedBase(BaseExpressionSyntax[] addedBases, INamedTypeSymbol type, SyntaxNode originalNode, SemanticModel semanticModel)
     {
         var inheritedMembers = originalNode.DescendantNodesAndSelf().OfType<SimpleNameSyntax>()
             .Where(n => !(n.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == n) && n.Parent is not MemberBindingExpressionSyntax and not QualifiedNameSyntax)
-            .Select(n => (Name: n.Identifier.ValueText, Symbol: semanticModel.GetSymbolInfo(n).Symbol))
+            .Select(n => (Name: n, semanticModel.GetSymbolInfo(n).Symbol))
             .Where(m => m.Symbol is IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol && !m.Symbol.IsStatic
                 && !SymbolEqualityComparer.Default.Equals(m.Symbol.ContainingType.OriginalDefinition, type.OriginalDefinition))
-            .ToArray();
-        var names = addedBases.Select(b => ((MemberAccessExpressionSyntax)b.Parent).Name.Identifier.ValueText).ToArray();
-        if (!inheritedMembers.Select(m => m.Name).SequenceEqual(names)) return new Dictionary<BaseExpressionSyntax, INamedTypeSymbol>();
-        return addedBases.Zip(inheritedMembers, (b, m) => (Base: b, m.Symbol))
-            .Where(p => (p.Symbol.IsVirtual || p.Symbol.IsOverride || p.Symbol.IsAbstract) && semanticModel.Compilation.IsSymbolAccessibleWithin(p.Symbol, type, p.Symbol.ContainingType))
-            .ToDictionary(p => p.Base, p => p.Symbol.ContainingType);
+            .ToLookup(m => m.Name.Identifier.ValueText);
+        // Paired per name, as the expansion doesn't add "base" to every one, e.g. in nameof or an object initializer
+        return addedBases.GroupBy(b => ((MemberAccessExpressionSyntax)b.Parent).Name.Identifier.ValueText)
+            .Where(bases => bases.Count() == inheritedMembers[bases.Key].Count())
+            .SelectMany(bases => bases.Zip(inheritedMembers[bases.Key], (b, m) => (Base: b, Member: m)))
+            .ToDictionary(p => p.Base, p => p.Member);
     }
 
     /// <remarks>
-    /// VB also finds the type's own members by that name, ignoring case and whether C# could call them. One that isn't an overload hides the inherited member,
-    /// and an overload can be a better match than in C# (Double for a Decimal argument), unless each argument already has its parameter's type
-    /// and no parameter is ByRef, which VB doesn't tell apart at the call.
-    /// In those cases the member stays qualified with MyBase, which doesn't reach an override but does call the right overload.
+    /// VB also finds the members by that name in this type and those between it and the declaring type, ignoring case and whether C# could call them.
+    /// One that isn't an overload hides the inherited member, and an overload can be a better match than in C# (Double for a Decimal argument),
+    /// unless each argument already has its parameter's type and no parameter is ByRef, which VB doesn't tell apart at the call.
     /// </remarks>
-    private static bool IsOverridableAndFoundThroughMe(string name, INamedTypeSymbol type, SyntaxNode originalNode, SemanticModel semanticModel)
+    private static bool IsFoundThroughMe(SimpleNameSyntax name, ISymbol symbol, INamedTypeSymbol type, SemanticModel semanticModel)
     {
-        if (!type.GetBaseTypes().SelectMany(t => t.GetMembers(name)).Any(m => m.IsVirtual || m.IsOverride || m.IsAbstract)) return false;
-        var ownNamesakes = type.GetMembers().Where(m => VbNamesDeclaredBy(m).Any(n => CaseInsensitiveComparison.Equals(n, name))).ToArray();
-        return ownNamesakes.All(m => m is IMethodSymbol method && m.Name == name && method.Parameters.All(p => p.RefKind == RefKind.None)) &&
-            (!ownNamesakes.Any() || originalNode.DescendantNodesAndSelf().OfType<SimpleNameSyntax>()
-                .Where(n => n.Identifier.ValueText == name && !(n.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == n))
-                .All(n => ArgumentsHaveParameterTypes(n, semanticModel)));
+        var namesakes = type.GetBaseTypes().TakeWhile(t => !SymbolEqualityComparer.Default.Equals(t, symbol.ContainingType))
+            .SelectMany(t => t.GetMembers()).Where(m => CaseInsensitiveComparison.Equals(m.Name, symbol.Name) && semanticModel.Compilation.IsSymbolAccessibleWithin(m, type))
+            .Concat(type.GetMembers().Where(m => VbNamesDeclaredBy(m).Any(n => CaseInsensitiveComparison.Equals(n, symbol.Name)))).ToArray();
+        return namesakes.All(m => m is IMethodSymbol method && m.Name == symbol.Name && method.Parameters.All(p => p.RefKind == RefKind.None)) &&
+            (!namesakes.Any() || ArgumentsHaveParameterTypes(name, semanticModel));
     }
 
     /// <summary>
