@@ -2120,18 +2120,47 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (!node.VarianceKeyword.IsKind(CS.SyntaxKind.None)) {
             variance = SyntaxFactory.Token(node.VarianceKeyword.IsKind(CS.SyntaxKind.InKeyword) ? SyntaxKind.InKeyword : SyntaxKind.OutKeyword);
         }
+        var id = _commonConversions.ConvertIdentifier(node.Identifier);
+        if (_semanticModel.GetDeclaredSymbol(node) is ITypeParameterSymbol { DeclaringMethod: { } method } typeParameter && InheritsConstraints(method)) {
+            return SyntaxFactory.TypeParameter(variance, id, InheritedConstraintClauseOrNull(typeParameter));
+        }
         // copy generic constraints
         var clause = FindClauseForParameter(node);
         if (clause != null && !GetConstraintsWithVbEquivalent(clause).Any()) clause = null;
-        return SyntaxFactory.TypeParameter(variance, _commonConversions.ConvertIdentifier(node.Identifier), (TypeParameterConstraintClauseSyntax)clause?.Accept(TriviaConvertingVisitor));
+        return SyntaxFactory.TypeParameter(variance, id, (TypeParameterConstraintClauseSyntax)clause?.Accept(TriviaConvertingVisitor));
     }
+
+    private static bool InheritsConstraints(IMethodSymbol method) => method.OverriddenMethod != null || method.ExplicitInterfaceImplementations.Any();
+
+    /// <remarks>
+    /// A C# override or explicit interface implementation inherits the constraints of the method's type parameters and may only repeat
+    /// class or struct (CS0460), but VB requires them repeated: without them the method overrides or implements nothing (BC32077, BC32078).
+    /// The type parameter symbol has the inherited constraints, with the method's own type parameters substituted.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/generic-type-parameters-errors#constraints-on-overrides-and-explicit-implementations
+    /// </remarks>
+    private TypeParameterConstraintClauseSyntax InheritedConstraintClauseOrNull(ITypeParameterSymbol typeParameter)
+    {
+        var constraints = new List<ConstraintSyntax>();
+        if (typeParameter.HasReferenceTypeConstraint) constraints.Add(ClassConstraint());
+        if (typeParameter.HasValueTypeConstraint) constraints.Add(StructureConstraint());
+        constraints.AddRange(typeParameter.ConstraintTypes.Select(t => SyntaxFactory.TypeConstraint((TypeSyntax)_commonConversions.VbSyntaxGenerator.TypeExpression(t))));
+        if (typeParameter.HasConstructorConstraint) constraints.Add(NewConstraint());
+        return ConstraintClauseOrNull(constraints);
+    }
+
+    private static TypeParameterConstraintClauseSyntax ConstraintClauseOrNull(IReadOnlyList<ConstraintSyntax> constraints) => constraints.Count switch {
+        0 => null,
+        1 => SyntaxFactory.TypeParameterSingleConstraintClause(constraints[0]),
+        _ => SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(constraints))
+    };
+
+    private static ConstraintSyntax ClassConstraint() => SyntaxFactory.ClassConstraint(SyntaxFactory.Token(SyntaxKind.ClassKeyword));
+    private static ConstraintSyntax StructureConstraint() => SyntaxFactory.StructureConstraint(SyntaxFactory.Token(SyntaxKind.StructureKeyword));
+    private static ConstraintSyntax NewConstraint() => SyntaxFactory.NewConstraint(SyntaxFactory.Token(SyntaxKind.NewKeyword));
 
     public override VisualBasicSyntaxNode VisitTypeParameterConstraintClause(CSSyntax.TypeParameterConstraintClauseSyntax node)
     {
-        var constraints = GetConstraintsWithVbEquivalent(node).Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor)).ToArray();
-        if (constraints.Length == 1)
-            return SyntaxFactory.TypeParameterSingleConstraintClause(constraints[0]);
-        return SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(constraints));
+        return ConstraintClauseOrNull(GetConstraintsWithVbEquivalent(node).Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor)).ToArray());
     }
 
     /// <remarks>
@@ -2152,9 +2181,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     public override VisualBasicSyntaxNode VisitClassOrStructConstraint(CSSyntax.ClassOrStructConstraintSyntax node)
     {
         if (node.IsKind(CS.SyntaxKind.ClassConstraint))
-            return SyntaxFactory.ClassConstraint(SyntaxFactory.Token(SyntaxKind.ClassKeyword));
+            return ClassConstraint();
         if (node.IsKind(CS.SyntaxKind.StructConstraint))
-            return SyntaxFactory.StructureConstraint(SyntaxFactory.Token(SyntaxKind.StructureKeyword));
+            return StructureConstraint();
         throw new NotSupportedException();
     }
 
@@ -2165,7 +2194,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitConstructorConstraint(CSSyntax.ConstructorConstraintSyntax node)
     {
-        return SyntaxFactory.NewConstraint(SyntaxFactory.Token(SyntaxKind.NewKeyword));
+        return NewConstraint();
     }
 
     private static CSSyntax.TypeParameterConstraintClauseSyntax FindClauseForParameter(CSSyntax.TypeParameterSyntax node)
