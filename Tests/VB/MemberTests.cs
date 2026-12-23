@@ -340,6 +340,195 @@ CS1026: ) expected");
     }
 
     [Fact]
+    public async Task TestPrivateMainMethodIsAccessibleEntryPointAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"static class Program
+{
+    static void Main(string[] args)
+    {
+    }
+
+    static void Helper()
+    {
+    }
+}
+
+class ClassProgram
+{
+    private static int Main()
+    {
+        return 0;
+    }
+
+    void Main(int notAnEntryPoint)
+    {
+    }
+
+    class Nested
+    {
+        static void Main()
+        {
+        }
+    }
+}
+
+struct StructProgram
+{
+    static int Main(string[] args)
+    {
+        return 0;
+    }
+}", @"Friend Module Program
+    Friend Sub Main(args As String())
+    End Sub
+
+    Private Sub Helper()
+    End Sub
+End Module
+
+Friend Class ClassProgram
+    Friend Shared Function Main() As Integer
+        Return 0
+    End Function
+
+    Private Sub Main(notAnEntryPoint As Integer)
+    End Sub
+
+    Friend Class Nested
+        Friend Shared Sub Main()
+        End Sub
+    End Class
+End Class
+
+Friend Structure StructProgram
+    Friend Shared Function Main(args As String()) As Integer
+        Return 0
+    End Function
+End Structure");
+    }
+
+    [Fact]
+    public async Task TestMainMethodsThatAreNotPrivateEntryPointsKeepTheirAccessibilityAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Threading.Tasks;
+
+class Visible
+{
+    internal static void Main() { }
+}
+
+class Inherited
+{
+    protected static void Main() { }
+}
+
+class GenericMethod
+{
+    static void Main<T>() { }
+}
+
+class GenericType<T>
+{
+    static void Main() { }
+}
+
+class OtherSignatures
+{
+    static void Main(string arg) { }
+    static long Main(int arg) { return 0; }
+    static void main() { }
+}
+
+class AsyncProgram
+{
+    static async Task Main() { await Task.Delay(1); }
+}
+
+partial class PartialProgram
+{
+    static partial void Main(string[] args);
+}
+
+partial class PartialProgram
+{
+    static partial void Main(string[] args) { }
+}
+
+class RefArgs
+{
+    static void Main(ref string[] args) { }
+}
+
+interface IProgram
+{
+    private static void Main() { }
+}", @"Imports System.Threading.Tasks
+
+Friend Class Visible
+    Friend Shared Sub Main()
+    End Sub
+End Class
+
+Friend Class Inherited
+    Protected Shared Sub Main()
+    End Sub
+End Class
+
+Friend Class GenericMethod
+    Private Shared Sub Main(Of T)()
+    End Sub
+End Class
+
+Friend Class GenericType(Of T)
+    Private Shared Sub Main()
+    End Sub
+End Class
+
+Friend Class OtherSignatures
+    Private Shared Sub Main(arg As String)
+    End Sub
+    Private Shared Function Main(arg As Integer) As Long
+        Return 0
+    End Function
+    Private Shared Sub main()
+    End Sub
+End Class
+
+Friend Class AsyncProgram
+    Private Shared Async Function Main() As Task
+        Await Task.Delay(1)
+    End Function
+End Class
+
+Partial Class PartialProgram
+    Private Shared Partial Sub Main(args As String())
+    End Sub
+End Class
+
+Partial Class PartialProgram
+    Private Shared Partial Sub Main(args As String())
+    End Sub
+End Class
+
+Friend Class RefArgs
+    Private Shared Sub Main(ByRef args As String())
+    End Sub
+End Class
+
+Friend Interface IProgram
+    Private Shared Sub Main()
+    End Sub
+End Interface
+
+3 target compilation errors:
+BC30603: Statement cannot appear within an interface body.
+BC30270: 'Private' is not valid on an interface method declaration.
+BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Main' can be marked 'Partial'.");
+    }
+
+    [Fact]
     public async Task TestAbstractMethodAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
