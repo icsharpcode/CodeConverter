@@ -459,11 +459,6 @@ partial class PartialProgram
 class RefArgs
 {
     static void Main(ref string[] args) { }
-}
-
-interface IProgram
-{
-    private static void Main() { }
 }", @"Imports System.Threading.Tasks
 
 Friend Class Visible
@@ -517,15 +512,25 @@ Friend Class RefArgs
     End Sub
 End Class
 
-Friend Interface IProgram
+1 target compilation errors:
+BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Main' can be marked 'Partial'.");
+    }
+
+    [Fact]
+    public async Task TestPrivateMainMethodInInterfaceKeepsItsAccessibilityAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"interface IProgram
+{
+    private static void Main() { }
+}", @"Friend Interface IProgram
     Private Shared Sub Main()
     End Sub
 End Interface
 
-3 target compilation errors:
+2 target compilation errors:
 BC30603: Statement cannot appear within an interface body.
-BC30270: 'Private' is not valid on an interface method declaration.
-BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Main' can be marked 'Partial'.");
+BC30270: 'Private' is not valid on an interface method declaration.");
     }
 
     [Fact]
