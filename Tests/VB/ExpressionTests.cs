@@ -542,6 +542,66 @@ End Class");
     }
 
     [Fact]
+    public async Task TupleElementNamesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+
+public class TestClass
+{
+    private (int count, string name) _pair;
+    private List<(string key, int value)> _entries = new List<(string key, int value)>();
+
+    public (bool ok, string text) Fail() { return (ok: false, text: ""error""); }
+
+    public (int count, (string first, string last) person)? Find((int min, int max) range, (int, string label) mixed)
+    {
+        var literal = (count: range.min, name: mixed.label);
+        (int count, string @string) keyword = (1, ""a"");
+        Func<(int x, int y), int> sum = point => point.x + point.y;
+        _entries.Add((key: ""k"", value: literal.count));
+        var items = new[] { (A: 1, B: ""x"") };
+        Func<int, int> first = i => items[i].A;
+        object boxed = literal;
+        var cast = ((int count, string name))boxed;
+        var empty = default((int a, int b));
+        (int a, int b)[] pairs = new (int a, int b)[1];
+        var inferred = (range.min, mixed.label);
+        (int a, int A, int rest, int item1, int item5) invalid = (a: 1, A: 2, 3, item1: 4, 5);
+        invalid.A = invalid.a + invalid.rest + invalid.item5;
+        return (keyword.count + _pair.count, (first: literal.name, last: keyword.@string));
+    }
+}", @"Imports System
+Imports System.Collections.Generic
+
+Public Class TestClass
+    Private _pair As (count As Integer, name As String)
+    Private _entries As List(Of (key As String, value As Integer)) = New List(Of (key As String, value As Integer))()
+
+    Public Function Fail() As (ok As Boolean, text As String)
+        Return (ok:=False, text:=""error"")
+    End Function
+
+    Public Function Find(range As (min As Integer, max As Integer), mixed As (Integer, label As String)) As (count As Integer, person As (first As String, last As String))?
+        Dim literal = (count:=range.min, name:=mixed.label)
+        Dim keyword As (count As Integer, [string] As String) = (1, ""a"")
+        Dim sum As Func(Of (x As Integer, y As Integer), Integer) = Function(point) point.x + point.y
+        _entries.Add((key:=""k"", value:=literal.count))
+        Dim items = {(A:=1, B:=""x"")}
+        Dim first As Func(Of Integer, Integer) = Function(i) items(i).A
+        Dim boxed As Object = literal
+        Dim cast = CType(boxed, (count As Integer, name As String))
+        Dim empty = DirectCast(Nothing, (a As Integer, b As Integer))
+        Dim pairs = New(a As Integer, b As Integer)(0) {}
+        Dim inferred = (range.min, mixed.label)
+        Dim invalid As (Integer, Integer, Integer, Integer, item5 As Integer) = (1, 2, 3, 4, 5)
+        invalid.Item2 = invalid.Item1 + invalid.Item3 + invalid.item5
+        Return (keyword.count + _pair.count, (first:=literal.name, last:=keyword.string))
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task DeclarationExpressionAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System.Collections.Generic;
@@ -1332,7 +1392,7 @@ End Namespace");
     public async Task CreateValueTupleTypeAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"(double Sum, int Count) t2 = (4.5, 3);",
-            @"Dim t2 = (4.5, 3)"
+            @"Dim t2 As (Sum As Double, Count As Integer) = (4.5, 3)"
         );
     }
 

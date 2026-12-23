@@ -4,6 +4,7 @@ using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using ICSharpCode.CodeConverter.VB.Trivia;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 using ArgumentListSyntax = Microsoft.CodeAnalysis.VisualBasic.Syntax.ArgumentListSyntax;
@@ -999,14 +1000,22 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitTupleElement(CSSyntax.TupleElementSyntax node)
     {
-        return SyntaxFactory.TypedTupleElement((TypeSyntax)node.Type.Accept(TriviaConvertingVisitor));
+        var type = (TypeSyntax)node.Type.Accept(TriviaConvertingVisitor);
+        var names = node.Parent is CSSyntax.TupleTypeSyntax tupleType ? tupleType.Elements.Select(e => e.Identifier.ValueText).ToList() : new List<string> { node.Identifier.ValueText };
+        if (node.Identifier.IsKind(CS.SyntaxKind.None) || !VbTupleElementNames.IsValid(names, names.IndexOf(node.Identifier.ValueText))) {
+            return SyntaxFactory.TypedTupleElement(type);
+        }
+        return SyntaxFactory.NamedTupleElement(_commonConversions.ConvertIdentifier(node.Identifier), SyntaxFactory.SimpleAsClause(type));
     }
 
     public override VisualBasicSyntaxNode VisitTupleExpression(CSSyntax.TupleExpressionSyntax node)
     {
-        var args = node.Arguments.Select(a => {
+        var names = node.Arguments.Select(a => a.NameColon?.Name.Identifier.ValueText).ToList();
+        var args = node.Arguments.Select((a, position) => {
             var expr = (ExpressionSyntax)a.Expression.Accept(TriviaConvertingVisitor);
-            return SyntaxFactory.SimpleArgument(expr);
+            var name = a.NameColon == null || !VbTupleElementNames.IsValid(names, position) ? null
+                : SyntaxFactory.NameColonEquals(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(a.NameColon.Name.Identifier)));
+            return SyntaxFactory.SimpleArgument(name, expr);
         });
         return SyntaxFactory.TupleExpression(SyntaxFactory.SeparatedList(args));
     }
@@ -2213,6 +2222,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         if (_semanticModel.GetNativeIntegerTypeOrNull(node) is { } nativeIntegerType) {
             return _commonConversions.GetFullyQualifiedNameSyntax(nativeIntegerType, allowGlobalPrefix: false);
+        }
+        if (node.Parent is CSSyntax.MemberAccessExpressionSyntax or CSSyntax.MemberBindingExpressionSyntax
+            && _semanticModel.GetSymbolInfo(node).Symbol is IFieldSymbol field && VbTupleElementNames.ItemNameIfInvalid(field) is { } itemName
+            && _semanticModel.GetAncestorOperationOrNull<INameOfOperation>(node) == null) {
+            return SyntaxFactory.IdentifierName(itemName);
         }
         return WrapTypedNameIfNecessary(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(node.Identifier)), node);
     }
