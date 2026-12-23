@@ -734,15 +734,22 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             accessors.Add(SyntaxFactory.GetAccessorBlock(accessorStatementSyntax,
                 SyntaxFactory.SingletonList(expressionStatementSyntax), SyntaxFactory.EndGetStatement()));
         }
+        if (!modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword, SyntaxKind.WriteOnlyKeyword))
+            && OverriddenPropertyAccessors.CreateMissingAccessorOrNull(declaredSymbol, _semanticModel.Compilation, id, parameterListSyntax,
+                () => (TypeSyntax)node.Type.Accept(TriviaConvertingVisitor, false)) is { } missingAccessor) {
+            accessors.Insert(missingAccessor.IsKind(SyntaxKind.GetAccessorBlock) ? 0 : accessors.Count, missingAccessor);
+        }
         return SyntaxFactory.PropertyBlock(getStatementSyntax(), SyntaxFactory.List(accessors));
     }
 
-    private static IEnumerable<SyntaxKind> GetAccessLimitationSyntaxKinds(IPropertySymbol propertySymbol)
+    private IEnumerable<SyntaxKind> GetAccessLimitationSyntaxKinds(IPropertySymbol propertySymbol)
     {
         if (propertySymbol.IsReadOnly)
             return SyntaxKind.ReadOnlyKeyword.Yield();
         if (propertySymbol.IsWriteOnly)
             return SyntaxKind.WriteOnlyKeyword.Yield();
+        if (OverriddenPropertyAccessors.GetAccessLimitationOrNull(propertySymbol, _semanticModel.Compilation) is { } accessLimitation)
+            return accessLimitation.Yield();
         return Enumerable.Empty<SyntaxKind>();
     }
 

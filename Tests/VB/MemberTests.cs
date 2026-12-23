@@ -2537,6 +2537,405 @@ Friend Class TestClass
 End Class");
     }
     [Fact]
+    public async Task TestOverrideOfOneAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; set; }
+    public virtual string Q { get; set; }
+    protected virtual int R { get; set; }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+    public override string Q { set { } }
+    protected override int R => 2;
+}", @"Public Class A
+    Public Overridable Property P As Integer
+    Public Overridable Property Q As String
+    Protected Overridable Property R As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+    Public Overrides Property Q As String
+        Get
+            Return MyBase.Q
+        End Get
+        Set(value As String)
+        End Set
+    End Property
+    Protected Overrides Property R As Integer
+        Get
+            Return 2
+        End Get
+        Set(value As Integer)
+            MyBase.R = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfReadOnlyMetadataPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Net;
+
+public class Response : HttpWebResponse {
+    [Obsolete]
+    public Response() : base() { }
+    public override string ContentType { get { return ""text/plain""; } }
+}", @"Imports System
+Imports System.Net
+
+Public Class Response
+    Inherits HttpWebResponse
+    <Obsolete>
+    Public Sub New()
+        MyBase.New()
+    End Sub
+    Public Overrides ReadOnly Property ContentType As String
+        Get
+            Return ""text/plain""
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfRestrictedAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int Protected { get { return 0; } protected set { } }
+    public virtual int ProtectedInternal { get { return 0; } protected internal set { } }
+    public virtual int this[int index] { get { return index; } internal set { } }
+}
+public class B : A {
+    public override int Protected { get { return 1; } }
+    public override int ProtectedInternal { get { return 2; } }
+    public override int this[int index] { get { return 3; } }
+}", @"Public Class A
+    Public Overridable Property [Protected] As Integer
+        Get
+            Return 0
+        End Get
+        Protected Set(value As Integer)
+        End Set
+    End Property
+    Public Overridable Property ProtectedInternal As Integer
+        Get
+            Return 0
+        End Get
+        Protected Friend Set(value As Integer)
+        End Set
+    End Property
+    Default Public Overridable Property Item(index As Integer) As Integer
+        Get
+            Return index
+        End Get
+        Friend Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property [Protected] As Integer
+        Get
+            Return 1
+        End Get
+        Protected Set(value As Integer)
+            MyBase.Protected = value
+        End Set
+    End Property
+    Public Overrides Property ProtectedInternal As Integer
+        Get
+            Return 2
+        End Get
+        Protected Friend Set(value As Integer)
+            MyBase.ProtectedInternal = value
+        End Set
+    End Property
+    Default Public Overrides Property Item(index As Integer) As Integer
+        Get
+            Return 3
+        End Get
+        Friend Set(value As Integer)
+            MyBase.Item(index) = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfOverrideWithOneAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; set; }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+}
+public class C : B {
+    public override int P { set { } }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+End Class
+
+Public Class C
+    Inherits B
+    Public Overrides Property P As Integer
+        Get
+            Return MyBase.P
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfPrivateAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get { return 0; } private set { } }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+        Get
+            Return 0
+        End Get
+        Private Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+2 target compilation errors:
+BC31108: Property cannot be declared 'Overridable' because it contains a 'Private' accessor.
+BC30124: Property without a 'ReadOnly' or 'WriteOnly' specifier must provide both a 'Get' and a 'Set'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
+    public async Task TestOverrideOfMustOverrideAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public abstract class A {
+    public abstract int P { get; set; }
+}
+public abstract class B : A {
+    public override int P { get { return 1; } }
+}
+public class D {
+    public virtual int Q { get; set; }
+}
+public abstract class E : D {
+    public abstract override int Q { get; }
+}
+public class F : E {
+    public override int Q { get { return 1; } }
+}", @"Public MustInherit Class A
+    Public MustOverride Property P As Integer
+End Class
+
+Public MustInherit Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+Public Class D
+    Public Overridable Property Q As Integer
+End Class
+
+Public MustInherit Class E
+    Inherits D
+    Public MustOverride Overrides Property Q As Integer
+End Class
+
+Public Class F
+    Inherits E
+    Public Overrides Property Q As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+1 target compilation errors:
+BC30124: Property without a 'ReadOnly' or 'WriteOnly' specifier must provide both a 'Get' and a 'Set'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
+    public async Task TestAbstractOverrideOfReadOnlyMetadataPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Net;
+
+public abstract class Response : HttpWebResponse {
+    [Obsolete]
+    protected Response() : base() { }
+    public abstract override string ContentType { get; }
+}
+
+public class TextResponse : Response {
+    [Obsolete]
+    public TextResponse() : base() { }
+    public override string ContentType => ""text/plain"";
+}", @"Imports System
+Imports System.Net
+
+Public MustInherit Class Response
+    Inherits HttpWebResponse
+    <Obsolete>
+    Protected Sub New()
+        MyBase.New()
+    End Sub
+    Public MustOverride Overrides ReadOnly Property ContentType As String
+End Class
+
+Public Class TextResponse
+    Inherits Response
+    <Obsolete>
+    Public Sub New()
+        MyBase.New()
+    End Sub
+    Public Overrides ReadOnly Property ContentType As String
+        Get
+            Return ""text/plain""
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfOneAccessorKeepsCommentAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; set; }
+}
+public class B : A {
+    public override int P // note
+    {
+        get { return 1; }
+    }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer ' note
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfInitAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; init; }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideInNestedTypeOfPrivateAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Outer {
+    public virtual int P { get; private set; }
+    public class Inner : Outer {
+        public override int P { get { return 1; } }
+    }
+}", @"Public Class Outer
+    Private _P As Integer
+    Public Overridable Property P As Integer
+        Get
+            Return _P
+        End Get
+        Private Set(value As Integer)
+            _P = value
+        End Set
+    End Property
+    Public Class Inner
+        Inherits Outer
+        Public Overrides Property P As Integer
+            Get
+                Return 1
+            End Get
+        End Property
+    End Class
+End Class
+
+2 target compilation errors:
+BC31108: Property cannot be declared 'Overridable' because it contains a 'Private' accessor.
+BC30124: Property without a 'ReadOnly' or 'WriteOnly' specifier must provide both a 'Get' and a 'Set'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
     public async Task SubscribeEventInPropertySetterAsync() {
         await TestConversionCSharpToVisualBasicAsync(
             @"using System.ComponentModel;
