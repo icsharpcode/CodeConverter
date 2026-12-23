@@ -37,6 +37,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
 * Drop blank lines within a statement, e.g. after an attribute or between initializer items, which ended the VB logical line (BC32035, BC30201)
+* Keep the trivia before an auto-property with a private setter (`#endif`, `#region`, comments, blank lines) with the property instead of moving it to the backing field at the top of the type
+* Make a private `Main` entry point `Friend`, VB does not run a `Private Sub Main` (BC30737)
+* Keep the trailing comment of `#endif` as `#if`, `#elif` and `#else` do
+* Don't add a cast to the operand of `nameof`, `nameof(Style).Length` in the class `Style` became `NameOf(CType(Style, Style))` (BC37244), and don't qualify it where VB doesn't allow that, `nameof(Font.Size)` became `NameOf(Style.Font.Size)` (BC30469)
+* Keep an alias in `nameof` instead of replacing it by its target's name
+* Keep the event name in `nameof`, `nameof(Changed)` became `NameOf(ChangedEvent)`
 
 ## [10.0.2] - 2026-11-08
 

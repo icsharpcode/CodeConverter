@@ -15,7 +15,6 @@ public class MemberTests : ConverterTestBase
     public string Text { get; private set; }
 }", @"Friend Class TestClass
     Private _Text As String
-
     Public Property Text As String
         Get
             Return _Text
@@ -25,6 +24,141 @@ public class MemberTests : ConverterTestBase
         End Set
     End Property
 End Class");
+    }
+
+    [Fact]
+    public async Task TestTriviaBeforePropertyWithModifierStaysWithPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+class TestClass {
+    public int First { get; private set; }
+#if !UNDEFINED_SYMBOL
+    void TestMethod() { Console.WriteLine(); }
+#endif
+    // comment for second
+    public int Second { get; private set; }
+
+    /// <summary>Doc</summary>
+    [Obsolete]
+    public static int Third { get; private set; }
+    #region Fourth
+    public int Fourth { get; protected set; }
+    #endregion
+    // comment for plain
+    public int Plain { get; set; }
+}", @"Imports System
+
+Friend Class TestClass
+    Private Shared _Third As Integer
+    Private _First As Integer, _Second As Integer, _Fourth As Integer
+    Public Property First As Integer
+        Get
+            Return _First
+        End Get
+        Private Set(value As Integer)
+            _First = value
+        End Set
+    End Property
+#If Not UNDEFINED_SYMBOL
+    Private Sub TestMethod()
+        Console.WriteLine()
+    End Sub
+#End If
+    ' comment for second
+    Public Property Second As Integer
+        Get
+            Return _Second
+        End Get
+        Private Set(value As Integer)
+            _Second = value
+        End Set
+    End Property
+
+    ''' <summary>Doc</summary>
+    <Obsolete>
+    Public Shared Property Third As Integer
+        Get
+            Return _Third
+        End Get
+        Private Set(value As Integer)
+            _Third = value
+        End Set
+    End Property
+#Region ""Fourth""
+    Public Property Fourth As Integer
+        Get
+            Return _Fourth
+        End Get
+        Protected Set(value As Integer)
+            _Fourth = value
+        End Set
+    End Property
+#End Region
+    ' comment for plain
+    Public Property Plain As Integer
+End Class", hasLineCommentConversionIssue: true); // Comments after #endif and #endregion are lost
+    }
+
+    [Fact]
+    public async Task TestTriviaBeforePropertyWithModifierInStructStaysWithPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+struct TestStruct {
+#if !UNDEFINED_SYMBOL
+    void TestMethod() { Console.WriteLine(); }
+#endif
+    public int Value { get; private set; }
+}", @"Imports System
+
+Friend Structure TestStruct
+    Private _Value As Integer
+#If Not UNDEFINED_SYMBOL
+    Private Sub TestMethod()
+        Console.WriteLine()
+    End Sub
+#End If
+    Public Property Value As Integer
+        Get
+            Return _Value
+        End Get
+        Private Set(value As Integer)
+            _Value = value
+        End Set
+    End Property
+End Structure", hasLineCommentConversionIssue: true); // Comments after #endif are lost
+    }
+
+    [Fact]
+    public async Task TestTriviaBeforePropertyWithModifierInModuleStaysWithPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+
+static class TestModule {
+    static void TestMethod() { Console.WriteLine(); }
+    // module comment
+    public static int Value { get; private set; }
+}", @"Imports System
+
+Friend Module TestModule
+    Private _Value As Integer
+    Private Sub TestMethod()
+        Console.WriteLine()
+    End Sub
+    ' module comment
+    Public Property Value As Integer
+        Get
+            Return _Value
+        End Get
+        Private Set(value As Integer)
+            _Value = value
+        End Set
+    End Property
+End Module");
     }
 
     [Fact]
@@ -38,7 +172,6 @@ End Class");
             @"Friend Class TestClass
     Friend Class InnerClass
         Private _Text As String
-
         Public Property Text As String
             Get
                 Return _Text
@@ -61,7 +194,6 @@ End Class");
             @"Friend Class TestClass
     Private Shared _Text As String
     Private _Count As Integer
-
     Public Shared Property Text As String
         Get
             Return _Text
@@ -70,7 +202,6 @@ End Class");
             _Text = value
         End Set
     End Property
-
     Public Property Count As Integer
         Get
             Return _Count
@@ -93,7 +224,6 @@ CS1597: Semicolon after method or accessor block is not valid");
 }",
             @"Friend Module TestClass
     Private _Text As String
-
     Public Property Text As String
         Get
             Return _Text
@@ -207,6 +337,195 @@ End Class
 2 source compilation errors:
 CS1003: Syntax error, '(' expected
 CS1026: ) expected");
+    }
+
+    [Fact]
+    public async Task TestPrivateMainMethodIsAccessibleEntryPointAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"static class Program
+{
+    static void Main(string[] args)
+    {
+    }
+
+    static void Helper()
+    {
+    }
+}
+
+class ClassProgram
+{
+    private static int Main()
+    {
+        return 0;
+    }
+
+    void Main(int notAnEntryPoint)
+    {
+    }
+
+    class Nested
+    {
+        static void Main()
+        {
+        }
+    }
+}
+
+struct StructProgram
+{
+    static int Main(string[] args)
+    {
+        return 0;
+    }
+}", @"Friend Module Program
+    Friend Sub Main(args As String())
+    End Sub
+
+    Private Sub Helper()
+    End Sub
+End Module
+
+Friend Class ClassProgram
+    Friend Shared Function Main() As Integer
+        Return 0
+    End Function
+
+    Private Sub Main(notAnEntryPoint As Integer)
+    End Sub
+
+    Friend Class Nested
+        Friend Shared Sub Main()
+        End Sub
+    End Class
+End Class
+
+Friend Structure StructProgram
+    Friend Shared Function Main(args As String()) As Integer
+        Return 0
+    End Function
+End Structure");
+    }
+
+    [Fact]
+    public async Task TestMainMethodsThatAreNotPrivateEntryPointsKeepTheirAccessibilityAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System.Threading.Tasks;
+
+class Visible
+{
+    internal static void Main() { }
+}
+
+class Inherited
+{
+    protected static void Main() { }
+}
+
+class GenericMethod
+{
+    static void Main<T>() { }
+}
+
+class GenericType<T>
+{
+    static void Main() { }
+}
+
+class OtherSignatures
+{
+    static void Main(string arg) { }
+    static long Main(int arg) { return 0; }
+    static void main() { }
+}
+
+class AsyncProgram
+{
+    static async Task Main() { await Task.Delay(1); }
+}
+
+partial class PartialProgram
+{
+    static partial void Main(string[] args);
+}
+
+partial class PartialProgram
+{
+    static partial void Main(string[] args) { }
+}
+
+class RefArgs
+{
+    static void Main(ref string[] args) { }
+}
+
+interface IProgram
+{
+    private static void Main() { }
+}", @"Imports System.Threading.Tasks
+
+Friend Class Visible
+    Friend Shared Sub Main()
+    End Sub
+End Class
+
+Friend Class Inherited
+    Protected Shared Sub Main()
+    End Sub
+End Class
+
+Friend Class GenericMethod
+    Private Shared Sub Main(Of T)()
+    End Sub
+End Class
+
+Friend Class GenericType(Of T)
+    Private Shared Sub Main()
+    End Sub
+End Class
+
+Friend Class OtherSignatures
+    Private Shared Sub Main(arg As String)
+    End Sub
+    Private Shared Function Main(arg As Integer) As Long
+        Return 0
+    End Function
+    Private Shared Sub main()
+    End Sub
+End Class
+
+Friend Class AsyncProgram
+    Private Shared Async Function Main() As Task
+        Await Task.Delay(1)
+    End Function
+End Class
+
+Partial Class PartialProgram
+    Private Shared Partial Sub Main(args As String())
+    End Sub
+End Class
+
+Partial Class PartialProgram
+    Private Shared Partial Sub Main(args As String())
+    End Sub
+End Class
+
+Friend Class RefArgs
+    Private Shared Sub Main(ByRef args As String())
+    End Sub
+End Class
+
+Friend Interface IProgram
+    Private Shared Sub Main()
+    End Sub
+End Interface
+
+3 target compilation errors:
+BC30603: Statement cannot appear within an interface body.
+BC30270: 'Private' is not valid on an interface method declaration.
+BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Main' can be marked 'Partial'.");
     }
 
     [Fact]

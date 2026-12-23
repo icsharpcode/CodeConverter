@@ -192,7 +192,7 @@ internal class CommonConversions
             var typeSymbol = _semanticModel.GetSymbolInfo(des.Type).ExtractBestMatch<ITypeSymbol>();
             typeSyntax = (TypeSyntax)VbSyntaxGenerator.TypeExpression(typeSymbol);
         } else {
-            typeSyntax = (TypeSyntax)des.Type.Accept(_nodesVisitor);
+            typeSyntax = (TypeSyntax)des.Type.Accept(_nodesVisitor, false);
         }
 
         var simpleAsClauseSyntax = typeSyntax != null ? SyntaxFactory.SimpleAsClause(typeSyntax) : null; //Gracefully degrade when no type information available
@@ -543,7 +543,7 @@ internal class CommonConversions
 
         var operation = _semanticModel.GetAncestorOperationOrNull<IEventReferenceOperation>(parent);
         if (operation == null || !operation.Event.Equals(symbol, SymbolEqualityComparer.IncludeNullability) || operation.Parent is IEventAssignmentOperation ||
-            operation.Parent is IRaiseEventOperation || operation.Parent is IInvocationOperation ||
+            operation.Parent is IRaiseEventOperation || operation.Parent is IInvocationOperation || operation.Parent is INameOfOperation ||
             operation.Parent is IConditionalAccessOperation cao && cao.WhenNotNull is IInvocationOperation) {
             return valueText;
         }
