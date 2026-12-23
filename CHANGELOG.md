@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
+* Keep the trailing comment of `#endif` as `#if`, `#elif` and `#else` do
 * Don't add a cast to the operand of `nameof`, `nameof(Style).Length` in the class `Style` became `NameOf(CType(Style, Style))` (BC37244), and don't qualify it where VB doesn't allow that, `nameof(Font.Size)` became `NameOf(Style.Font.Size)` (BC30469)
 * Keep an alias in `nameof` instead of replacing it by its target's name
 * Keep the event name in `nameof`, `nameof(Changed)` became `NameOf(ChangedEvent)`
