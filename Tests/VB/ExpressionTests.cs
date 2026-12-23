@@ -1176,10 +1176,7 @@ Public Class Settings
             Return value
         End Function
     End Class
-End Class
-
-1 target compilation errors:
-BC30451: 'CSharpImpl.__Assign' is not declared. It may be inaccessible due to its protection level.");
+End Class");
     }
 
     [Fact]
