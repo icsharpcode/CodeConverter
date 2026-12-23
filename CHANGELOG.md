@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Add to and remove from a delegate variable with `Delegate.Combine` and `Delegate.Remove` outside an event accessor too (`callback += handler` failed with BC30452), and not for a plain assignment in an accessor, which added its handler twice
 * Escape the name of an event that is a VB keyword (BC30183)
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
+* Convert an object creation used as a statement, `new X();`, to a `With New X()` block, VB has no such statement (BC30035)
 * Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`, unless it's protected and VB could bind it to another member
 * Rename an explicit interface implementation whose name would hide an inherited member, e.g. `Equals1` for `IEquatable(Of T).Equals`, numbering such names per type
 * Drop blank lines within a statement, e.g. after an attribute or between initializer items, which ended the VB logical line (BC32035, BC30201)
