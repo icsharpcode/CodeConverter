@@ -1118,6 +1118,79 @@ End Class");
     }
 
     [Fact]
+    public async Task AnonymousTypeFieldsAreKeysAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class C {
+    public object Run(int x) {
+        return new { x, Name = ""a"" };
+    }
+}", @"Public Class C
+    Public Function Run(x As Integer) As Object
+        Return New With {Key x,
+Key .Name = ""a""
+        }
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task AnonymousTypeFieldNamedAfterItsValueStaysAKeyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class Movie {
+    public string Title { get; set; }
+    public object Run(Movie m) {
+        return new { Title = m.Title, Other = m.Title };
+    }
+    public object RunLowerCase(Movie m) {
+        return new { title = m.Title };
+    }
+    public int Size() { return 0; }
+    public object RunConditional(Movie m) {
+        return new { Title = m?.Title };
+    }
+    public object RunGroup(Movie[] movies) {
+        return from m in movies group m by m.Title into g select new { Title = g.Key, Key = g.Key };
+    }
+    public object RunCall(System.Collections.Generic.List<int> list) {
+        return new { Count = list.Count, Size = Size() };
+    }
+}", @"Public Class Movie
+    Public Property Title As String
+    Public Function Run(m As Movie) As Object
+        Return New With {Key m.Title,
+Key .Other = m.Title
+        }
+    End Function
+    Public Function RunLowerCase(m As Movie) As Object
+        Return New With {
+            Key .title = m.Title
+        }
+    End Function
+    Public Function Size() As Integer
+        Return 0
+    End Function
+    Public Function RunConditional(m As Movie) As Object
+        Return New With {
+            Key .Title = m?.Title
+        }
+    End Function
+    Public Function RunGroup(movies As Movie()) As Object
+        Return From m In movies Group m By __groupByKey1__ = m.Title Into g = Group Select New With {
+            Key .Title = __groupByKey1__, Key .Key = __groupByKey1__
+        }
+    End Function
+    Public Function RunCall(list As List(Of Integer)) As Object
+        Return New With {Key list.Count,
+            Key .Size = Size()
+        }
+    End Function
+End Class
+
+1 source compilation errors:
+CS1935: Could not find an implementation of the query pattern for source type 'Movie[]'.  'GroupBy' not found.  Are you missing required assembly references or a using directive for 'System.Linq'?");
+    }
+
+    [Fact]
     public async Task ObjectInitializerExpression2Async()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass
@@ -1132,8 +1205,8 @@ End Class");
 }", @"Friend Class TestClass
     Private Sub TestMethod(str As String)
         Dim student2 = New With {
-            .FirstName = ""Craig"",
-            .LastName = ""Playstead""
+            Key .FirstName = ""Craig"",
+            Key .LastName = ""Playstead""
         }
     End Sub
 End Class");
@@ -1525,8 +1598,8 @@ End Sub");
     Dim numbers = {5, 4, 1, 3, 9, 8, 6, 7, 2, 0}
 
     Dim numberGroups = From n In numbers Group n By __groupByKey1__ = n Mod 5 Into g = Group Select New With {
-.Remainder = __groupByKey1__,
-.Numbers = g
+Key .Remainder = __groupByKey1__,
+Key .Numbers = g
 }
 
     For Each g In numberGroups
@@ -1583,7 +1656,7 @@ Friend Class Test
         Dim products As Product() = GetProductList()
 
         Dim q = From c In categories Join p In products On c Equals p.Category Select New With {
-.Category = c, p.ProductName
+Key .Category = c, Key p.ProductName
 }
 
         For Each v In q
@@ -1636,8 +1709,8 @@ BC30451: 'GetProductList' is not declared. It may be inaccessible due to its pro
     Dim products = GetProductList()
 
     Dim q = From c In categories Group Join p In products On c Equals p.Category Into ps = Group Select New With {
-.Category = c,
-.Products = ps
+Key .Category = c,
+Key .Products = ps
 }
 
     For Each v In q
