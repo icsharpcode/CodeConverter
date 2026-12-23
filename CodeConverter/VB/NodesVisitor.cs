@@ -622,9 +622,16 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// The C# entry point signatures VB can also run: https://learn.microsoft.com/dotnet/csharp/fundamentals/program-structure/main-command-line
     /// A partial method must stay Private in VB (BC31431), and an interface method can't be Friend (BC30270).
     /// </remarks>
-    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method)
+    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method) =>
+        method.DeclaredAccessibility == Accessibility.Private && IsEntryPointCandidate(method);
+
+    /// <summary>A Private type hides its Main from the VB compiler too, whatever the access of Main.</summary>
+    private static bool ContainsEntryPointCandidate(INamedTypeSymbol type) =>
+        type.GetMembers("Main").OfType<IMethodSymbol>().Any(IsEntryPointCandidate) || type.GetTypeMembers().Any(ContainsEntryPointCandidate);
+
+    private static bool IsEntryPointCandidate(IMethodSymbol method)
     {
-        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, DeclaredAccessibility: Accessibility.Private, IsPartialDefinition: false, PartialDefinitionPart: null }
+        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, IsPartialDefinition: false, PartialDefinitionPart: null }
                && method.ContainingType is { IsGenericType: false, TypeKind: not TypeKind.Interface }
                && (method.ReturnsVoid || method.ReturnType.SpecialType == SpecialType.System_Int32)
                && (method.Parameters.Length == 0 || method.Parameters.Length == 1 && method.Parameters[0] is { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_String } });
@@ -784,7 +791,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var modifiers = CommonConversions.ConvertModifiers(type.Modifiers, context);
         var isPrivateWithoutModifier = context == TokenContext.TypeInType && symbol.DeclaredAccessibility == Accessibility.Private
             && !modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword));
-        return isPrivateWithoutModifier ? modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.PrivateKeyword)) : modifiers;
+        if (isPrivateWithoutModifier) modifiers = modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.PrivateKeyword));
+        return symbol is INamedTypeSymbol namedType && ContainsEntryPointCandidate(namedType) ? WithFriendInsteadOfPrivate(modifiers) : modifiers;
     }
 
     private static bool CanBeModule(CSSyntax.TypeDeclarationSyntax type) {
