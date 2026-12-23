@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
+* Keep `MyBase.[New](i)`, a base indexer named New, from being simplified to a constructor call `MyBase.New(i)` (BC30282)
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
