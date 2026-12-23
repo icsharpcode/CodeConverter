@@ -131,6 +131,53 @@ public class InheritedVirtualMemberTests
         public override string Show(object o) { return "derived " + o; }
     }
 
+    public class ItemBase
+    {
+        public virtual string Item(int i) { return "method" + i; }
+    }
+
+    public class IndexerUser : ItemBase
+    {
+        public string this[int i] { get { return "indexer" + i; } }
+        public string Read() { return Item(1) + this[2]; }
+    }
+
+    public class RestrictedAccessorUser : BackingFieldBase
+    {
+        public int Count { get; private set; }
+        public int Read() { Count = 10; return _Count + Count; }
+    }
+
+    public class NameOfBesideMember : Base
+    {
+        private static string Join(string a, string b) { return a + b; }
+        public string Read() { return Join(nameof(Name), Name).Trim(); }
+    }
+
+    public class NameOfBesideMemberOverride : NameOfBesideMember
+    {
+        public override string Name { get { return "override"; } }
+    }
+
+    [Fact]
+    public static void InheritedMethodNamedLikeTheVisualBasicIndexerIsReached()
+    {
+        Assert.Equal("method1indexer2", new IndexerUser().Read());
+    }
+
+    [Fact]
+    public static void InheritedMemberNamedLikeTheBackingFieldOfARestrictedAccessorIsReached()
+    {
+        Assert.Equal(11, new RestrictedAccessorUser().Read());
+    }
+
+    [Fact]
+    public static void NameOfTheMemberInTheSameExpressionDoesNotStopItReachingTheOverride()
+    {
+        NameOfBesideMember user = new NameOfBesideMemberOverride();
+        Assert.Equal("Nameoverride", user.Read());
+    }
+
     [Fact]
     public static void MembersOfATypeBetweenThisAndTheDeclaringTypeDoNotHideTheInheritedMember()
     {
