@@ -1321,7 +1321,7 @@ Namespace PreHOPL
         Private ReadOnly dict As Dictionary(Of String, ValueTuple(Of Integer, [Delegate])) = New Dictionary(Of String, ValueTuple(Of Integer, [Delegate]))() From {
 {""SAY"", (1, CType(AddressOf Console.WriteLine, Action(Of String)))}
 }
-        Private Sub Main(args As String())
+        Friend Sub Main(args As String())
             dict(""SAY"").Item2.DynamicInvoke(""Hello World!"")
         End Sub
     End Module
@@ -1381,7 +1381,7 @@ static class Program
 }", @"Imports System
 
 Friend Module Program
-    Private Sub Main(args As String())
+    Friend Sub Main(args As String())
         Dim x As Action(Of String) = Sub(__) Environment.Exit(0)
     End Sub
 End Module");
