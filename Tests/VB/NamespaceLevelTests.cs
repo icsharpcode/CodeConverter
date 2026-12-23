@@ -829,12 +829,67 @@ End Class");
     }
 }",
             @"Public Module Factory
-    Friend NotInheritable Class Generator
+    Private NotInheritable Class Generator
         Public Shared Sub Initialize()
         End Sub
     End Class
 End Module");
     }
+    [Fact]
+    public async Task NestedTypesWithoutModifierKeepCSharpDefaultAccessAsync() {
+        await TestConversionCSharpToVisualBasicAsync(@"public class Outer {
+    protected class Document { }
+    class DialogDocument : Document { }
+    struct Point { }
+    interface IShape { }
+    enum Kind { A }
+    delegate void Changed();
+}
+public struct Holder {
+    class Nested { }
+    partial class Split : Outer { }
+    partial class Split { }
+    partial class Exposed { }
+    public partial class Exposed { }
+}
+public interface IContainer {
+    class Nested { }
+}", @"Public Class Outer
+    Protected Class Document
+    End Class
+    Private Class DialogDocument
+        Inherits Document
+    End Class
+    Private Structure Point
+    End Structure
+    Private Interface IShape
+    End Interface
+    Private Enum Kind
+        A
+    End Enum
+    Private Delegate Sub Changed()
+End Class
+
+Public Structure Holder
+    Private Class Nested
+    End Class
+    Private Partial Class Split
+        Inherits Outer
+    End Class
+    Private Partial Class Split
+    End Class
+    Partial Class Exposed
+    End Class
+    Public Partial Class Exposed
+    End Class
+End Structure
+
+Public Interface IContainer
+    Class Nested
+    End Class
+End Interface");
+    }
+
     [Fact]
     public async Task VisibilityStaticClassAsync() {
         await TestConversionCSharpToVisualBasicAsync(

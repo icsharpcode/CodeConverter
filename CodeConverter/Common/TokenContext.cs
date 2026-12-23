@@ -9,5 +9,7 @@ public enum TokenContext
     MemberInClass,
     MemberInStruct,
     MemberInInterface,
-    MemberInProperty
+    MemberInProperty,
+    TypeInType,
+    TypeInInterface
 }

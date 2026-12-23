@@ -417,9 +417,10 @@ internal class CommonConversions
 
 
     private static IEnumerable<SyntaxToken> ConvertModifiersCore(IReadOnlyCollection<SyntaxToken> modifiers, TokenContext context, bool isConstructor) {
-        var needsExplicitVisibility = !(modifiers.Any(x => x.IsKind(CS.SyntaxKind.PartialKeyword)) && context == TokenContext.Global)
+        var needsExplicitVisibility = !(modifiers.Any(x => x.IsKind(CS.SyntaxKind.PartialKeyword)) && context.IsTypeDeclaration())
                                       && context != TokenContext.Local
                                       && context != TokenContext.MemberInInterface
+                                      && context != TokenContext.TypeInInterface
                                       && context != TokenContext.MemberInProperty
                                       && !modifiers.Any(x => x.IsCsVisibility(true, isConstructor)); //TODO Don't always treat as variable or const, pass in more context to detect this
         var vbModifiers = modifiers
@@ -454,8 +455,10 @@ internal class CommonConversions
             case TokenContext.MemberInModule:
             case TokenContext.MemberInProperty:
             case TokenContext.MemberInStruct:
+            case TokenContext.TypeInType:
                 return SyntaxFactory.Token(SyntaxKind.PrivateKeyword);
             case TokenContext.MemberInInterface:
+            case TokenContext.TypeInInterface:
                 return SyntaxFactory.Token(SyntaxKind.PublicKeyword);
         }
         throw new ArgumentOutOfRangeException(nameof(context));

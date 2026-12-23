@@ -222,7 +222,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.ClassBlock(
             SyntaxFactory.ClassStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -250,7 +250,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.StructureBlock(
             SyntaxFactory.StructureStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -269,7 +269,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.InterfaceBlock(
             SyntaxFactory.InterfaceStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -285,7 +285,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             .Types.OfType<CSSyntax.SimpleBaseTypeSyntax>().Single().Type.Accept(TriviaConvertingVisitor);
         return SyntaxFactory.EnumBlock(
             SyntaxFactory.EnumStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 baseType == null ? null : SyntaxFactory.SimpleAsClause(baseType)
             ),
             SyntaxFactory.List(members)
@@ -307,7 +307,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var methodInfo = _semanticModel.GetDeclaredSymbol(node) as INamedTypeSymbol;
         if (methodInfo?.DelegateInvokeMethod.GetReturnType()?.SpecialType == SpecialType.System_Void) {
             return SyntaxFactory.DelegateSubStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
                 (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
                 null
@@ -315,7 +315,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         return SyntaxFactory.DelegateFunctionStatement(
-            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
             id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
             (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
             SyntaxFactory.SimpleAsClause((TypeSyntax)node.ReturnType.Accept(TriviaConvertingVisitor))
@@ -622,9 +622,16 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// The C# entry point signatures VB can also run: https://learn.microsoft.com/dotnet/csharp/fundamentals/program-structure/main-command-line
     /// A partial method must stay Private in VB (BC31431), and an interface method can't be Friend (BC30270).
     /// </remarks>
-    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method)
+    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method) =>
+        method.DeclaredAccessibility == Accessibility.Private && IsEntryPointCandidate(method);
+
+    /// <summary>A Private type hides its Main from the VB compiler too, whatever the access of Main.</summary>
+    private static bool ContainsEntryPointCandidate(INamedTypeSymbol type) =>
+        type.GetMembers("Main").OfType<IMethodSymbol>().Any(IsEntryPointCandidate) || type.GetTypeMembers().Any(ContainsEntryPointCandidate);
+
+    private static bool IsEntryPointCandidate(IMethodSymbol method)
     {
-        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, DeclaredAccessibility: Accessibility.Private, IsPartialDefinition: false, PartialDefinitionPart: null }
+        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, IsPartialDefinition: false, PartialDefinitionPart: null }
                && method.ContainingType is { IsGenericType: false, TypeKind: not TypeKind.Interface }
                && (method.ReturnsVoid || method.ReturnType.SpecialType == SpecialType.System_Int32)
                && (method.Parameters.Length == 0 || method.Parameters.Length == 1 && method.Parameters[0] is { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_String } });
@@ -766,6 +773,28 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 throw new ArgumentOutOfRangeException(nameof(member), parentTypeKind, null);
         }
     }
+
+    /// <remarks>
+    /// A type declared in another type is a member of it: without a modifier it is private, or public in an interface, as in C#.
+    /// Friend would expand the access of a protected or private base type (BC30509), and VB doesn't allow it in an interface (BC31070).
+    /// A partial type takes its access from any of its parts, and VB makes a nested one without any Public, so a private one says so.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/accessibility-levels
+    /// </remarks>
+    private SyntaxTokenList ConvertTypeModifiers(CSSyntax.MemberDeclarationSyntax type)
+    {
+        var symbol = _semanticModel.GetDeclaredSymbol(type);
+        var context = symbol?.ContainingType switch {
+            null => TokenContext.Global,
+            { TypeKind: TypeKind.Interface } => TokenContext.TypeInInterface,
+            _ => TokenContext.TypeInType
+        };
+        var modifiers = CommonConversions.ConvertModifiers(type.Modifiers, context);
+        var isPrivateWithoutModifier = context == TokenContext.TypeInType && symbol.DeclaredAccessibility == Accessibility.Private
+            && !modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword));
+        if (isPrivateWithoutModifier) modifiers = modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.PrivateKeyword));
+        return symbol is INamedTypeSymbol namedType && ContainsEntryPointCandidate(namedType) ? WithFriendInsteadOfPrivate(modifiers) : modifiers;
+    }
+
     private static bool CanBeModule(CSSyntax.TypeDeclarationSyntax type) {
         var parentType = type.GetAncestor<CSSyntax.TypeDeclarationSyntax>();
         return type.Modifiers.Any(CS.SyntaxKind.StaticKeyword) && type.TypeParameterList == null && parentType == null;
