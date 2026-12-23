@@ -62,7 +62,7 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
         var expression = exprNode as ExpressionSyntax;
         return expression != null ? WrapRootExpression(expression) : (StatementSyntax)exprNode;
     }
-    private static StatementSyntax WrapRootExpression(ExpressionSyntax expressionSyntax) {
+    public static StatementSyntax WrapRootExpression(ExpressionSyntax expressionSyntax) {
         InvocationExpressionSyntax invocationExpression = expressionSyntax as InvocationExpressionSyntax;
         if (invocationExpression != null) {
             var lastExpression = expressionSyntax.FollowProperty(exp => exp.TypeSwitch(

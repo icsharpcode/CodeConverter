@@ -459,11 +459,6 @@ partial class PartialProgram
 class RefArgs
 {
     static void Main(ref string[] args) { }
-}
-
-interface IProgram
-{
-    private static void Main() { }
 }", @"Imports System.Threading.Tasks
 
 Friend Class Visible
@@ -517,15 +512,25 @@ Friend Class RefArgs
     End Sub
 End Class
 
-Friend Interface IProgram
+1 target compilation errors:
+BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Main' can be marked 'Partial'.");
+    }
+
+    [Fact]
+    public async Task TestPrivateMainMethodInInterfaceKeepsItsAccessibilityAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"interface IProgram
+{
+    private static void Main() { }
+}", @"Friend Interface IProgram
     Private Shared Sub Main()
     End Sub
 End Interface
 
-3 target compilation errors:
+2 target compilation errors:
 BC30603: Statement cannot appear within an interface body.
-BC30270: 'Private' is not valid on an interface method declaration.
-BC31433: Method 'Main' cannot be declared 'Partial' because only one method 'Main' can be marked 'Partial'.");
+BC30270: 'Private' is not valid on an interface method declaration.");
     }
 
     [Fact]
@@ -724,7 +729,7 @@ Public Class DerivedList
         End Get
     End Property
     Public Overloads Sub Add(item As Integer)
-        MyBase.Add(item)
+        Add(CObj(item))
     End Sub
     Public Overloads Sub Remove(item As Integer)
         Remove(Of Object)(item)
@@ -3017,6 +3022,282 @@ public class Holder<T> where T : notnull { }", @"Public Class notnull
 End Class
 
 Public Class Holder(Of T As notnull)
+End Class");
+    }
+
+    [Fact]
+    public async Task DelegateCompoundAssignmentWithSideEffectsInTargetIsNotDuplicatedAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class C {
+    private Action callback;
+    private C Create() { return new C(); }
+    public void Run(Action action) {
+        callback += action;
+        Create().callback += action;
+    }
+}",
+            @"Imports System
+
+Public Class C
+    Private callback As Action
+    Private Function Create() As C
+        Return New C()
+    End Function
+    Public Sub Run(action As Action)
+        callback = [Delegate].Combine(callback, action)
+        Create().callback += action
+    End Sub
+End Class
+
+1 target compilation errors:
+BC30452: Operator '+' is not defined for types 'Action' and 'Action'.");
+    }
+
+    [Fact]
+    public async Task CustomEventWithExpressionBodiedAccessorsAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class C {
+    private EventHandler handler;
+    public event EventHandler Changed {
+        add => handler = (EventHandler)Delegate.Combine(handler, value);
+        remove => handler = (EventHandler)Delegate.Remove(handler, value);
+    }
+}",
+            @"Imports System
+
+Public Class C
+    Private handler As EventHandler
+    Public Custom Event Changed As EventHandler
+        AddHandler(value As EventHandler)
+            handler = CType([Delegate].Combine(handler, value), EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            handler = CType([Delegate].Remove(handler, value), EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            handler?(sender, e)
+        End RaiseEvent
+    End Event
+End Class");
+    }
+
+    [Fact]
+    public async Task CustomEventRaisesOnlyAMemberHoldingItsDelegateAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Other {
+    public static EventHandler Handler;
+}
+public class C {
+    private int count;
+    private EventHandler handler;
+    public event EventHandler Counted { add { count += 1; handler += value; } remove { count -= 1; handler -= value; } }
+    public event EventHandler Elsewhere { add { Other.Handler += value; } remove { Other.Handler -= value; } }
+}",
+            @"Imports System
+
+Public Class Other
+    Public Shared Handler As EventHandler
+End Class
+
+Public Class C
+    Private count As Integer
+    Private handler As EventHandler
+    Public Custom Event Counted As EventHandler
+        AddHandler(value As EventHandler)
+            count += 1
+            handler = [Delegate].Combine(handler, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            count -= 1
+            handler = [Delegate].Remove(handler, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            handler?(sender, e)
+        End RaiseEvent
+    End Event
+    Public Custom Event Elsewhere As EventHandler
+        AddHandler(value As EventHandler)
+            Other.Handler = [Delegate].Combine(Other.Handler, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            Other.Handler = [Delegate].Remove(Other.Handler, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class");
+    }
+
+    [Fact]
+    public async Task CustomEventWithUnboundAccessorTargetAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class C {
+    public event EventHandler Changed { add { Missing += value; } remove { } }
+}",
+            @"Imports System
+
+Public Class C
+    Public Custom Event Changed As EventHandler
+        AddHandler(value As EventHandler)
+            Missing = [Delegate].Combine(Missing, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class
+
+1 source compilation errors:
+CS0103: The name 'Missing' does not exist in the current context
+1 target compilation errors:
+BC30109: 'Missing' is a class type and cannot be used as an expression.");
+    }
+
+    [Fact]
+    public async Task CustomEventForwardingToAnInheritedEventHasNoRaiseEventBodyAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Base {
+    public event EventHandler Changed;
+    public static event EventHandler Shared;
+}
+public class D : Base {
+    public event EventHandler Updated { add { Changed += value; } remove { Changed -= value; } }
+    public event EventHandler Qualified { add { Base.Shared += value; } remove { Base.Shared -= value; } }
+    public event EventHandler Unqualified { add { Shared += value; } remove { Shared -= value; } }
+}",
+            @"Imports System
+
+Public Class Base
+    Public Event Changed As EventHandler
+    Public Shared Event [Shared] As EventHandler
+End Class
+
+Public Class D
+    Inherits Base
+    Public Custom Event Updated As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler Changed, value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler Changed, value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Custom Event Qualified As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler [Shared], value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler [Shared], value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Custom Event Unqualified As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler [Shared], value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler [Shared], value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class");
+    }
+
+    [Fact]
+    public async Task CustomEventForwardingToAnotherObjectHasNoRaiseEventBodyAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class Wrapper {
+    private Wrapper inner;
+    private EventHandler handler;
+    public event EventHandler Changed { add { inner.Changed += value; } remove { inner.Changed -= value; } }
+    public event EventHandler Handled { add { inner.handler += value; } remove { inner.handler -= value; } }
+}",
+            @"Imports System
+
+Public Class Wrapper
+    Private inner As Wrapper
+    Private handler As EventHandler
+    Public Custom Event Changed As EventHandler
+        AddHandler(value As EventHandler)
+            AddHandler inner.Changed, value
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            RemoveHandler inner.Changed, value
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Custom Event Handled As EventHandler
+        AddHandler(value As EventHandler)
+            inner.handler = [Delegate].Combine(inner.handler, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            inner.handler = [Delegate].Remove(inner.handler, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+End Class");
+    }
+
+    [Fact]
+    public async Task InheritedVirtualMemberHiddenInVisualBasicIsCalledThroughItsDeclaringTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"public class B {
+    public virtual int Value { get; set; }
+    protected virtual int Size { get { return 1; } }
+    public virtual int _Count { get { return 1; } }
+    public virtual System.EventHandler ChangedEvent { get { return null; } }
+}
+public class C : B {
+    private int value;
+    private int size;
+    public int Count { get; set; }
+    public event System.EventHandler Changed;
+    public int Run() { return Value + value + Size + size + _Count; }
+    public object Handler() { return ChangedEvent; }
+}", @"Public Class B
+    Public Overridable Property Value As Integer
+    Protected Overridable ReadOnly Property Size As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+    Public Overridable ReadOnly Property _Count As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+    Public Overridable ReadOnly Property ChangedEvent As EventHandler
+        Get
+            Return Nothing
+        End Get
+    End Property
+End Class
+
+Public Class C
+    Inherits B
+    Private value As Integer
+    Private size As Integer
+    Public Property Count As Integer
+    Public Event Changed As EventHandler
+    Public Function Run() As Integer
+        Return CType(Me, B).Value + value + MyBase.Size + size + CType(Me, B)._Count
+    End Function
+    Public Function Handler() As Object
+        Return CType(Me, B).ChangedEvent
+    End Function
 End Class");
     }
 }

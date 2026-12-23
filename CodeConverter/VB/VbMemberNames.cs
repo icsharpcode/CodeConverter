@@ -14,8 +14,9 @@ internal class VbMemberNames
     private readonly Dictionary<INamedTypeSymbol, string> _indexerNames = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<INamedTypeSymbol, IReadOnlyCollection<string>> _defaultPropertyNames = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeParameterSymbol> _typeParametersInProgress = new(SymbolEqualityComparer.Default);
-    private readonly Dictionary<INamedTypeSymbol, ISet<string>> _inheritedMemberNames = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, ILookup<string, ISymbol>> _inheritedMembers = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<INamedTypeSymbol, string> _nonDefaultIndexerNames = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<INamedTypeSymbol, IReadOnlyDictionary<ISymbol, string>> _renamedExplicitImplementations = new(SymbolEqualityComparer.Default);
 
     public VbMemberNames(Compilation compilation)
     {
@@ -59,7 +60,7 @@ internal class VbMemberNames
         var inheritedDefaultPropertyNames = type.TypeKind == TypeKind.Interface ? type.Interfaces.SelectMany(DefaultPropertyNames)
             : type.BaseType is { } baseType ? DefaultPropertyNames(baseType)
             : Array.Empty<string>();
-        return inheritedDefaultPropertyNames.Any(n => !CaseInsensitiveComparison.Equals(n, name)) && !InheritedMemberNames(type).Contains(name);
+        return inheritedDefaultPropertyNames.Any(n => !CaseInsensitiveComparison.Equals(n, name)) && !InheritedMembersByName(type).Contains(name);
     }
 
     /// <summary>
@@ -69,9 +70,54 @@ internal class VbMemberNames
         IsNonExplicitIndexer(indexer) && indexer.DeclaredAccessibility is not (Accessibility.Private or Accessibility.ProtectedAndInternal);
 
     /// <remarks>
-    /// The name VB declares an explicit implementation under (if no other member has it), e.g. Item1 for IFoo.Item1.
+    /// The name of an explicit implementation before <see cref="ExplicitImplementationNameOf"/> renames it, e.g. Item1 for IFoo.Item1.
     /// </remarks>
     public static string UndottedMemberName(string name) => name.Split('.').Last();
+
+    /// <summary>
+    /// An explicit implementation is declared as a private member, and a VB member hides every member that VB name lookup finds by its name
+    /// (case-insensitively), its own type's and accessible inherited ones. So where another such member has its name, it gets a numbered
+    /// name that none of them has, nor any name declared in its own body (BC30290).
+    /// </summary>
+    /// <remarks>
+    /// Numbered per type, in source order, so that every document of the type (a partial type, or a type converted again) gets the same names.
+    /// </remarks>
+    public string ExplicitImplementationNameOf(ISymbol member)
+    {
+        var type = member.ContainingType;
+        if (!_renamedExplicitImplementations.TryGetValue(type, out var renamed)) {
+            renamed = RenameClashingExplicitImplementations(type);
+            _renamedExplicitImplementations.Add(type, renamed);
+        }
+        return renamed.TryGetValue(member, out var name) ? name : UndottedNameOf(member);
+    }
+
+    private IReadOnlyDictionary<ISymbol, string> RenameClashingExplicitImplementations(INamedTypeSymbol type)
+    {
+        var ownMembers = type.GetMembers().Where(m => m is not IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor }).ToArray();
+        var namesFoundByLookup = ownMembers.Select(UndottedNameOf).Concat(InheritedMembersByName(type).SelectMany(g => g.Select(_ => g.Key)))
+            .ToLookup(n => n, CaseInsensitiveComparison.Comparer);
+        var takenNames = new HashSet<string>(namesFoundByLookup.Select(g => g.Key), CaseInsensitiveComparison.Comparer);
+        var renamed = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
+        var explicitImplementations = ownMembers
+            .Where(m => m.ExplicitInterfaceImplementations().Any() && m is not IMethodSymbol { AssociatedSymbol: not null })
+            .OrderBy(m => m.Locations.FirstOrDefault()?.SourceTree?.FilePath, StringComparer.Ordinal)
+            .ThenBy(m => m.Locations.FirstOrDefault()?.SourceSpan.Start);
+        foreach (var member in explicitImplementations) {
+            var name = UndottedNameOf(member);
+            if (namesFoundByLookup[name].Count() < 2) continue;
+            var namesInBody = new HashSet<string>(NamesInDeclaration(member), CaseInsensitiveComparison.Comparer);
+            var uniqueName = NameGenerator.Generic.GenerateUniqueName(name, n => !takenNames.Contains(n) && !namesInBody.Contains(n));
+            takenNames.Add(uniqueName);
+            renamed.Add(member, uniqueName);
+        }
+        return renamed;
+    }
+
+    private static IEnumerable<string> NamesInDeclaration(ISymbol member) =>
+        member.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax().DescendantTokens())
+            .Where(t => t.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.IdentifierToken)
+            .Select(t => t.ValueText);
 
     /// <remarks>
     /// An indexer goes by its VB name, so that an explicit implementation of one is told apart from the type's other indexers
@@ -154,23 +200,27 @@ internal class VbMemberNames
         if (!_nonDefaultIndexerNames.TryGetValue(type, out var name)) {
             var defaultPropertyName = IndexerNameOf(type);
             var takenNames = new HashSet<string>(type.GetMembers().Where(m => m is not IPropertySymbol { IsIndexer: true }).Select(m => UndottedMemberName(m.Name))
-                .Append(defaultPropertyName).Concat(InheritedMemberNames(type)), CaseInsensitiveComparison.Comparer);
+                .Append(defaultPropertyName).Concat(InheritedMembersByName(type).Select(g => g.Key)), CaseInsensitiveComparison.Comparer);
             name = NameGenerator.Generic.GenerateUniqueName(defaultPropertyName, n => !takenNames.Contains(n));
             _nonDefaultIndexerNames.Add(type, name);
         }
         return name;
     }
 
-    private ISet<string> InheritedMemberNames(INamedTypeSymbol type)
+    /// <summary>
+    /// The inherited members VB name lookup can find from inside the type, by their VB name: those accessible there,
+    /// from its base classes, or for an interface from all its base interfaces.
+    /// </summary>
+    public ILookup<string, ISymbol> InheritedMembersByName(INamedTypeSymbol type)
     {
-        if (!_inheritedMemberNames.TryGetValue(type, out var names)) {
+        if (!_inheritedMembers.TryGetValue(type, out var members)) {
             IEnumerable<INamedTypeSymbol> inheritedTypes = type.TypeKind == TypeKind.Interface ? type.AllInterfaces : type.GetBaseTypes();
-            names = new HashSet<string>(inheritedTypes.SelectMany(t => t.GetMembers())
+            members = inheritedTypes.SelectMany(t => t.GetMembers())
                 .Where(m => !m.IsImplicitlyDeclared && _compilation.IsSymbolAccessibleWithin(m, type))
-                .Select(Of), CaseInsensitiveComparison.Comparer);
-            _inheritedMemberNames.Add(type, names);
+                .ToLookup(Of, CaseInsensitiveComparison.Comparer);
+            _inheritedMembers.Add(type, members);
         }
-        return names;
+        return members;
     }
 
     private static IReadOnlyCollection<string> DistinctNames(IEnumerable<string> names) => names.Distinct(CaseInsensitiveComparison.Comparer).ToArray();

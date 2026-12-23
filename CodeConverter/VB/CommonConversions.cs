@@ -53,7 +53,7 @@ internal class CommonConversions
             var convertedBody = expressionBody.Expression.Accept(_nodesVisitor);
             if (convertedBody is ExpressionSyntax convertedBodyExpression) {
                 convertedBody = hasReturnType ? SyntaxFactory.ReturnStatement(convertedBodyExpression)
-                    : SyntaxFactory.ExpressionStatement(convertedBodyExpression);
+                    : MethodBodyExecutableStatementVisitor.WrapRootExpression(convertedBodyExpression);
             }
 
             return SyntaxFactory.SingletonList((StatementSyntax)convertedBody);

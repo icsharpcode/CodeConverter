@@ -53,8 +53,6 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private readonly CSharpHelperMethodDefinition _cSharpHelperMethodDefinition;
     private readonly CommonConversions _commonConversions;
     private readonly NativeIntegerOperators _nativeIntegerOperators;
-    private readonly HashSet<string> _addedNames = new();
-    private readonly Dictionary<INamedTypeSymbol, ILookup<string, ISymbol>> _inheritedOverloadableMembers = new(SymbolEqualityComparer.Default);
     private readonly VbMemberNames _vbMemberNames;
 
     private int _placeholder = 1;
@@ -592,24 +590,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     /// <remarks>Compares the names VB declares: an indexer is "this[]" in C#.</remarks>
     private bool HasAccessibleInheritedNamesake(ISymbol member) =>
-        GetAccessibleInheritedOverloadableMembers(member.ContainingType)[_vbMemberNames.Of(member)].Any(m => m.Kind == member.Kind);
-
-    /// <remarks>Cached per type, so a type with many members reads its base types once.</remarks>
-    private ILookup<string, ISymbol> GetAccessibleInheritedOverloadableMembers(INamedTypeSymbol type)
-    {
-        if (!_inheritedOverloadableMembers.TryGetValue(type, out var members)) {
-            IEnumerable<INamedTypeSymbol> inheritedTypes = type.TypeKind == TypeKind.Interface ? type.AllInterfaces : type.GetBaseTypes();
-            members = inheritedTypes
-                .SelectMany(t => t.GetMembers())
-                .Where(m => IsOverloadable(m) && _semanticModel.Compilation.IsSymbolAccessibleWithin(m, type))
-                .ToLookup(_vbMemberNames.Of, CaseInsensitiveComparison.Comparer);
-            _inheritedOverloadableMembers.Add(type, members);
-        }
-        return members;
-    }
+        _vbMemberNames.InheritedMembersByName(member.ContainingType)[_vbMemberNames.Of(member)].Any(m => m.Kind == member.Kind && IsOverloadable(m));
 
     /// <remarks>
-    /// PERF: Computational complexity high due to starting with all members and narrowing down
+    /// PERF: for a member that isn't an explicit implementation, every member of every base type and interface is scanned
     /// </remarks>
     private ImplementsClauseSyntax CreateImplementsClauseSyntaxOrNull(ISymbol memberInfo, ref SyntaxToken id)
     {
@@ -617,12 +601,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var explicitImplementors = memberInfo.ExplicitInterfaceImplementations();
         if (explicitImplementors.Any()) {
             //https://github.com/icsharpcode/CodeConverter/issues/492
-#pragma warning disable RS1024 // Compare symbols correctly - analyzer bug, I'm using a string not the default ambiguous comparer
-            var memberNames = memberInfo.ContainingType.GetMembers().ToLookup(_vbMemberNames.UndottedNameOf, StringComparer.OrdinalIgnoreCase);
-#pragma warning restore RS1024 // Compare symbols correctly
-            string explicitMemberName = _vbMemberNames.UndottedNameOf(memberInfo);
-            var hasDuplicateNames = memberNames[explicitMemberName].Count() > 1;
-            if (hasDuplicateNames) id = SyntaxFactory.Identifier(NameGenerator.Generic.GenerateUniqueName(explicitMemberName, n => !memberNames.Contains(n) && _addedNames.Add(n)));
+            id = WithName(id, _vbMemberNames.ExplicitImplementationNameOf(memberInfo));
         } else {
             var containingType = memberInfo.ContainingType;
             var baseClassesAndInterfaces = containingType.GetAllBaseClassesAndInterfaces(true);
@@ -695,13 +674,12 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private static SyntaxTokenList WithShadowsInsteadOfOverloads(SyntaxTokenList modifiers) =>
         SyntaxFactory.TokenList(modifiers.Where(m => !m.IsKind(SyntaxKind.OverloadsKeyword))).Add(SyntaxFactory.Token(SyntaxKind.ShadowsKeyword));
 
-    private SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer)
-    {
-        if (indexer == null) return id;
-        var name = _vbMemberNames.Of(indexer);
-        if (name == id.ValueText) return id;
-        return id.CopyAnnotationsTo(CommonConversions.IdentifierEscapedIfKeyword(name).WithLeadingTrivia(id.LeadingTrivia).WithTrailingTrivia(id.TrailingTrivia));
-    }
+    private SyntaxToken WithIndexerName(SyntaxToken id, IPropertySymbol indexer) =>
+        indexer == null ? id : WithName(id, _vbMemberNames.Of(indexer));
+
+    private static SyntaxToken WithName(SyntaxToken id, string name) =>
+        name == id.ValueText ? id
+            : id.CopyAnnotationsTo(CommonConversions.IdentifierEscapedIfKeyword(name).WithLeadingTrivia(id.LeadingTrivia).WithTrailingTrivia(id.TrailingTrivia));
 
     /// <remarks>
     /// The implementing indexer's own name can differ from the interface indexer's.
@@ -815,13 +793,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 .WithAsClause(SyntaxFactory.SimpleAsClause(GetTypeSyntax(x.Type)))
         );
         var csEventFieldIdentifier = node.AccessorList?.Accessors
-            .SelectMany(x => x.Body.Statements)
-            .OfType<CSSyntax.ExpressionStatementSyntax>()
-            .Where(x => x.Expression != null)
-            .Select(x => x.Expression)
+            .SelectMany(AccessorExpressions)
             .OfType<CSSyntax.AssignmentExpressionSyntax>()
-            .SelectMany(x => x.Left.DescendantNodesAndSelf().OfType<CSSyntax.IdentifierNameSyntax>())
-            .FirstOrDefault();
+            .Select(x => MemberOfThisTypeOrNull(x.Left, declaredSymbol?.ContainingType))
+            .FirstOrDefault(x => x != null && IsRaisableFrom(_semanticModel.GetSymbolInfo(x).Symbol, declaredSymbol));
         var eventFieldIdentifier = (IdentifierNameSyntax)csEventFieldIdentifier?.Accept(TriviaConvertingVisitor, false);
 
         var raiseEventAccessor = SyntaxFactory.RaiseEventAccessorBlock(
@@ -868,10 +843,38 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         return SyntaxFactory.EventBlock(stmt, SyntaxFactory.List(accessors));
     }
 
+    /// <summary>
+    /// The accessor may also assign locals and unrelated members (a counter), only one holding the event's delegate can be raised.
+    /// VB only raises an event declared in the same type (BC30029), so a RaiseEvent accessor can't forward to an inherited event.
+    /// </summary>
+    private static bool IsRaisableFrom(ISymbol assigned, ISymbol declaredEvent) => declaredEvent is IEventSymbol { Type: var delegateType } && assigned switch {
+        IEventSymbol e => SymbolEqualityComparer.Default.Equals(e.ContainingType, declaredEvent.ContainingType) && SymbolEqualityComparer.Default.Equals(e.Type, delegateType),
+        IFieldSymbol f => SymbolEqualityComparer.Default.Equals(f.Type, delegateType),
+        IPropertySymbol p => SymbolEqualityComparer.Default.Equals(p.Type, delegateType),
+        _ => false
+    };
+
+    /// <remarks>
+    /// The RaiseEvent accessor raises the member on Me (or the type's shared one), so a member of another object can't be forwarded to.
+    /// </remarks>
+    private CSSyntax.IdentifierNameSyntax MemberOfThisTypeOrNull(CSSyntax.ExpressionSyntax assigned, INamedTypeSymbol thisType) =>
+        assigned switch {
+            CSSyntax.IdentifierNameSyntax name => name,
+            CSSyntax.MemberAccessExpressionSyntax { Expression: CSSyntax.ThisExpressionSyntax, Name: CSSyntax.IdentifierNameSyntax name } => name,
+            CSSyntax.MemberAccessExpressionSyntax { Name: CSSyntax.IdentifierNameSyntax name } memberAccess
+                when _semanticModel.GetSymbolInfo(memberAccess.Expression).Symbol is ITypeSymbol type && thisType.InheritsFromOrEquals(type) => name,
+            _ => null
+        };
+
+    private static IEnumerable<CSSyntax.ExpressionSyntax> AccessorExpressions(CSSyntax.AccessorDeclarationSyntax accessor) =>
+        accessor.ExpressionBody != null
+            ? accessor.ExpressionBody.Expression.Yield()
+            : accessor.Body?.Statements.OfType<CSSyntax.ExpressionStatementSyntax>().Select(s => s.Expression) ?? Enumerable.Empty<CSSyntax.ExpressionSyntax>();
+
     public override VisualBasicSyntaxNode VisitEventFieldDeclaration(CSSyntax.EventFieldDeclarationSyntax node)
     {
         var decl = node.Declaration.Variables.Single();
-        var id = SyntaxFactory.Identifier(decl.Identifier.ValueText, SyntaxFacts.IsKeywordKind(decl.Identifier.Kind()), decl.Identifier.GetIdentifierText(), TypeCharacter.None);
+        var id = _commonConversions.ConvertIdentifier(decl.Identifier);
         ConvertAndSplitAttributes(node.AttributeLists, out SyntaxList<AttributeListSyntax> attributes, out SyntaxList<AttributeListSyntax> returnAttributes);
         var declaredSymbol = _semanticModel.GetDeclaredSymbol(decl);
         var implementsClauseSyntaxOrNull = declaredSymbol == null ? null : CreateImplementsClauseSyntaxOrNull(declaredSymbol, ref id);
@@ -1181,15 +1184,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var left = (ExpressionSyntax)node.Left.Accept(TriviaConvertingVisitor);
         var right = (ExpressionSyntax)node.Right.Accept(TriviaConvertingVisitor);
         if (IsReturnValueDiscarded(node)) {
-            if (_semanticModel.GetTypeInfo(node.Right).ConvertedType.IsDelegateType()) {
+            if (_semanticModel.GetTypeInfo(node.Right).ConvertedType.IsDelegateType() && node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken, CS.SyntaxKind.MinusEqualsToken)) {
                 if (_semanticModel.GetSymbolInfo(node.Left).Symbol?.Kind != SymbolKind.Event) {
-                    var kind = node.GetAncestor<CSSyntax.AccessorDeclarationSyntax>()?.Kind();
-                    if (kind != null && (kind.Value == CS.SyntaxKind.AddAccessorDeclaration || kind.Value == CS.SyntaxKind.RemoveAccessorDeclaration)) {
-                        var methodName = kind.Value == CS.SyntaxKind.AddAccessorDeclaration ? "Combine" : "Remove";
-                        var delegateMethod = MemberAccess("[Delegate]", methodName);
-                        var invokeDelegateMethod = SyntaxFactory.InvocationExpression(delegateMethod, ExpressionSyntaxExtensions.CreateArgList(left, right));
-                        return SyntaxFactory.SimpleAssignmentStatement(left, invokeDelegateMethod);
-                    }
+                    if (CanCombineDelegates(node)) return CombineDelegates(node, left, right);
                 } else {
                     if (node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken)) {
                         return SyntaxFactory.AddHandlerStatement(left, right);
@@ -1217,6 +1214,31 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             return SyntaxFactory.NamedFieldInitializer((IdentifierNameSyntax)left, right);
         }
         return CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node));
+    }
+
+    /// <remarks>
+    /// VB has no operator for this (BC30452), and Delegate.Combine evaluates the assigned expression twice. So outside an event accessor,
+    /// one that may have side effects is left as an operator for the user to resolve, as is one whose value a lambda returns.
+    /// A property getter is assumed to have none, so that Settings.Current.Changed += handler is converted.
+    /// </remarks>
+    private bool CanCombineDelegates(CSSyntax.AssignmentExpressionSyntax node)
+    {
+        if (node.GetAncestor<CSSyntax.AccessorDeclarationSyntax>() is { } accessor && accessor.IsKind(CS.SyntaxKind.AddAccessorDeclaration, CS.SyntaxKind.RemoveAccessorDeclaration)) return true;
+        return _semanticModel.GetTypeInfo(node.Left).Type.IsDelegateType() &&
+            !(node.Parent is CSSyntax.SimpleLambdaExpressionSyntax lambda && !_commonConversions.ReturnsVoid(lambda)) &&
+            node.Left.DescendantNodesAndSelf().All(n => n is CSSyntax.SimpleNameSyntax or CSSyntax.MemberAccessExpressionSyntax or CSSyntax.InstanceExpressionSyntax
+                or CSSyntax.ElementAccessExpressionSyntax or CSSyntax.BracketedArgumentListSyntax or CSSyntax.ArgumentSyntax or CSSyntax.LiteralExpressionSyntax or CSSyntax.TypeSyntax or CSSyntax.TypeArgumentListSyntax);
+    }
+
+    private StatementSyntax CombineDelegates(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
+    {
+        // A lambda or AddressOf has no type of its own, so converting it to a parameter of type Delegate fails or creates another delegate type
+        var untyped = right.SkipIntoParens() is CTypeExpressionSyntax cast ? cast.Expression.SkipIntoParens() : right.SkipIntoParens();
+        if (untyped is Microsoft.CodeAnalysis.VisualBasic.Syntax.LambdaExpressionSyntax || untyped.IsKind(SyntaxKind.AddressOfExpression)) {
+            right = SyntaxFactory.ObjectCreationExpression(default, GetTypeSyntax(_semanticModel.GetTypeInfo(node.Right).ConvertedType), ExpressionSyntaxExtensions.CreateArgList(untyped), null);
+        }
+        var delegateMethod = MemberAccess("[Delegate]", node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken) ? "Combine" : "Remove");
+        return SyntaxFactory.SimpleAssignmentStatement(left, SyntaxFactory.InvocationExpression(delegateMethod, ExpressionSyntaxExtensions.CreateArgList(left, right)));
     }
 
     private static MemberAccessExpressionSyntax MemberAccess(params string[] nameParts)
@@ -1288,7 +1310,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                node.Parent is CSSyntax.ExpressionStatementSyntax ||
                node.Parent is CSSyntax.SimpleLambdaExpressionSyntax ||
                node.Parent is CSSyntax.ForStatementSyntax ||
-               node.Parent.IsParentKind(CS.SyntaxKind.SetAccessorDeclaration);
+               node.Parent is CSSyntax.ArrowExpressionClauseSyntax { Parent: var member } && _semanticModel.GetDeclaredSymbol(member) is IMethodSymbol { ReturnsVoid: true };
     }
 
     private AssignmentStatementSyntax MakeAssignmentStatement(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
