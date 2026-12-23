@@ -1649,7 +1649,7 @@ BC30451: 'RegexOptions' is not declared. It may be inaccessible due to its prote
             Console.ReadKey();
         }
     }", @"Friend Class GotoTest1
-    Private Shared Sub Main()
+    Friend Shared Sub Main()
         Dim x = 200, y = 4
         Dim count = 0
         Dim array = New String(x - 1, y - 1) {}
