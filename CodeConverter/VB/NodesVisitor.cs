@@ -1183,6 +1183,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         var left = (ExpressionSyntax)node.Left.Accept(TriviaConvertingVisitor);
         var right = (ExpressionSyntax)node.Right.Accept(TriviaConvertingVisitor);
+        if (node.IsKind(CS.SyntaxKind.CoalesceAssignmentExpression)) {
+            return ConvertCoalesceAssignment(node, left, right);
+        }
         if (IsReturnValueDiscarded(node)) {
             if (_semanticModel.GetTypeInfo(node.Right).ConvertedType.IsDelegateType() && node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken, CS.SyntaxKind.MinusEqualsToken)) {
                 if (_semanticModel.GetSymbolInfo(node.Left).Symbol?.Kind != SymbolKind.Event) {
@@ -1253,6 +1256,83 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return lhs;
     }
+
+    /// <summary>
+    /// <c>a ??= b</c> evaluates and assigns b only when a is null, and its value is a afterwards
+    /// (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-coalescing-operator); VB has no such operator.
+    /// The VB form reads the target twice, so a target whose evaluation could have side effects is not supported.
+    /// </summary>
+    private VisualBasicSyntaxNode ConvertCoalesceAssignment(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
+    {
+        if (!CanEvaluateTwice(node.Left)) {
+            throw new NotSupportedException("A ??= whose target may have side effects is not supported");
+        }
+        if (IsCoalesceAssignmentValueDiscarded(node)) {
+            return SyntaxFactory.SingleLineIfStatement(
+                SyntaxFactory.IsExpression(left, VisualBasicSyntaxFactory.NothingExpression),
+                SyntaxFactory.SingletonList<StatementSyntax>(SyntaxFactory.SimpleAssignmentStatement(left, right)),
+                null);
+        }
+        if (!IsVariable(node.Left)) {
+            throw new NotSupportedException("A ??= on a property or indexer whose value is used is not supported");
+        }
+        ExpressionSyntax assigned = CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node));
+        if (IsNullableValueTypeUnwrapped(node)) {
+            assigned = SyntaxFactory.SimpleMemberAccessExpression(assigned, SyntaxFactory.IdentifierName(nameof(Nullable<int>.Value)));
+        }
+        return SyntaxFactory.BinaryConditionalExpression(left, assigned);
+    }
+
+    private bool IsCoalesceAssignmentValueDiscarded(CSSyntax.AssignmentExpressionSyntax node) =>
+        node.Parent switch {
+            CSSyntax.AnonymousFunctionExpressionSyntax lambda => _semanticModel.GetSymbolInfo(lambda).Symbol is IMethodSymbol function && CommonConversions.ReturnsNoValue(function),
+            CSSyntax.ArrowExpressionClauseSyntax arrow => _semanticModel.GetDeclaredSymbol(arrow.Parent) is IMethodSymbol member && CommonConversions.ReturnsNoValue(member),
+            _ => IsReturnValueDiscarded(node)
+        };
+
+    /// <remarks>
+    /// With a nullable value type target and a value of its underlying type, C# gives the underlying type (e.g. int for an int? target),
+    /// while VB's If would give the nullable type.
+    /// </remarks>
+    private bool IsNullableValueTypeUnwrapped(CSSyntax.AssignmentExpressionSyntax node) =>
+        _semanticModel.GetTypeInfo(node.Left).Type.IsNullable() && _semanticModel.GetTypeInfo(node).Type is { } type && !type.IsNullable();
+
+    /// <summary>
+    /// The same location without side effects: locals, parameters, fields, types, this and base along the way,
+    /// a property only as the accessed member, and constant or local indices.
+    /// </summary>
+    private bool CanEvaluateTwice(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => CanEvaluateTwice(parenthesized.Expression),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => IsRepeatableReceiver(elementAccess.Expression)
+                && elementAccess.ArgumentList.Arguments.All(a => _semanticModel.GetConstantValue(a.Expression).HasValue || SymbolOf(a.Expression) is ILocalSymbol or IParameterSymbol),
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol or IPropertySymbol,
+            CSSyntax.SimpleNameSyntax => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol,
+            _ => false
+        };
+
+    /// <remarks>
+    /// The value form passes the target ByRef after reading it, and VB reads a property passed ByRef once more,
+    /// so only a variable keeps C#'s single read.
+    /// </remarks>
+    private bool IsVariable(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => IsVariable(parenthesized.Expression),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => _semanticModel.GetTypeInfo(elementAccess.Expression).Type is IArrayTypeSymbol,
+            _ => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol
+        };
+
+    private bool IsRepeatableReceiver(CSSyntax.ExpressionSyntax receiver) =>
+        receiver switch {
+            CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax or CSSyntax.PredefinedTypeSyntax => true,
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => IsRepeatableReceiver(parenthesized.Expression),
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => SymbolOf(memberAccess) is INamespaceOrTypeSymbol
+                || IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol,
+            CSSyntax.NameSyntax name => SymbolOf(name) is ILocalSymbol or IParameterSymbol or IFieldSymbol or INamespaceOrTypeSymbol,
+            _ => false
+        };
+
+    private ISymbol SymbolOf(CSSyntax.ExpressionSyntax expression) => _semanticModel.GetSymbolInfo(expression).Symbol;
 
     private ExpressionSyntax CreateInlineAssignmentExpression(ExpressionSyntax left, ExpressionSyntax right, INamedTypeSymbol containingType)
     {
