@@ -2972,6 +2972,47 @@ BC33101: Type 'Missing' must be a value type or a type argument constrained to '
     }
 
     [Fact]
+    public async Task OverridesAndExplicitImplementationsRepeatTypeParameterConstraintsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+public interface IFactory {
+    T Create<T>() where T : struct;
+}
+public abstract class Factory {
+    public abstract TItem Make<TItem, TKey>() where TItem : class, IComparable<TKey>, new() where TKey : TItem;
+    public virtual void Use<T>(T? value) where T : struct { }
+}
+public class Derived : Factory, IFactory {
+    public override TValue Make<TValue, TOther>() { return new TValue(); }
+    public override void Use<T>(T? value) where T : struct { }
+    T IFactory.Create<T>() { return default; }
+}", @"Imports System
+
+Public Interface IFactory
+    Function Create(Of T As Structure)() As T
+End Interface
+
+Public MustInherit Class Factory
+    Public MustOverride Function Make(Of TItem As {Class, IComparable(Of TKey), New}, TKey As TItem)() As TItem
+    Public Overridable Sub Use(Of T As Structure)(value As T?)
+    End Sub
+End Class
+
+Public Class Derived
+    Inherits Factory
+    Implements IFactory
+    Public Overrides Function Make(Of TValue As {Class, IComparable(Of TOther), New}, TOther As TValue)() As TValue
+        Return New TValue()
+    End Function
+    Public Overrides Sub Use(Of T As Structure)(value As T?)
+    End Sub
+    Private Function Create(Of T As Structure)() As T Implements IFactory.Create
+        Return Nothing
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task TestNullableOnlyGenericConstraintsAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
