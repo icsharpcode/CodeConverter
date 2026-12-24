@@ -13,6 +13,97 @@ Public Class StringEqualityTests
     End Sub
 
     <Fact>
+    Public Sub VisualBasicSelectCaseComparesStringRanges()
+        Dim record = ""
+        For Each name In {"A", "Bob", "K", "Kb", "bob", "z", "", Nothing}
+            Select Case name
+                Case "A" To "K"
+                    record &= "1"
+                Case Is > "a", Is <= nullString
+                    record &= "2"
+                Case Else
+                    record &= "0"
+            End Select
+        Next
+        Assert.Equal("11102222", record)
+    End Sub
+
+    <Fact>
+    Public Sub VisualBasicSelectCaseIsComparesOriginalString()
+        Dim record = ""
+        Dim letter = "A"c, text = "A"
+        For Each name In {"A", "a", "b", "", ChrW(0).ToString(), nullString}
+            Select Case name
+                Case Is = letter : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is <> letter : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is = text : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is <> text : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is = Nothing : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is = nullString : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is <> "" : record &= "1 "
+                Case Else : record &= "0 "
+            End Select
+        Next
+        Assert.Equal("1010001 0101001 0101001 0101110 0101001 0101110 ", record)
+    End Sub
+
+    <Fact>
+    Public Sub VisualBasicSelectCaseComparesOriginalString()
+        Dim record = ""
+        Dim letter = "b"c, nul = ChrW(0)
+        For Each name In {"A", "a", "K", "b", "z", "", ChrW(0).ToString(), nullString}
+            Select Case name
+                Case Is = "A", Is > "M" : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is <> "A", Is > "M" : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is = "A", "Z" To "ZZ" : record &= "1"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case Is < nul.ToString() : record &= "1"
+                Case Is <= nul : record &= "2"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case "K" : record &= "1"
+                Case letter : record &= "2"
+                Case nul : record &= "3"
+                Case "" : record &= "4"
+                Case Else : record &= "0"
+            End Select
+            Select Case name
+                Case nul To letter : record &= "1 "
+                Case Nothing : record &= "2 "
+                Case Else : record &= "0 "
+            End Select
+        Next
+        Assert.Equal("101001 110001 010011 110021 110000 010142 010231 010142 ", record)
+    End Sub
+
+    <Fact>
     Public Sub TestChrIsCodePageAwareInVB()
         Dim someValue = Chr(148)
         Assert.Equal(148, Strings.Asc(someValue))

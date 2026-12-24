@@ -1106,6 +1106,53 @@ internal partial class TestClass
     }
 
     [Fact]
+    public async Task SelectCaseComparesOriginalStringAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Public Class TestClass
+    Shared Function Shelf(name As String, last As String, letter As Char, limit As Object) As String
+        Select Case name
+            Case ""A1"", ""B""c, 3
+                Return ""fixed""
+            Case ""A"" To ""K"", Is = last
+                Return ""left""
+            Case letter, """", Is > limit
+                Return ""other""
+            Case Is < ""S"", Is >= last
+                Return ""right""
+            Case Else
+                Return ""unknown""
+        End Select
+    End Function
+End Class", @"using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
+
+public partial class TestClass
+{
+    public static string Shelf(string name, string last, char letter, object limit)
+    {
+        switch (name)
+        {
+            case ""A1"":
+            case ""B"":
+            case ""3"":
+                return ""fixed"";
+            case var @case when Operators.CompareString(""A"", @case, false) <= 0 && Operators.CompareString(@case, ""K"", false) <= 0:
+            case var case1 when Operators.CompareString(case1, last, false) == 0:
+                return ""left"";
+            case var case2 when Operators.CompareString(case2, Conversions.ToString(letter), false) == 0:
+            case var case3 when Operators.CompareString(case3, """", false) == 0:
+            case var case4 when Operators.ConditionalCompareObjectGreater(case4, limit, false):
+                return ""other"";
+            case var case5 when Operators.CompareString(case5, ""S"", false) < 0:
+            case var case6 when Operators.CompareString(case6, last, false) >= 0:
+                return ""right"";
+            default:
+                return ""unknown"";
+        }
+    }
+}");
+    }
+
+    [Fact]
     public async Task SelectCaseWithExpressionAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Public Class TestClass

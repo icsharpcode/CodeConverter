@@ -1373,22 +1373,21 @@ Class CharTestClass
             Case ""b""c
         End Select
     End Sub
-End Class", @"
+End Class", @"using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
+
 internal partial class CharTestClass
 {
     private void Q()
     {
         switch (""a"")
         {
-            case var @case when ""x"" <= @case && @case <= ""y"":
+            case var @case when Operators.CompareString(""x"", @case, false) <= 0 && Operators.CompareString(@case, ""y"", false) <= 0:
                 break;
             case ""b"":
                 break;
         }
     }
-}
-1 target compilation errors:
-CS0019: Operator '<=' cannot be applied to operands of type 'string' and 'string'");
+}");
     }
 
     [Fact]
