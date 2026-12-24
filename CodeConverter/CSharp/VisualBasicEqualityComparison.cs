@@ -286,6 +286,16 @@ internal class VisualBasicEqualityComparison
         return (csLeft, csRight);
     }
 
+    /// <summary>
+    /// C# has no relational operators for strings, so this calls the method the VB compiler uses, which respects Option Compare and finds null equal to "".
+    /// </summary>
+    public ExpressionSyntax GetStringComparison(SyntaxKind comparisonExpressionKind, ExpressionSyntax lhs, ExpressionSyntax rhs)
+    {
+        var compareStringMethod = new KnownMethod("Microsoft.VisualBasic.CompilerServices", nameof(Operators), nameof(Operators.CompareString));
+        var compareString = compareStringMethod.Invoke(ExtraUsingDirectives, lhs, rhs, OptionCompareTextCaseInsensitiveBoolExpression);
+        return SyntaxFactory.BinaryExpression(comparisonExpressionKind, compareString, LiteralConversions.GetLiteralExpression(0));
+    }
+
     public ExpressionSyntax GetFullExpressionForVbObjectComparison(ExpressionSyntax lhs, ExpressionSyntax rhs, ComparisonKind comparisonKind, bool negate = false)
     {
         ExtraUsingDirectives.Add("Microsoft.VisualBasic.CompilerServices");
