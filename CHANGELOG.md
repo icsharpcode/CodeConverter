@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Convert parameter defaults, enum member values and attribute arguments to their declared type as C# constants, including Decimal and Object defaults
 * Evaluate a For loop's From, To and Step once, in VB's order
 * Concatenate Nullable, enum and Date operands with `&`/`&=` as VB does
+* Compare a Char with a String without a compile error, `c = ","` becomes `c == ','` and `c = text` becomes `c.ToString() == text`
 * Keep generated local names clear of locals in block headers and sibling scopes
 
 ### C# -> VB

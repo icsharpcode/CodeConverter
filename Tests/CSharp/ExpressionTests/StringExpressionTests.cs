@@ -646,4 +646,71 @@ internal partial class TestClass
     }
 }");
     }
+
+    [Fact]
+    public async Task CharEqualityNonEmptyStringAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Imports System.Threading.Tasks
+
+Class TestClass
+    Private Sub TestMethod(text As String, other As String)
+        For Each c As Char In text
+            Dim isComma = c = "",""
+            Dim isNotQuote = """""""" <> c
+            Dim isLongText = c = ""ab""
+            Dim isOther = c = other
+            Dim isFirst = text = c
+            Dim isDash = text = ""-""c
+            Dim isUnset = c = Nothing
+        Next
+    End Sub
+
+    Private Async Function StartsWithAsync(first As Task(Of Char), other As String) As Task(Of Boolean)
+        Return Await first = other
+    End Function
+End Class", @"using System.Threading.Tasks;
+
+internal partial class TestClass
+{
+    private void TestMethod(string text, string other)
+    {
+        foreach (char c in text)
+        {
+            bool isComma = c == ',';
+            bool isNotQuote = '""' != c;
+            bool isLongText = c.ToString() == ""ab"";
+            bool isOther = c.ToString() == other;
+            bool isFirst = text == c.ToString();
+            bool isDash = text == '-'.ToString();
+            bool isUnset = c == default(char);
+        }
+    }
+
+    private async Task<bool> StartsWithAsync(Task<char> first, string other)
+    {
+        return (await first).ToString() == other;
+    }
+}");
+    }
+
+    [Fact]
+    public async Task CharEqualityCompareTextAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Option Compare Text
+Class TestClass
+    Private Sub TestMethod(c As Char, text As String)
+        If c = ""x"" OrElse text <> c Then Throw New Exception()
+    End Sub
+End Class", @"using System;
+using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
+
+internal partial class TestClass
+{
+    private void TestMethod(char c, string text)
+    {
+        if (Operators.CompareString(c.ToString(), ""x"", true) == 0 || Operators.CompareString(text, c.ToString(), true) != 0)
+            throw new Exception();
+    }
+}");
+    }
 }
