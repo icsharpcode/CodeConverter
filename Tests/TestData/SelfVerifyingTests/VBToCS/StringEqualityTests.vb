@@ -30,6 +30,19 @@ Public Class StringEqualityTests
         Assert.True(New Char() {} = New Char() {}, "Char arrays should be compared as strings because that's what happens in VB")
     End Sub
 
+    <Fact>
+    Public Sub VisualBasicEqualityOfCharAndString()
+        Dim record = ""
+        For Each c In "aA" & ChrW(0)
+            For Each other In {"a", "ab", "", nullString}
+                record &= If(c = other, "1", "0") & If(other = c, "1", "0") & If(c <> other, "1", "0") & If(other <> c, "1", "0")
+                record &= If(If(other Is Nothing, c, "x"c) = other, "1 ", "0 ")
+            Next
+            record &= If(c = "a", "1", "0") & If("a" <> c, "1", "0") & If(c = "ab", "1", "0") & If(c = Nothing, "1", "0") & "/"
+        Next
+        Assert.Equal("11000 00110 00110 00110 1000/00110 00110 00110 00110 0100/00110 00110 00110 00110 0101/", record)
+    End Sub
+
     Private nullObject As Object = Nothing
     Private nullString As String = Nothing
     Private emptyStringObject As Object = ""

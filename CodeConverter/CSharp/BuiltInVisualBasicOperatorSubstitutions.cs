@@ -154,6 +154,20 @@ internal static class VbOperatorConversion
             return null;
         }
 
+        /// <summary>
+        /// Text comparison ignores a NUL character, so it finds the String of a NUL Char equal to "", but VB doesn't find it equal to Nothing.
+        /// Only VB's own comparison of the original operand keeps that difference.
+        /// </summary>
+        private bool ComparesCharAsText(VBSyntax.BinaryExpressionSyntax node)
+        {
+            if (!_visualBasicEqualityComparison.OptionCompareTextCaseInsensitive) return false;
+            var leftType = _semanticModel.GetTypeInfo(node.Left);
+            var rightType = _semanticModel.GetTypeInfo(node.Right);
+            return leftType.ConvertedType.IsStringType() && rightType.ConvertedType.IsStringType()
+                && (leftType.Type?.SpecialType == SpecialType.System_Char || rightType.Type?.SpecialType == SpecialType.System_Char)
+                && !_visualBasicEqualityComparison.IsNothingOrEmpty(node.Left) && !_visualBasicEqualityComparison.IsNothingOrEmpty(node.Right);
+        }
+
         private async Task<ExpressionSyntax> ConvertToStringComparisonOperatorAsync(VBSyntax.BinaryExpressionSyntax node, SyntaxKind expressionKind)
         {
             var (lhs, rhs) = await AcceptSidesAsync(node);
@@ -226,6 +240,8 @@ internal static class VbOperatorConversion
                     } else if (nodeType.IsBooleanType()) {
                         if (leftType.IsObjectType()) {
                             return await ConvertToObjectComparisonOperatorAsync(node, (_compilerServices, _operators, "ConditionalCompareObjectEqual"));
+                        } else if (!inExpressionLambda && ComparesCharAsText(node)) {
+                            return await ConvertToStringComparisonOperatorAsync(node, SyntaxKind.EqualsExpression);
                         } else if (leftType.IsStringType()) {
                             return null; //Handled elsewhere
                         } else if (leftType.IsDecimalType()) {
@@ -246,6 +262,8 @@ internal static class VbOperatorConversion
                     } else if (nodeType.IsBooleanType()) {
                         if (leftType.IsObjectType()) {
                             return await ConvertToObjectComparisonOperatorAsync(node, (_compilerServices, _operators, "ConditionalCompareObjectNotEqual"));
+                        } else if (!inExpressionLambda && ComparesCharAsText(node)) {
+                            return await ConvertToStringComparisonOperatorAsync(node, SyntaxKind.NotEqualsExpression);
                         } else if (leftType.IsStringType()) {
                             return null;  //Handled elsewhere
                         } else if (leftType.IsDecimalType()) {
