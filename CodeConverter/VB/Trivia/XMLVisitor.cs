@@ -121,7 +121,7 @@ internal class XMLVisitor : CS.CSharpSyntaxVisitor<VBasic.VisualBasicSyntaxNode>
     {
         var VBAttributes = new SyntaxList<VBSyntax.XmlNodeSyntax>();
         foreach (CSSyntax.XmlAttributeSyntax a in ListOfAttributes)
-            VBAttributes = VBAttributes.Add((VBSyntax.XmlNodeSyntax)a.Accept(this));
+            VBAttributes = VBAttributes.Add(((VBSyntax.XmlNodeSyntax)a.Accept(this)).WithLeadingTrivia(VisualBasicSyntaxFactory.SpaceTrivia));
         return VBAttributes;
     }
 
@@ -255,7 +255,7 @@ internal class XMLVisitor : CS.CSharpSyntaxVisitor<VBasic.VisualBasicSyntaxNode>
 
         var cref = node.Cref.Accept(this);
         var SyntaxTokens = new SyntaxTokenList();
-        SyntaxTokens = SyntaxTokens.AddRange(cref.DescendantTokens());
+        SyntaxTokens = SyntaxTokens.AddRange(cref.NormalizeWhitespace().DescendantTokens());
         VBSyntax.XmlNodeSyntax Value = VBFactory.XmlString(VisualBasicSyntaxFactory.DoubleQuoteToken, SyntaxTokens, VisualBasicSyntaxFactory.DoubleQuoteToken);
         return VBFactory.XmlAttribute(Name, Value);
     }
