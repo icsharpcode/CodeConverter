@@ -14,6 +14,9 @@ internal class PerScopeState
 
     public static SyntaxAnnotation AdditionalLocalAnnotation = new("CodeConverter.AdditionalLocal");
 
+    /// <summary>Locals that can't keep their VB name where they're declared in C#</summary>
+    public Dictionary<ISymbol, string> RenamedLocals { get; } = new(SymbolEqualityComparer.Default);
+
     private readonly Stack<ScopeState> _hoistedNodesPerScope;
 
     public PerScopeState() =>_hoistedNodesPerScope = new Stack<ScopeState>();
@@ -57,29 +60,6 @@ internal class PerScopeState
         return additionalLocal;
     }
 
-    private readonly VBasic.SyntaxKind[] _loopKinds = {
-        VBasic.SyntaxKind.DoKeyword,
-        VBasic.SyntaxKind.ForKeyword,
-        VBasic.SyntaxKind.WhileKeyword
-    };
-
-    public bool IsInsideLoop()
-    {
-        return _hoistedNodesPerScope.Skip(1).Any(x => _loopKinds.Contains(x.ExitableKind));
-    }
-
-    /// <summary>
-    /// Unlike <see cref="IsInsideLoop"/>, the scope being converted counts: use it once the scope of a statement has been popped, so the innermost scope is the loop's own.
-    /// </summary>
-    public bool IsWithinLoopBody() => _hoistedNodesPerScope.Any(x => _loopKinds.Contains(x.ExitableKind));
-
-    public bool IsWithinNestedLoopBody() => _hoistedNodesPerScope.Count(x => _loopKinds.Contains(x.ExitableKind)) > 1;
-
-    public bool IsInsideNestedLoop()
-    {
-        return _hoistedNodesPerScope.Skip(1).Count(x => _loopKinds.Contains(x.ExitableKind)) > 1;
-    }
-
     public T HoistToTopLevel<T>(T additionalField) where T : IHoistedNode
     {
         _hoistedNodesPerScope.Last().Add(additionalField);
@@ -110,11 +90,6 @@ internal class PerScopeState
     public IReadOnlyCollection<AdditionalDeclaration> GetDeclarations()
     {
         return _hoistedNodesPerScope.Peek().OfType<AdditionalDeclaration>().ToArray();
-    }
-
-    public IReadOnlyCollection<HoistedDefaultInitializedLoopVariable> GetDefaultInitializedLoopVariables()
-    {
-        return _hoistedNodesPerScope.Peek().OfType<HoistedDefaultInitializedLoopVariable>().ToArray();
     }
 
     /// <summary>
@@ -183,26 +158,6 @@ internal class PerScopeState
         var preDeclarations = new List<StatementSyntax>();
         var postAssignments = new List<StatementSyntax>();
         var newNames = new Dictionary<string, string>();
-
-        foreach (var variable in GetDefaultInitializedLoopVariables()) {
-            if (IsInsideLoop()) {
-                if (variable.Nested) {
-                    newNames.Add(variable.OriginalVariableName, variable.Id);
-                }
-                HoistToParent(variable);
-            } else {
-                // The variable comes from the VB scope, only check for conflict with other hoisted definitions
-                string name = NameGenerator.CS.GenerateUniqueVariableName(generatedNames, CommonConversions.CsEscapedIdentifier(variable.OriginalVariableName).Text);
-                if (variable.Nested) {
-                    newNames.Add(variable.Id, name);
-                } else if (name != variable.OriginalVariableName) {
-                    newNames.Add(variable.OriginalVariableName, name);
-                }
-                var decl = CommonConversions.CreateVariableDeclarationAndAssignment(name,
-                    variable.Initializer, variable.Type);
-                preDeclarations.Add(CS.SyntaxFactory.LocalDeclarationStatement(decl));
-            }
-        }
 
         var additionalDeclarationInfo = GetDeclarations();
         foreach (var additionalLocal in additionalDeclarationInfo) {

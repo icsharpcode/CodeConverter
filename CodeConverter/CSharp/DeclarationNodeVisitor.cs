@@ -851,7 +851,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         var attributeList = CS.SyntaxFactory.List(attributes);
         var returnType = await (node.AsClause?.Type).AcceptAsync<TypeSyntax>(_triviaConvertingExpressionVisitor) ?? CS.SyntaxFactory.PredefinedType(CS.SyntaxFactory.Token(CS.SyntaxKind.VoidKeyword));
         var parameterList = await node.ParameterList.AcceptParameterListAsync(_triviaConvertingExpressionVisitor);
-        var methodBodyVisitor = await ConvertMethodBodyStatementsAsync(node, containingBlock.Statements);
+        var methodBodyVisitor = await ConvertMethodBodyStatementsAsync(containingBlock, containingBlock.Statements);
         var body = CS.SyntaxFactory.Block(methodBodyVisitor);
         var modifiers = CommonConversions.ConvertModifiers(node, node.Modifiers, node.GetMemberContext());
 

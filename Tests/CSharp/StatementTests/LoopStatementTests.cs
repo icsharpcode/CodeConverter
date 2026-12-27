@@ -958,6 +958,49 @@ internal partial class GotoTest1
     }
 
     [Fact]
+    public async Task LocalIsDeclaredBeforeLabelJumpedBackToIssue910Async()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Again:
+Dim number As Integer
+number += 1
+If number = 1 Then GoTo Again", @"{
+    var number = default(int);
+Again:
+    ;
+    number += 1;
+    if (number == 1)
+        goto Again;
+}");
+    }
+
+    [Fact]
+    public async Task LocalIsDeclaredBeforeGoToThatSkipsTheLabelJumpedBackToAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Dim tries = 0
+If tries = 0 Then GoTo Check ' Skips Retry, so number must be declared before this
+Retry:
+tries += 1
+Check:
+Dim number As Integer
+number += 1
+If number < 3 Then GoTo Retry", @"{
+    int tries = 0;
+    var number = default(int);
+    if (tries == 0)
+        goto Check; // Skips Retry, so number must be declared before this
+    Retry:
+    ;
+
+    tries += 1;
+Check:
+    ;
+    number += 1;
+    if (number < 3)
+        goto Retry;
+}");
+    }
+
+    [Fact]
     public async Task LoopWithVariableDeclarationInitializedWithDefault_ShouldNotBePulledOutOfTheLoopAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Class TestClass
@@ -1007,9 +1050,9 @@ internal partial class TestClass
 {
     private void TestMethod()
     {
-        int b = default;
-        int c = default;
-        long e = default;
+        var b = default(int);
+        var c = default(int);
+        var e = default(long);
         for (int i = 1; i <= 2; i++)
         {
             int a;
@@ -1219,6 +1262,79 @@ internal partial class TestClass
             }
         }
     }
+}");
+    }
+
+    [Fact]
+    public async Task SiblingBlocksInLoopKeepTheirOwnLocalsIssue916Async()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"For i = 1 To 2
+    If i = 1 Then
+        Dim Length As Integer
+        Length += 1
+    Else
+        Dim Length As Integer
+        ' Only the local is renamed
+        Length += ""a"".Length
+    End If
+Next", @"{
+    var Length = default(int);
+    var Length1 = default(int);
+    for (int i = 1; i <= 2; i++)
+    {
+        if (i == 1)
+        {
+            Length += 1;
+        }
+        else
+        {
+            // Only the local is renamed
+            Length1 += ""a"".Length;
+        }
+    }
+}");
+    }
+
+    [Fact]
+    public async Task LocalDeclaredBeforeLoopAvoidsNamesOfOtherLocalsAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Dim a1 = 1
+For i = 1 To 2
+    Dim a As Integer
+    a += 1
+    Console.WriteLine(NameOf(a)) ' Still writes a
+    Console.WriteLine((a, i).a) ' The element is still named a
+Next
+If a1 = 1 Then
+    Dim a = 5
+End If
+For Each type In {1}
+Next
+For i = 1 To 2
+    Dim type As Integer
+    type += 1
+Next", @"{
+    int a1 = 1;
+    var a2 = default(int);
+    for (int i = 1; i <= 2; i++)
+    {
+        a2 += 1;
+        Console.WriteLine(""a""); // Still writes a
+        Console.WriteLine((a: a2, i).a); // The element is still named a
+    }
+
+    if (a1 == 1)
+    {
+        int a = 5;
+    }
+
+    foreach (var type in new[] { 1 })
+    {
+    }
+
+    var type1 = default(int);
+    for (int i = 1; i <= 2; i++)
+        type1 += 1;
 }");
     }
 

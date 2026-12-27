@@ -179,6 +179,10 @@ internal class NameExpressionNodeVisitor
             return isOperand ? rangeVariableReplacement.AddParensUnlessPrimary() : rangeVariableReplacement;
         }
 
+        if (sym is ILocalSymbol && _typeContext.PerScopeState.RenamedLocals.TryGetValue(sym, out var newName)) {
+            return SyntaxFactory.IdentifierName(CommonConversions.CsEscapedIdentifier(newName).WithSourceMappingFrom(node.Identifier));
+        }
+
         var identifier = SyntaxFactory.IdentifierName(CommonConversions.ConvertIdentifier(node.Identifier, node.GetAncestor<VBasic.Syntax.AttributeSyntax>() != null));
 
         bool requiresQualification = !node.Parent.IsKind(VBasic.SyntaxKind.SimpleMemberAccessExpression, VBasic.SyntaxKind.QualifiedName, VBasic.SyntaxKind.NameColonEquals, VBasic.SyntaxKind.ImportsStatement, VBasic.SyntaxKind.NamespaceStatement, VBasic.SyntaxKind.NamedFieldInitializer) ||

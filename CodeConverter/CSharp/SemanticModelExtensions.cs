@@ -18,6 +18,15 @@ internal static class SemanticModelExtensions
         return DefiniteAssignmentAnalyzer.IsDefinitelyAssignedBeforeRead(locallyDeclaredSymbol, methodFlow);
     }
 
+    public static bool IsCapturedByAnyLambdaInMethod(this SemanticModel semanticModel, ISymbol symbol, SyntaxNode vbNode)
+    {
+        var method = (SyntaxNode)vbNode.FirstAncestorOrSelf<VBSyntax.MethodBlockBaseSyntax>() ?? vbNode.SyntaxTree.GetRoot();
+        return method.DescendantNodes().Where(n => n is VBSyntax.LambdaExpressionSyntax or VBSyntax.QueryExpressionSyntax)
+            .SelectMany(lambda => lambda.DescendantNodes().OfType<VBSyntax.IdentifierNameSyntax>())
+            .Any(name => string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.OrdinalIgnoreCase)
+                         && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(name).Symbol, symbol));
+    }
+
     public static IOperation GetExpressionOperation(this SemanticModel semanticModel, Microsoft.CodeAnalysis.VisualBasic.Syntax.ExpressionSyntax expressionSyntax)
     {
         var op = semanticModel.GetOperation(expressionSyntax);

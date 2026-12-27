@@ -817,7 +817,7 @@ internal partial class TestClass
 
     public void Run()
     {
-        int q = default;
+        var q = default(int);
         for (int i = 1; i <= 3; i++)
         {
             try
@@ -867,7 +867,7 @@ internal partial class TestClass
 
     public void Run()
     {
-        int q = default;
+        var q = default(int);
         for (int i = 1; i <= 3; i++)
         {
             for (int j = 1; j <= 3; j++)
@@ -1263,62 +1263,78 @@ CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please rep
 CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 321", incompatibleWithAutomatedCommentTesting: true);
     }
 
-    /// <summary>
-    /// A guarded declaration in a loop is declared before the loop, where its name would clash with a local of the same name in an earlier block (CS0136), so that method keeps the fallback.
-    /// </summary>
     [Fact]
-    public async Task HoistingAGuardedDeclarationOutOfALoopKeepsTheFallbackWhenAnotherLocalHasTheSameNameAsync()
+    public async Task GuardedDeclarationNamedAsAKeywordInALoopAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"On Error Resume Next
+For i = 0 To 1
+    Dim [int] = 1 \ i
+Next", @"{
+    var @int = default(int);
+    for (int i = 0; i <= 1; i++)
+    {
+        try
+        {
+            @int = 1 / i;
+        }
+        catch
+        {
+        }
+    }
+}");
+    }
+
+    [Fact]
+    public async Task GuardedDeclarationInALoopIsRenamedWhenAnotherLocalHasTheSameNameAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Class TestClass
-    Function Foo() As Integer
-        Return 1
+    Function Foo() As String
+        Return """"
     End Function
 
     Sub Run(a As Boolean)
         On Error Resume Next
         If a Then
-            Dim b = Foo()
+            Dim Length = Foo().Length
         End If
         For i = 1 To 2
-            Dim b = Foo()
-            Foo()
+            Dim Length = Foo().Length
         Next
     End Sub
 End Class", @"
 internal partial class TestClass
 {
-    public int Foo()
+    public string Foo()
     {
-        return 1;
+        return """";
     }
 
     public void Run(bool a)
     {
-        ;
-#error Cannot convert OnErrorResumeNextStatementSyntax - see comment for details
-        /* Cannot convert OnErrorResumeNextStatementSyntax, CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 121
-
-
-                Input:
-                        On Error Resume Next
-
-                 */
         if (a)
         {
-            int b = Foo();
+            int Length = default;
+            try
+            {
+                Length = Foo().Length;
+            }
+            catch
+            {
+            }
         }
+        var Length1 = default(int);
         for (int i = 1; i <= 2; i++)
         {
-            int b = Foo();
-            Foo();
+            try
+            {
+                Length1 = Foo().Length;
+            }
+            catch
+            {
+            }
         }
     }
-}----- Exception 1 of 2 -----
-
-1 target compilation errors:
-CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
------ Exception 2 of 2 -----
-CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 121", incompatibleWithAutomatedCommentTesting: true);
+}");
     }
 
     /// <summary>
