@@ -68,13 +68,12 @@ internal class NameExpressionNodeVisitor
             if (nodeSymbol.IsStatic) {
                 var typeInfo = _semanticModel.GetTypeInfo(node.Expression);
                 left = CommonConversions.GetTypeSyntax(typeInfo.Type);
+            } else if (nodeSymbol.HasVirtualDispatch() && !SymbolEqualityComparer.Default.Equals(nodeSymbol.ContainingType, _semanticModel.GetTypeInfo(node.Expression).Type)) {
+                left = SyntaxFactory.BaseExpression();
             } else {
                 left = SyntaxFactory.ThisExpression();
-                if (nodeSymbol.IsVirtual && !nodeSymbol.IsAbstract ||
-                    nodeSymbol.IsImplicitlyDeclared && nodeSymbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol { IsVirtual: true, IsAbstract: false } }) {
-                    simpleNameSyntax =
-                        ValidSyntaxFactory.IdentifierName(
-                            $"MyClass{CommonConversions.ConvertIdentifier(node.Name.Identifier).ValueText}");
+                if (nodeSymbol.HasVirtualDispatch()) {
+                    simpleNameSyntax = ValidSyntaxFactory.IdentifierName(CommonConversions.GetMyClassIdentifier(CommonConversions.ConvertIdentifier(node.Name.Identifier)));
                 }
             }
         }

@@ -1,5 +1,6 @@
 ﻿using ICSharpCode.CodeConverter.CSharp.ByRefArguments;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.VisualBasic;
@@ -18,6 +19,7 @@ internal class VBToCSProjectContentsConverter : IProjectContentsConverter
     private CSharpCompilation _csharpViewOfVbSymbols;
     private Dictionary<string, string> _designerToResxRelativePath;
     private Project _convertedCsProject;
+    private Project _projectBeforeRenames;
 
     private Project _csharpReferenceProject;
     private readonly IProgress<ConversionProgress> _progress;
@@ -44,6 +46,7 @@ internal class VBToCSProjectContentsConverter : IProjectContentsConverter
 
     public async Task InitializeSourceAsync(Project project)
     {
+        _projectBeforeRenames = project;
         project = await ClashingMemberRenamer.RenameClashingSymbolsAsync(project, _cancellationToken);
         var cSharpCompilationOptions = CSharpCompiler.CreateCompilationOptions();
         _convertedCsProject = project.ToProjectFromAnyOptions(cSharpCompilationOptions, CSharpCompiler.ParseOptions);
@@ -73,6 +76,7 @@ internal class VBToCSProjectContentsConverter : IProjectContentsConverter
     {
         if (!_useProjectLevelWinformsAdjustments) return project;
         return await project.WithAdditionalDocs(_designerToResxRelativePath.Values)
+            .WithMarkupDocs()
             .WithRenamedMergedMyNamespaceAsync(_cancellationToken);
     }
 
@@ -107,6 +111,16 @@ internal class VBToCSProjectContentsConverter : IProjectContentsConverter
     {
         string projDirPath = SourceProject.GetDirectoryPath();
         foreach (var doc in additionalDocumentsToConvert) {
+            if (SourceProject.Documents.FirstOrDefault(d => d.GetMarkupPath() == doc.FilePath) is { } codeBehind) {
+                var original = await doc.GetTextAsync(cancellationToken);
+                string markup = original.ToString();
+                string newMarkup = await ConvertMarkupAsync(markup, codeBehind.Id);
+                bool wasDecoded = !markup.Contains('\uFFFD');
+                if (wasDecoded && newMarkup != markup) {
+                    yield return new ConversionResult(newMarkup) { SourcePathOrNull = doc.FilePath, TargetPathOrNull = doc.FilePath, EncodingOrNull = original.Encoding };
+                }
+                continue;
+            }
             string newPath = Path.Combine(projDirPath, Path.GetFileName(doc.FilePath));
             if (Path.GetExtension(doc.FilePath).Equals(".resx", StringComparison.OrdinalIgnoreCase) && newPath != doc.FilePath) {
                 string newText = RebaseResxPaths(projDirPath, Path.GetDirectoryName(doc.FilePath), (await doc.GetTextAsync(cancellationToken)).ToString());
@@ -116,6 +130,33 @@ internal class VBToCSProjectContentsConverter : IProjectContentsConverter
                 };
             }
         }
+    }
+
+    /// <summary>
+    /// Markup names its code-behind class. In VB, x:Class is relative to the root namespace, and case is ignored. C# needs the exact full name.
+    /// </summary>
+    private async Task<string> ConvertMarkupAsync(string markup, DocumentId codeBehindId)
+    {
+        var vbNames = await GetTypeNamesAsync(_projectBeforeRenames.GetDocument(codeBehindId));
+        var csNames = await GetTypeNamesAsync(SourceProject.GetDocument(codeBehindId));
+        var csNameByVbName = vbNames.Zip(csNames, (vb, cs) => (vb, cs)).ToLookup(n => n.vb, n => n.cs, StringComparer.OrdinalIgnoreCase);
+        const string inDirective = @"<%@(?:(?!%>)[\s\S])*\s";
+        string rootPrefix = string.IsNullOrEmpty(RootNamespace) ? "" : RootNamespace + ".";
+
+        markup = ReplaceAttributeValue(markup, @"\sx:Class", name => csNameByVbName[rootPrefix + name].FirstOrDefault() ?? name);
+        markup = ReplaceAttributeValue(markup, inDirective + "Inherits", name => csNameByVbName[name].FirstOrDefault() ?? name);
+        markup = ReplaceAttributeValue(markup, @"\sx:(?:Class|Field)Modifier", vbModifier => vbModifier.ToLowerInvariant().Replace("friend", "internal"));
+        return ReplaceAttributeValue(markup, inDirective + "CodeBehind", path => Regex.Replace(path, @"\.vb$", ".cs", RegexOptions.IgnoreCase));
+    }
+
+    private static string ReplaceAttributeValue(string markup, string attributeNamePattern, Func<string, string> convert) =>
+        Regex.Replace(markup, $@"(?<={attributeNamePattern}\s*=\s*([""']))[^""']*(?=\1)", m => convert(m.Value), RegexOptions.IgnoreCase);
+
+    private async Task<IEnumerable<string>> GetTypeNamesAsync(Document document)
+    {
+        var semanticModel = await document.GetSemanticModelAsync(_cancellationToken);
+        var root = await document.GetSyntaxRootAsync(_cancellationToken);
+        return root.DescendantNodes().OfType<VBSyntax.TypeBlockSyntax>().Select(t => semanticModel.GetDeclaredSymbol(t.BlockStatement).GetFullMetadataName());
     }
 
     private static string RebaseResxPaths(string projDirPath, string resxDirPath, string originalResx)

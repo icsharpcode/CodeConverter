@@ -247,7 +247,7 @@ Public Class Class1
         End If
     End Sub
 End Class", @"using System;
-using System.Globalization;
+using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
 
 public partial class Class1
 {
@@ -255,23 +255,23 @@ public partial class Class1
     {
         string s1 = null;
         string s2 = """";
-        if (CultureInfo.CurrentCulture.CompareInfo.Compare(s1 ?? """", s2 ?? """", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) != 0)
+        if (Operators.CompareString(s1, s2, true) != 0)
         {
             throw new Exception();
         }
-        if (CultureInfo.CurrentCulture.CompareInfo.Compare(s1, ""something"", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0)
+        if (Operators.CompareString(s1, ""something"", true) == 0)
         {
             throw new Exception();
         }
-        if (CultureInfo.CurrentCulture.CompareInfo.Compare(""something"", s1, CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0)
+        if (Operators.CompareString(""something"", s1, true) == 0)
         {
             throw new Exception();
         }
-        if (CultureInfo.CurrentCulture.CompareInfo.Compare(s1 ?? """", """", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0)
+        if (Operators.CompareString(s1, null, true) == 0)
         {
             // 
         }
-        if (CultureInfo.CurrentCulture.CompareInfo.Compare(s1 ?? """", """", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0)
+        if (Operators.CompareString(s1, """", true) == 0)
         {
             // 
         }
@@ -609,6 +609,7 @@ public partial class Issue806
         Dim testResult = testChar = """"
         Dim testResult2 = """" = testChar
         Dim testResult3 = testChar <> """"
+        Dim testResult4 = testChar = Nothing
     End Sub
 End Class", @"
 internal partial class TestClass
@@ -619,6 +620,7 @@ internal partial class TestClass
         bool testResult = testChar == char.MinValue;
         bool testResult2 = testChar == char.MinValue;
         bool testResult3 = testChar != char.MinValue;
+        bool testResult4 = testChar == default(char);
     }
 }");
     }

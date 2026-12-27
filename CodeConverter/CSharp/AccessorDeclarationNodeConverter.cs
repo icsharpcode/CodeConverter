@@ -13,7 +13,6 @@ internal class AccessorDeclarationNodeConverter
 
     private CommonConversions CommonConversions { get; }
     private CommentConvertingVisitorWrapper TriviaConvertingDeclarationVisitor { get; }
-    public HashSet<string> AccessedThroughMyClass { get; set; }
 
 
     public AccessorDeclarationNodeConverter(SemanticModel semanticModel, CommonConversions commonConversions, CommentConvertingVisitorWrapper triviaConvertingDeclarationVisitor,
@@ -39,21 +38,19 @@ internal class AccessorDeclarationNodeConverter
         IPropertySymbol propSymbol = node.Parent is VBSyntax.PropertyBlockSyntax pb
             ? _semanticModel.GetDeclaredSymbol(pb)
             : _semanticModel.GetDeclaredSymbol(node);
-        var accessedThroughMyClass = IsAccessedThroughMyClass(node, node.Identifier, propSymbol);
+        var accessedThroughMyClass = CommonConversions.IsAccessedThroughMyClass(propSymbol);
 
-        var directlyConvertedCsIdentifier = CommonConversions.CsEscapedIdentifier(node.Identifier.Value as string);
         var additionalDeclarations = new List<CSSyntax.MemberDeclarationSyntax>();
 
-        var hasExplicitInterfaceImplementation = propSymbol.IsNonPublicInterfaceImplementation() || propSymbol.IsRenamedInterfaceMember(directlyConvertedCsIdentifier, propSymbol.ExplicitInterfaceImplementations);
+        var hasExplicitInterfaceImplementation = propSymbol.NeedsExplicitInterfaceImplementation();
         var additionalInterfaceImplements = propSymbol.ExplicitInterfaceImplementations;
-        directlyConvertedCsIdentifier = hasExplicitInterfaceImplementation ? directlyConvertedCsIdentifier : CommonConversions.ConvertIdentifier(node.Identifier);
+        var directlyConvertedCsIdentifier = CommonConversions.ConvertIdentifier(node.Identifier);
 
-        var explicitInterfaceModifiers = modifiers.RemoveWhere(m => m.IsCsMemberVisibility() || m.IsKind(CS.SyntaxKind.VirtualKeyword, CS.SyntaxKind.AbstractKeyword) || m.IsKind(CS.SyntaxKind.OverrideKeyword, CS.SyntaxKind.NewKeyword));
         var shouldConvertToMethods = ShouldConvertAsParameterizedProperty(node);
-        var (initializer, vbType) = await GetVbReturnTypeAsync(node);
-
+        var vbType = node.AsClause?.Type();
         var rawType = await vbType.AcceptAsync<CSSyntax.TypeSyntax>(CommonConversions.TriviaConvertingExpressionVisitor)
                       ?? CS.SyntaxFactory.PredefinedType(CS.SyntaxFactory.Token(CS.SyntaxKind.ObjectKeyword));
+        var initializer = await CommonConversions.ConvertPropertyInitializerAsync(node, rawType);
 
         CSSyntax.AccessorListSyntax accessors;
         if (node.Parent is VBSyntax.PropertyBlockSyntax propertyBlock) {
@@ -71,7 +68,7 @@ internal class AccessorDeclarationNodeConverter
                         .Zip(propertyBlock.Accessors, Tuple.Create)
                         .Do(x => {
                             var (method, accessor) = x;
-                            AddRemainingInterfaceDeclarations(method, attributes, explicitInterfaceModifiers, additionalInterfaceImplements, additionalDeclarations, accessor.Kind());
+                            AddRemainingInterfaceDeclarations(method, attributes, additionalInterfaceImplements, additionalDeclarations, accessor.Kind());
                         });
                 }
                     
@@ -101,8 +98,7 @@ internal class AccessorDeclarationNodeConverter
 
             return methodDeclarationSyntaxs[0];
         } else {
-            bool allowPrivateAccessorForDirectAccess = node.Modifiers.All(m => !m.IsKind(VBasic.SyntaxKind.MustOverrideKeyword, VBasic.SyntaxKind.OverridesKeyword)) && 
-                                                       node.GetAncestor<VBSyntax.InterfaceBlockSyntax>() == null;
+            bool allowPrivateAccessorForDirectAccess = accessedThroughMyClass || !propSymbol.IsAbstract && !propSymbol.HasVirtualDispatch();
             accessors = ConvertSimpleAccessors(isWriteOnly, isReadonly, allowPrivateAccessorForDirectAccess, propSymbol.DeclaredAccessibility);
         }
 
@@ -126,7 +122,7 @@ internal class AccessorDeclarationNodeConverter
 
         if (hasExplicitInterfaceImplementation) {
 
-            var delegatingAccessorList = GetDelegatingAccessorList(directlyConvertedCsIdentifier, accessors);
+            var delegatingAccessorList = CS.SyntaxFactory.List(GetDelegatingAccessorList(directlyConvertedCsIdentifier, accessors).Select(a => a.WithModifiers(default)));
             foreach (var additionalInterface in additionalInterfaceImplements) {
                 var explicitInterfaceAccessors = new SyntaxList<CSSyntax.AccessorDeclarationSyntax>();
                 if (additionalInterface.IsReadOnly)
@@ -136,17 +132,18 @@ internal class AccessorDeclarationNodeConverter
                 else
                     explicitInterfaceAccessors = delegatingAccessorList;
 
-                var interfaceDeclParams = new PropertyDeclarationParameters(attributes, explicitInterfaceModifiers, rawType, CS.SyntaxFactory.AccessorList(explicitInterfaceAccessors));
+                var interfaceDeclParams = new PropertyDeclarationParameters(attributes, rawType, CS.SyntaxFactory.AccessorList(explicitInterfaceAccessors));
                 AddInterfaceMemberDeclarations(additionalInterface, additionalDeclarations, interfaceDeclParams);
             }
         }
 
         if (accessedThroughMyClass) {
-
-            var realModifiers = modifiers.RemoveWhere(m => m.IsKind(CS.SyntaxKind.PrivateKeyword));
-            string csIdentifierName = AddRealPropertyDelegatingToMyClassVersion(additionalDeclarations, directlyConvertedCsIdentifier, attributes, realModifiers, rawType, isReadonly, isWriteOnly);
-            modifiers = modifiers.Remove(modifiers.Single(m => m.IsKind(CS.SyntaxKind.VirtualKeyword)));
-            directlyConvertedCsIdentifier = CS.SyntaxFactory.Identifier(csIdentifierName);
+            var myClassIdentifier = CommonConversions.GetMyClassIdentifier(directlyConvertedCsIdentifier);
+            // A private accessor is only there for direct access to the backing field
+            var delegatingAccessors = GetDelegatingAccessorList(myClassIdentifier, accessors).Where(a => !a.Modifiers.Any(CS.SyntaxKind.PrivateKeyword));
+            additionalDeclarations.Add(CS.SyntaxFactory.PropertyDeclaration(attributes, modifiers, rawType, null, directlyConvertedCsIdentifier, CS.SyntaxFactory.AccessorList(CS.SyntaxFactory.List(delegatingAccessors))));
+            modifiers = modifiers.RemoveWhere(m => m.IsKind(CS.SyntaxKind.VirtualKeyword, CS.SyntaxKind.OverrideKeyword, CS.SyntaxKind.SealedKeyword));
+            directlyConvertedCsIdentifier = myClassIdentifier;
         }
 
         if (additionalDeclarations.Any()) {
@@ -291,7 +288,7 @@ internal class AccessorDeclarationNodeConverter
     }
 
     private void AddRemainingInterfaceDeclarations(CSSyntax.MethodDeclarationSyntax method, SyntaxList<CSSyntax.AttributeListSyntax> attributes,
-        SyntaxTokenList filteredModifiers, IEnumerable<IPropertySymbol> additionalInterfaceImplements,
+        IEnumerable<IPropertySymbol> additionalInterfaceImplements,
         ICollection<CSSyntax.MemberDeclarationSyntax> additionalDeclarations, VBasic.SyntaxKind accessorKind)
     {
         var clause = ExpressionSyntaxExtensions.GetDelegatingClause(method.ParameterList, method.Identifier, false);
@@ -307,35 +304,11 @@ internal class AccessorDeclarationNodeConverter
             var identifier = CS.SyntaxFactory.Identifier(isGetterMethodForParametrizedProperty ? 
                 GetMethodId(interfaceImplement.Name) : 
                 SetMethodId(interfaceImplement.Name));
-            var interfaceMethodDeclParams = new MethodDeclarationParameters(attributes, filteredModifiers,
+            var interfaceMethodDeclParams = new MethodDeclarationParameters(attributes,
                 method.ReturnType, method.TypeParameterList, method.ParameterList, method.ConstraintClauses, clause, identifier);
 
             AddInterfaceMemberDeclarations(interfaceImplement, additionalDeclarations, interfaceMethodDeclParams);
         });
-    }
-
-    private async Task<(CSSyntax.EqualsValueClauseSyntax Initializer, VBSyntax.TypeSyntax VbType)> GetVbReturnTypeAsync(VBSyntax.PropertyStatementSyntax node)
-    {
-        var initializer = await node.Initializer.AcceptAsync<CSSyntax.EqualsValueClauseSyntax>(CommonConversions.TriviaConvertingExpressionVisitor);
-        VBSyntax.TypeSyntax vbType;
-        switch (node.AsClause)
-        {
-            case VBSyntax.SimpleAsClauseSyntax c:
-                vbType = c.Type;
-                break;
-            case VBSyntax.AsNewClauseSyntax c:
-                initializer = CS.SyntaxFactory.EqualsValueClause(
-                    await c.NewExpression.AcceptAsync<CSSyntax.ExpressionSyntax>(CommonConversions.TriviaConvertingExpressionVisitor));
-                vbType = VBasic.SyntaxExtensions.Type(c.NewExpression);
-                break;
-            case null:
-                vbType = null;
-                break;
-            default:
-                throw new NotImplementedException($"{node.AsClause.GetType().FullName} not implemented!");
-        }
-
-        return (initializer, vbType);
     }
 
     private static SyntaxList<CSSyntax.AccessorDeclarationSyntax> GetDelegatingAccessorList(SyntaxToken csIdentifier, CSSyntax.AccessorListSyntax accessors)
@@ -359,42 +332,6 @@ internal class AccessorDeclarationNodeConverter
         });
 
         return new SyntaxList<CSSyntax.AccessorDeclarationSyntax>(delegatingAccessors);
-    }
-
-    private static string AddRealPropertyDelegatingToMyClassVersion(List<CSSyntax.MemberDeclarationSyntax> additionalDeclarations, SyntaxToken csIdentifier,
-        SyntaxList<CSSyntax.AttributeListSyntax> attributes, SyntaxTokenList modifiers, CSSyntax.TypeSyntax rawType, bool readOnly, bool writeOnly)
-    {
-        var csIdentifierName = "MyClass" + csIdentifier.ValueText;
-        CSSyntax.ExpressionSyntax thisDotIdentifier = CS.SyntaxFactory.Identifier(csIdentifierName).GetSimpleMemberAccess();
-
-        var accessors = CS.SyntaxFactory.List(Array.Empty<CSSyntax.AccessorDeclarationSyntax>());
-        if (readOnly || !writeOnly) {
-            var getReturn = CS.SyntaxFactory.Block(CS.SyntaxFactory.ReturnStatement(thisDotIdentifier));
-            var getAccessor = CS.SyntaxFactory.AccessorDeclaration(CS.SyntaxKind.GetAccessorDeclaration, getReturn);
-            accessors = accessors.Add(getAccessor);
-        }
-
-        if (writeOnly || !readOnly) {
-            var setValue = CS.SyntaxFactory.Block(CS.SyntaxFactory.ExpressionStatement(
-                CS.SyntaxFactory.AssignmentExpression(CS.SyntaxKind.SimpleAssignmentExpression, thisDotIdentifier,
-                    ValidSyntaxFactory.IdentifierName(("value")))));
-            var setAccessor = CS.SyntaxFactory.AccessorDeclaration(CS.SyntaxKind.SetAccessorDeclaration, setValue);
-            accessors = accessors.Add(setAccessor);
-        }
-
-        var realAccessors = CS.SyntaxFactory.AccessorList(accessors);
-        var realDecl = CS.SyntaxFactory.PropertyDeclaration(
-            attributes,
-            modifiers,
-            rawType,
-            null,
-            csIdentifier, realAccessors,
-            null,
-            null,
-            CS.SyntaxFactory.Token(CS.SyntaxKind.None));
-
-        additionalDeclarations.Add(realDecl);
-        return csIdentifierName;
     }
 
     private static CSSyntax.AccessorListSyntax ConvertSimpleAccessors(bool isWriteOnly, bool isReadonly,
@@ -499,19 +436,6 @@ internal class AccessorDeclarationNodeConverter
         return CS.SyntaxFactory.Block(statements);
     }
 
-    public bool IsAccessedThroughMyClass(SyntaxNode node, SyntaxToken identifier, ISymbol symbolOrNull)
-    {
-        bool accessedThroughMyClass = false;
-        if (symbolOrNull != null && symbolOrNull.IsVirtual && !symbolOrNull.IsAbstract) {
-            var classBlock = node.Ancestors().OfType<VBSyntax.ClassBlockSyntax>().FirstOrDefault();
-            if (classBlock != null) {
-                accessedThroughMyClass = AccessedThroughMyClass.Contains(identifier.Text);
-            }
-        }
-
-        return accessedThroughMyClass;
-    }
-
     private void AddInterfaceMemberDeclarations(ISymbol interfaceImplement,
         ICollection<CSSyntax.MemberDeclarationSyntax> additionalDeclarations,
         DeclarationParameters declParams)
@@ -520,13 +444,13 @@ internal class AccessorDeclarationNodeConverter
         Func<CSSyntax.ExplicitInterfaceSpecifierSyntax, SyntaxToken, CSSyntax.MemberDeclarationSyntax>
             declDelegate = declParams switch {
                 MethodDeclarationParameters methodParams => (explintfspec, identifier)
-                    => CS.SyntaxFactory.MethodDeclaration(methodParams.Attributes, methodParams.Modifiers,
+                    => CS.SyntaxFactory.MethodDeclaration(methodParams.Attributes, default,
                         methodParams.ReturnType, explintfspec, identifier
                         , methodParams.TypeParameters, methodParams.ParameterList, methodParams.Constraints, null,
                         methodParams.ArrowClause, semicolonToken).WithoutSourceMapping(),
 
                 PropertyDeclarationParameters propertyParams => (explintfspec, identifier)
-                    => CS.SyntaxFactory.PropertyDeclaration(propertyParams.Attributes, propertyParams.Modifiers,
+                    => CS.SyntaxFactory.PropertyDeclaration(propertyParams.Attributes, default,
                         propertyParams.ReturnType, explintfspec, identifier, propertyParams.Accessors,
                         null, null).NormalizeWhitespace(),
 

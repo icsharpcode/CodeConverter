@@ -893,7 +893,7 @@ Public Class FooConsumer
     Function GetFooRenamed() As Integer
         Dim foo As New Foo
         Dim bar As IFoo = foo
-        Return foo.fooprop + bar.FooProp
+        Return foo.fooprop + foo.FooProp + bar.FooProp
     End Function
 End Class", @"
 public partial interface IFoo
@@ -914,7 +914,7 @@ public partial class FooConsumer
     {
         var foo = new Foo();
         IFoo bar = foo;
-        return foo.FooProp + bar.FooProp;
+        return foo.FooProp + foo.FooProp + bar.FooProp;
     }
 }");
     }
@@ -1194,14 +1194,7 @@ public partial class Foo : IFoo
     }
 
     int IFoo.DoFoo { get => DoFooRenamed; }
-
-    public virtual int DoFooRenamed  // Comment ends up out of order, but attached to correct method
-    {
-        get
-        {
-            return MyClassDoFooRenamed;
-        }
-    }
+    public virtual int DoFooRenamed { get => MyClassDoFooRenamed; }  // Comment ends up out of order, but attached to correct method
 
     public int MyClassDoBarRenamed
     {
@@ -1212,14 +1205,7 @@ public partial class Foo : IFoo
     }
 
     int IFoo.DoBar { set => DoBarRenamed = value; }
-
-    public virtual int DoBarRenamed  // Comment ends up out of order, but attached to correct method
-    {
-        set
-        {
-            MyClassDoBarRenamed = value;
-        }
-    }
+    public virtual int DoBarRenamed { set => MyClassDoBarRenamed = value; }  // Comment ends up out of order, but attached to correct method
 
     public void DoFooRenamedConsumer()
     {
@@ -1460,6 +1446,10 @@ public abstract partial class BaseFoo
 
 public partial class Foo : BaseFoo, IFoo
 {
+    public Foo()
+    {
+        MyProp = 6;
+    }
 
     protected override void OnSave()
     {
@@ -1467,7 +1457,7 @@ public partial class Foo : BaseFoo, IFoo
 
     void IFoo.Save() => OnSave();
 
-    protected override int MyProp { get; set; } = 6;
+    protected override int MyProp { get; set; }
     int IFoo.Prop { get => MyProp; set => MyProp = value; }
 
 }");
@@ -1491,11 +1481,16 @@ End Interface
 Public Class Foo
     Implements IFoo, IBar
 
-    Public Overridable Sub Save() Implements IFoo.Save, IBar.OnSave
+    Public Overridable Sub save() Implements IFoo.Save, IBar.OnSave
     End Sub
 
-    Public Overridable Property A As Integer Implements IFoo.A, IBar.B
+    Public Property a As Integer Implements IFoo.A, IBar.B
 
+    Private Sub Consumer()
+        save()
+        a = 1
+        _a = NameOf(a).Length
+    End Sub
 End Class", @"
 public partial interface IFoo
 {
@@ -1512,17 +1507,23 @@ public partial interface IBar
 public partial class Foo : IFoo, IBar
 {
 
-    public virtual void Save()
+    public virtual void save()
     {
     }
 
-    void IFoo.Save() => Save();
-    void IBar.OnSave() => Save();
+    void IFoo.Save() => save();
+    void IBar.OnSave() => save();
 
-    public virtual int A { get; set; }
-    int IFoo.A { get => A; set => A = value; }
-    int IBar.B { get => A; set => A = value; }
+    public int a { get; set; }
+    int IFoo.A { get => a; set => a = value; }
+    int IBar.B { get => a; set => a = value; }
 
+    private void Consumer()
+    {
+        save();
+        a = 1;
+        a = nameof(a).Length;
+    }
 }");
     }
 
@@ -2331,6 +2332,103 @@ internal partial class ChildClass : IClass
 
     string IClass.get_PropToRenameNonPublic(int i) => get_PropToRenameNonPublic(i);
     void IClass.set_PropToRenameNonPublic(int i, string value) => set_PropToRenameNonPublic(i, value);
+}");
+    }
+
+    /// <summary>Issue #828: C# only implements an interface implicitly when each accessor the interface needs is public</summary>
+    [Fact]
+    public async Task PublicPropertyWithRestrictedAccessorImplementsInterfaceAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Interface IFoo
+    Property A As Integer
+    Property B As Integer
+End Interface
+
+Class Foo
+    Implements IFoo
+
+    Property A As Integer Implements IFoo.A ' Comment moves because this line gets split
+        Get
+        End Get
+        Friend Set
+        End Set
+    End Property
+
+    Property B As Integer Implements IFoo.B ' Comment moves because this line gets split
+        Private Get
+        End Get
+        Set
+        End Set
+    End Property
+End Class", @"
+internal partial interface IFoo
+{
+    int A { get; set; }
+    int B { get; set; }
+}
+
+internal partial class Foo : IFoo
+{
+
+    public int A
+    {
+        get
+        {
+            return default;
+        }
+        internal set
+        {
+        }
+    }
+
+    int IFoo.A { get => A; set => A = value; } // Comment moves because this line gets split
+
+    public int B
+    {
+        private get
+        {
+            return default;
+        }
+        set
+        {
+        }
+    }
+
+    int IFoo.B { get => B; set => B = value; } // Comment moves because this line gets split
+}");
+    }
+
+    [Fact]
+    public async Task ExplicitImplementationDelegatingToAsyncMethodIsNotAsyncAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Interface IFoo
+    Function Save() As Task
+End Interface
+
+Class Foo
+    Implements IFoo
+
+    Private Async Function Save() As Task Implements IFoo.Save
+        Await Task.Delay(1)
+    End Function
+End Class", @"using System.Threading.Tasks;
+
+internal partial interface IFoo
+{
+    Task Save();
+}
+
+internal partial class Foo : IFoo
+{
+
+    private async Task Save()
+    {
+        await Task.Delay(1);
+    }
+
+    Task IFoo.Save() => Save();
 }");
     }
 }

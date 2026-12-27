@@ -116,7 +116,17 @@ internal partial class ExpressionNodeVisitor : VBasic.VisualBasicSyntaxVisitor<T
 
     public override async Task<CSharpSyntaxNode> VisitDirectCastExpression(VBasic.Syntax.DirectCastExpressionSyntax node)
     {
-        return await ConvertCastExpressionAsync(node, castToOrNull: node.Type);
+        // VB gives the default of a type parameter or a type that has constants. For any other structure it throws
+        if (_semanticModel.GetConstantValue(node.Expression) is { HasValue: true, Value: null } &&
+            (_semanticModel.GetConstantValue(node) is { HasValue: true, Value: not null } || _semanticModel.GetTypeInfo(node).Type is ITypeParameterSymbol)) {
+            return CS.SyntaxFactory.DefaultExpression(await node.Type.AcceptAsync<TypeSyntax>(TriviaConvertingExpressionVisitor));
+        }
+
+        var simplifiedOrNull = await CommonConversions.WithRemovedRedundantConversionOrNullAsync(node, node.Expression);
+        if (simplifiedOrNull != null) return simplifiedOrNull;
+        var expressionSyntax = await node.Expression.AcceptAsync<ExpressionSyntax>(TriviaConvertingExpressionVisitor);
+        if (_semanticModel.GetOperation(node) is IConversionOperation { Conversion.IsIdentity: true }) return expressionSyntax;
+        return node.ParenthesizeIfPrecedenceCouldChange(await CastAsync(expressionSyntax, node.Type));
     }
 
     public override async Task<CSharpSyntaxNode> VisitPredefinedCastExpression(VBasic.Syntax.PredefinedCastExpressionSyntax node)
@@ -125,14 +135,6 @@ internal partial class ExpressionNodeVisitor : VBasic.VisualBasicSyntaxVisitor<T
         if (simplifiedOrNull != null) return simplifiedOrNull;
 
         var expressionSyntax = await node.Expression.AcceptAsync<ExpressionSyntax>(TriviaConvertingExpressionVisitor);
-        if (node.Keyword.IsKind(VBasic.SyntaxKind.CDateKeyword)) {
-
-            _extraUsingDirectives.Add("Microsoft.VisualBasic.CompilerServices");
-            return CS.SyntaxFactory.InvocationExpression(CS.SyntaxFactory.ParseExpression("Conversions.ToDate"), CS.SyntaxFactory.ArgumentList(
-                CS.SyntaxFactory.SingletonSeparatedList(
-                    CS.SyntaxFactory.Argument(expressionSyntax))));
-        }
-
         var withConversion = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Expression, expressionSyntax, false, true, forceTargetType: _semanticModel.GetTypeInfo(node).Type);
         return node.ParenthesizeIfPrecedenceCouldChange(withConversion); // Use context of outer node, rather than just its exprssion, as the above method call would do if allowed to add parenthesis
     }
@@ -442,12 +444,45 @@ internal partial class ExpressionNodeVisitor : VBasic.VisualBasicSyntaxVisitor<T
 
     private CSharpSyntaxNode ConvertAddressOf(VBSyntax.UnaryExpressionSyntax node, ExpressionSyntax expr)
     {
-        var typeInfo = _semanticModel.GetTypeInfo(node);
-        if (_semanticModel.GetSymbolInfo(node.Operand).Symbol is IMethodSymbol ms && typeInfo.Type is INamedTypeSymbol nt && !ms.CompatibleSignatureToDelegate(nt)) {
-            int count = nt.DelegateInvokeMethod.Parameters.Length;
-            return CommonConversions.ThrowawayParameters(expr, count);
+        if (_semanticModel.GetSymbolInfo(node.Operand).Symbol is IMethodSymbol method &&
+            _semanticModel.GetTypeInfo(node).Type?.GetDelegateInvokeMethod() is { } delegateMethod && !IsMethodGroupConversionInCSharp(method, delegateMethod)) {
+            if (method.Parameters.IsEmpty || delegateMethod.Parameters.IsEmpty) return CommonConversions.ThrowawayParameters(expr, delegateMethod.Parameters.Length);
+            if (IsReceiverConstant(node.Operand)) return ConvertInLambda(node, expr, method, delegateMethod);
         }
         return expr;
+    }
+
+    private bool IsMethodGroupConversionInCSharp(IMethodSymbol method, IMethodSymbol delegateMethod)
+    {
+        return method.Parameters.Length == delegateMethod.Parameters.Length &&
+               method.Parameters.Zip(delegateMethod.Parameters, (own, target) => IsIdentityOrWideningReference(target.Type, own.Type)).All(x => x) &&
+               IsIdentityOrWideningReference(method.ReturnType, delegateMethod.ReturnType);
+
+        bool IsIdentityOrWideningReference(ITypeSymbol from, ITypeSymbol to) =>
+            _semanticModel.Compilation.ClassifyCommonConversion(from, to) is { IsIdentity: true } or { IsReference: true, IsImplicit: true };
+    }
+
+    /// <summary>
+    /// A lambda evaluates the receiver at each call, whereas AddressOf evaluates it once
+    /// </summary>
+    private bool IsReceiverConstant(VBSyntax.ExpressionSyntax method) =>
+        method is VBSyntax.SimpleNameSyntax ||
+        method is VBSyntax.MemberAccessExpressionSyntax { Expression: { } receiver } && (receiver is VBSyntax.InstanceExpressionSyntax || _semanticModel.GetSymbolInfo(receiver).Symbol is ITypeSymbol);
+
+    /// <summary>
+    /// VB's relaxed delegate conversion converts each argument to the method's parameter type, and the result to the delegate's return type, e.g. for <c>AddressOf SubWithIntegerParameter</c> as an <c>Action(Of Object)</c>
+    /// </summary>
+    private LambdaExpressionSyntax ConvertInLambda(VBSyntax.UnaryExpressionSyntax node, ExpressionSyntax csMethod, IMethodSymbol method, IMethodSymbol delegateMethod)
+    {
+        var usedNames = new HashSet<string>();
+        var parameters = method.Parameters.Zip(delegateMethod.Parameters, (own, target) => // VB may omit trailing Optional and ParamArray parameters
+            (Name: ValidSyntaxFactory.IdentifierName(NameGenerator.CS.GetUniqueVariableNameInScope(_semanticModel, usedNames, node, own.Name)), own, target)).ToArray();
+        var call = CS.SyntaxFactory.InvocationExpression(csMethod, parameters.Select(p => Convert(p.Name, p.target.Type, p.own.Type)).CreateCsArgList());
+        return CS.SyntaxFactory.ParenthesizedLambdaExpression(CommonConversions.CreateParameterList(parameters.Select(p => CS.SyntaxFactory.Parameter(p.Name.Identifier))),
+            delegateMethod.ReturnsVoid ? call : Convert(call, method.ReturnType, delegateMethod.ReturnType));
+
+        ExpressionSyntax Convert(ExpressionSyntax value, ITypeSymbol from, ITypeSymbol to) =>
+            CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node, value, forceSourceType: from, forceTargetType: to);
     }
 
 
@@ -676,39 +711,9 @@ internal partial class ExpressionNodeVisitor : VBasic.VisualBasicSyntaxVisitor<T
         return CS.SyntaxFactory.TypeArgumentList(CS.SyntaxFactory.SeparatedList<TypeSyntax>(args));
     }
 
-    private async Task<CSharpSyntaxNode> ConvertCastExpressionAsync(VBSyntax.CastExpressionSyntax node,
-        ExpressionSyntax convertMethodOrNull = null, VBSyntax.TypeSyntax castToOrNull = null)
-    {
-        var simplifiedOrNull = await CommonConversions.WithRemovedRedundantConversionOrNullAsync(node, node.Expression);
-        if (simplifiedOrNull != null) return simplifiedOrNull;
-        var expressionSyntax = await node.Expression.AcceptAsync<ExpressionSyntax>(TriviaConvertingExpressionVisitor);
-        if (_semanticModel.GetOperation(node) is not IConversionOperation { Conversion.IsIdentity: true }) {
-            if (convertMethodOrNull != null) {
-                expressionSyntax = Invoke(convertMethodOrNull, expressionSyntax);
-            }
-
-            if (castToOrNull != null) {
-                expressionSyntax = await CastAsync(expressionSyntax, castToOrNull);
-                expressionSyntax = node.ParenthesizeIfPrecedenceCouldChange(expressionSyntax);
-            }
-        }
-
-        return expressionSyntax;
-    }
-
     private async Task<CastExpressionSyntax> CastAsync(ExpressionSyntax expressionSyntax, VBSyntax.TypeSyntax typeSyntax)
     {
         return ValidSyntaxFactory.CastExpression(await typeSyntax.AcceptAsync<TypeSyntax>(TriviaConvertingExpressionVisitor), expressionSyntax);
-    }
-
-    private static InvocationExpressionSyntax Invoke(ExpressionSyntax toInvoke, ExpressionSyntax argExpression)
-    {
-        return
-            CS.SyntaxFactory.InvocationExpression(toInvoke,
-                CS.SyntaxFactory.ArgumentList(
-                    CS.SyntaxFactory.SingletonSeparatedList(
-                        CS.SyntaxFactory.Argument(argExpression)))
-            );
     }
 
     private SyntaxToken ConvertIdentifier(SyntaxToken identifierIdentifier, bool isAttribute = false) =>

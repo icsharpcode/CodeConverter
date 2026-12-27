@@ -157,11 +157,7 @@ internal static class VbOperatorConversion
         private async Task<ExpressionSyntax> ConvertToStringComparisonOperatorAsync(VBSyntax.BinaryExpressionSyntax node, SyntaxKind expressionKind)
         {
             var (lhs, rhs) = await AcceptSidesAsync(node);
-            lhs = VisualBasicEqualityComparison.VbCoerceToString(lhs, _semanticModel.GetTypeInfo(node.Left));
-            rhs = VisualBasicEqualityComparison.VbCoerceToString(rhs, _semanticModel.GetTypeInfo(node.Right));
-            var member = new KnownMethod(_compilerServices, _operators, "CompareString");
-            var optionaCompareTextBoolLiteralExpression = _visualBasicEqualityComparison.OptionCompareTextCaseInsensitiveBoolExpression;
-            var comparedLhs = member.Invoke(_visualBasicEqualityComparison.ExtraUsingDirectives, lhs, rhs, optionaCompareTextBoolLiteralExpression);
+            var comparedLhs = _visualBasicEqualityComparison.CompareString(lhs, _semanticModel.GetTypeInfo(node.Left), rhs, _semanticModel.GetTypeInfo(node.Right));
             return SyntaxFactory.BinaryExpression(expressionKind, comparedLhs, LiteralConversions.GetLiteralExpression(0));
         }
 

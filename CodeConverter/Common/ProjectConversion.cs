@@ -14,7 +14,6 @@ public class ProjectConversion
     private readonly ILanguageConversion _languageConversion;
     private readonly bool _showCompilationErrors;
     private readonly bool _returnSelectedNode;
-    private static readonly string[] BannedPaths = { ".AssemblyAttributes.", "/bin/", "/obj/" };
     private readonly CancellationToken _cancellationToken;
 
     private ProjectConversion(IProjectContentsConverter projectContentsConverter, IEnumerable<Document> documentsToConvert, IEnumerable<TextDocument> additionalDocumentsToConvert,
@@ -167,7 +166,7 @@ public class ProjectConversion
         IProgress<ConversionProgress> progress, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var documentsWithLengths = await projectContentsConverter.SourceProject.Documents
-            .Where(d => !BannedPaths.Any(d.FilePath.Replace('\\', '/').Contains))
+            .Where(d => !d.FilePath.IsTempFile())
             .SelectAsync(async d => (Doc: d, (await d.GetTextAsync(cancellationToken)).Length));
 
         //Perf heuristic: Decrease memory pressure on the simplification phase by converting large files first https://github.com/icsharpcode/CodeConverter/issues/524#issuecomment-590301594

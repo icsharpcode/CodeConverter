@@ -1,6 +1,7 @@
 ﻿using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static Microsoft.CodeAnalysis.VisualBasic.VisualBasicExtensions;
 
 namespace ICSharpCode.CodeConverter.CSharp;
 
@@ -10,6 +11,7 @@ internal class AdditionalInitializers
 {
     private readonly bool _shouldAddInstanceConstructor;
     private readonly bool _shouldAddStaticConstructor;
+    private readonly bool _isInitializeComponentCallImplicit;
 
     public AdditionalInitializers(VBSyntax.TypeBlockSyntax typeSyntax, INamedTypeSymbol namedTypeSybol,
         Compilation vbCompilation)
@@ -23,15 +25,54 @@ internal class AdditionalInitializers
             reference => !typeSyntax.OverlapsWith(reference)
         )) || !instanceConstructors.Any() && !isBestPartToAddParameterlessConstructor;
         var designerGeneratedInitializeComponentOrNull = namedTypeSybol.GetDesignerGeneratedInitializeComponentOrNull(vbCompilation);
+        _isInitializeComponentCallImplicit = designerGeneratedInitializeComponentOrNull != null;
         DesignerGeneratedInitializeComponentOrNull =
             designerGeneratedInitializeComponentOrNull?.DeclaringSyntaxReferences.Any(r => !r.SyntaxTree.FilePath.IsTempFile()) == true
                 ? designerGeneratedInitializeComponentOrNull
                 : null;
+        PartsOfType = namedTypeSybol.DeclaringSyntaxReferences.Select(r => r.GetSyntax().Parent).OfType<VBSyntax.TypeBlockSyntax>()
+            .Select(t => (t, vbCompilation.GetSemanticModel(t.SyntaxTree))).ToArray();
+        MovedMembers = GetMovedMembers().ToArray();
     }
 
+    private IEnumerable<ISymbol> GetMovedMembers()
+    {
+        var hasMoved = false;
+        foreach (var (type, semanticModel) in PartsOfType) {
+            foreach (var (member, initializers) in type.Members.SelectMany(m => GetInitializers(m, semanticModel))) {
+                if (member.IsStatic || !initializers.Any()) continue;
+                // Setting a WithEvents property attaches its handlers, and an overriding property may already have been set by the base constructor
+                var mustMove = member is IPropertySymbol { IsWithEvents: true } or IPropertySymbol { IsOverride: true, IsReadOnly: false } || !initializers.All(semanticModel.IsDefinitelyStatic);
+                hasMoved |= mustMove;
+                // A lambda that doesn't use the instance can stay, and may be converted to a method, which can't be assigned
+                if (mustMove || hasMoved && initializers.First() is not VBSyntax.LambdaExpressionSyntax) yield return member;
+            }
+        }
+    }
+
+    private static IEnumerable<(ISymbol Member, IEnumerable<VBSyntax.ExpressionSyntax> Initializers)> GetInitializers(VBSyntax.StatementSyntax member, SemanticModel semanticModel) => member switch {
+        VBSyntax.FieldDeclarationSyntax field => field.Declarators.SelectMany(d => d.Names.Select(n => (
+            semanticModel.GetDeclaredSymbol(n),
+            CommonConversions.GetInitializerToConvert(d.AsClause, d.Initializer).YieldNotNull()
+                .Concat(n.ArrayBounds?.Arguments.Select(a => a.GetExpression()) ?? Array.Empty<VBSyntax.ExpressionSyntax>())
+        ))),
+        VBSyntax.PropertyStatementSyntax property => new[] {
+            ((ISymbol)semanticModel.GetDeclaredSymbol(property), CommonConversions.GetInitializerToConvert(property.AsClause, property.Initializer).YieldNotNull())
+        },
+        _ => Array.Empty<(ISymbol, IEnumerable<VBSyntax.ExpressionSyntax>)>()
+    };
+
+    public (VBSyntax.TypeBlockSyntax Type, SemanticModel SemanticModel)[] PartsOfType { get; }
     public bool HasInstanceConstructorsOutsideThisPart { get; }
     public bool IsBestPartToAddTypeInit { get; }
     public IMethodSymbol DesignerGeneratedInitializeComponentOrNull { get; }
+
+    /// <summary>
+    /// VB runs initializers at the start of the constructor, in order over all parts of the type, so they can use the instance.
+    /// C# can't do that on the declaration, so from the first one that has to move to the constructor, they all do.
+    /// </summary>
+    public IReadOnlyCollection<ISymbol> MovedMembers { get; }
+    public Dictionary<ISymbol, ExpressionSyntax> MovedValuesInThisPart { get; } = new(SymbolEqualityComparer.Default);
 
     public List<Assignment> AdditionalStaticInitializers { get; } = new();
     public List<Assignment> AdditionalInstanceInitializers { get; } = new();
@@ -43,7 +84,7 @@ internal class AdditionalInitializers
             .SplitOn(cds => cds.IsInStaticCsContext());
 
         convertedMembers = WithAdditionalInitializers(convertedMembers, parentTypeName, AdditionalInstanceInitializers, SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)),
-            rootInstanceConstructors, _shouldAddInstanceConstructor, DesignerGeneratedInitializeComponentOrNull != null);
+            rootInstanceConstructors, _shouldAddInstanceConstructor, _isInitializeComponentCallImplicit);
 
         convertedMembers = WithAdditionalInitializers(convertedMembers, parentTypeName,
             AdditionalStaticInitializers, SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.StaticKeyword)), rootStaticConstructors, _shouldAddStaticConstructor, false);
@@ -94,11 +135,17 @@ internal class AdditionalInitializers
         var preInitializerStatements = CreateAssignmentStatement(additionalConstructorAssignments.Where(x => !x.PostAssignment));
         var postInitializerStatements = CreateAssignmentStatement(additionalConstructorAssignments.Where(x => x.PostAssignment));
         var oldConstructorBody = oldConstructor.Body ?? SyntaxFactory.Block(SyntaxFactory.ExpressionStatement(oldConstructor.ExpressionBody.Expression));
+        // Later statements in the constructor can raise the events of what InitializeComponent created
+        int initializeComponentIndex = oldConstructorBody.Statements.IndexOf(IsInitializeComponentInvocation);
+        int postInitializerIndex = initializeComponentIndex >= 0 ? initializeComponentIndex + 1 : oldConstructorBody.Statements.Count;
         var newConstructor = oldConstructor.WithBody(oldConstructorBody.WithStatements(
-            oldConstructorBody.Statements.InsertRange(0, preInitializerStatements).AddRange(postInitializerStatements)));
+            oldConstructorBody.Statements.InsertRange(postInitializerIndex, postInitializerStatements).InsertRange(0, preInitializerStatements)));
 
         return newConstructor;
     }
+
+    private static bool IsInitializeComponentInvocation(StatementSyntax statement) =>
+        statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } && invocation.Expression.ToString() is "InitializeComponent" or "this.InitializeComponent";
 
     private static List<ExpressionStatementSyntax> CreateAssignmentStatement(IEnumerable<Assignment> additionalConstructorAssignments)
     {

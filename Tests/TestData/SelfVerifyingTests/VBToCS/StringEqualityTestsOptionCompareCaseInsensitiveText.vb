@@ -1,4 +1,4 @@
-﻿Option Compare Text 'Copy paste of StringEqualityTests.vb with just this line added at the top
+﻿Option Compare Text 'Copy paste of StringEqualityTests.vb with this line and the first two tests added
 
 Imports System
 Imports System.Linq
@@ -6,6 +6,28 @@ Imports Xunit
 
 
 Public Class StringEqualityTests
+
+    <Fact> 'https://github.com/icsharpcode/CodeConverter/issues/1089
+    Public Sub InvisibleCharactersEqualAnEmptyStringButNotNothing()
+        Dim wordJoiner = ChrW(&H2060) & ""
+        Assert.True(wordJoiner = "")
+        Assert.False(wordJoiner = Nothing)
+        Assert.False(wordJoiner = nullString)
+        Assert.True(wordJoiner(0) = "")
+        Select Case nullString
+            Case wordJoiner
+                Assert.True(False, "Nothing should not match")
+        End Select
+    End Sub
+
+    <Fact>
+    Public Sub SelectCaseOnACharIsCaseSensitive()
+        Dim upper = "A"c
+        Select Case "a"c
+            Case upper ' A Char, so Option Compare Text doesn't apply
+                Assert.True(False, "Should not match")
+        End Select
+    End Sub
 
     <Fact>
     Public Sub TestStringComparison()

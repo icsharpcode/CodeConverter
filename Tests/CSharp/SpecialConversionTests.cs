@@ -204,11 +204,19 @@ internal partial class Test
             @"Class Test754
     Private value As Integer = &H80000000
     Private value2 As Integer = &HF1234567
+    Private value3 As Short = &HFFFFS
+    Private value4 As Integer = &B11111111_11111111_11111111_00000000
+    Private value5 As Object = CLng(&HFFFFFFFF) ' An Integer literal, so -1, boxed as a Long
+    Private value6 As Object = &O177777S
 End Class", @"
 internal partial class Test754
 {
     private int value = unchecked((int)0x80000000);
     private int value2 = unchecked((int)0xF1234567);
+    private short value3 = unchecked((short)0xFFFF);
+    private int value4 = unchecked((int)0b11111111_11111111_11111111_00000000);
+    private object value5 = (long)unchecked((int)0xFFFFFFFF); // An Integer literal, so -1, boxed as a Long
+    private object value6 = unchecked((short)0xFFFF);
 }");
     }
 

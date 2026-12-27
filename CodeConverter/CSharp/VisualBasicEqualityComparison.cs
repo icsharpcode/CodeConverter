@@ -1,5 +1,4 @@
 ﻿#nullable enable
-using System.Globalization;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.VisualBasic.CompilerServices;
 using SyntaxFactory = Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
@@ -120,11 +119,11 @@ internal class VisualBasicEqualityComparison
         return VbCoerceToString(csNode, typeInfo);
     }
 
-    public static ExpressionSyntax VbCoerceToString(ExpressionSyntax csNode, TypeInfo typeInfo)
+    private static ExpressionSyntax VbCoerceToString(ExpressionSyntax csNode, TypeInfo typeInfo)
     {
         return typeInfo.Type?.SpecialType switch
         {
-            SpecialType.System_String => csNode,
+            null or SpecialType.System_String => csNode, // Nothing has no type
             SpecialType.System_Char => SyntaxFactory.InvocationExpression(ValidSyntaxFactory.MemberAccess(csNode, nameof(ToString))),
             _ => NewStringFromArg(csNode)
         };
@@ -188,8 +187,14 @@ internal class VisualBasicEqualityComparison
             var arg = lhsEmpty ? rhs : lhs;
             var argType = lhsEmpty ? rhsTypeInfo : lhsTypeInfo;
 
+            if (OptionCompareTextCaseInsensitive)
+            {
+                visitBinaryExpression = null;
+                return false;
+            }
+
             if (argType.Type?.SpecialType == SpecialType.System_Char) {
-                // char = "" in VB means char == '\0' (char.MinValue) in C#; not affected by OptionCompareText
+                // char = "" in VB means char == '\0' (char.MinValue) in C#
                 var charMinValue = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
                     SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.CharKeyword)),
                     ValidSyntaxFactory.IdentifierName("MinValue"));
@@ -197,12 +202,6 @@ internal class VisualBasicEqualityComparison
                 var opToken = SyntaxFactory.Token(node.IsKind(VBasic.SyntaxKind.NotEqualsExpression) ? SyntaxKind.ExclamationEqualsToken : SyntaxKind.EqualsEqualsToken);
                 visitBinaryExpression = SyntaxFactory.BinaryExpression(equalityKind, arg, opToken, charMinValue);
                 return true;
-            }
-
-            if (OptionCompareTextCaseInsensitive)
-            {
-                visitBinaryExpression = null;
-                return false;
             }
 
             if (argType.Type?.SpecialType != SpecialType.System_String && argType.Type?.SpecialType != SpecialType.System_Object) {
@@ -269,38 +268,25 @@ internal class VisualBasicEqualityComparison
 
     public (ExpressionSyntax csLeft, ExpressionSyntax csRight) AdjustForVbStringComparison(VBSyntax.ExpressionSyntax vbLeft, ExpressionSyntax csLeft, TypeInfo lhsTypeInfo, bool leftKnownNotNull, VBSyntax.ExpressionSyntax vbRight, ExpressionSyntax csRight, TypeInfo rhsTypeInfo, bool rightKnownNotNull)
     {
-        (csLeft, csRight) = VbCoerceToNonNullString(vbLeft, csLeft, lhsTypeInfo, leftKnownNotNull, vbRight, csRight, rhsTypeInfo, rightKnownNotNull);
-        if (OptionCompareTextCaseInsensitive) {
-            ExtraUsingDirectives.Add("System.Globalization");
-            var compareOptions = SyntaxFactory.Argument(GetCompareTextCaseInsensitiveCompareOptions());
-            var compareString = SyntaxFactory.InvocationExpression(ValidSyntaxFactory.MemberAccess(nameof(CultureInfo), nameof(CultureInfo.CurrentCulture),
-                    nameof(CultureInfo.CompareInfo), nameof(CompareInfo.Compare)),
-                SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(new[]
-                    {SyntaxFactory.Argument(csLeft), SyntaxFactory.Argument(csRight), compareOptions})));
-
-            csLeft = compareString;
-            csRight = SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression,
-                SyntaxFactory.Literal(0));
-        }
-
-        return (csLeft, csRight);
+        return OptionCompareTextCaseInsensitive
+            ? (CompareString(csLeft, lhsTypeInfo, csRight, rhsTypeInfo), LiteralConversions.GetLiteralExpression(0))
+            : VbCoerceToNonNullString(vbLeft, csLeft, lhsTypeInfo, leftKnownNotNull, vbRight, csRight, rhsTypeInfo, rightKnownNotNull);
     }
+
+    public ExpressionSyntax CompareString(ExpressionSyntax lhs, TypeInfo lhsTypeInfo, ExpressionSyntax rhs, TypeInfo rhsTypeInfo) =>
+        InvokeComparisonOperator(nameof(Operators.CompareString), VbCoerceToString(lhs, lhsTypeInfo), VbCoerceToString(rhs, rhsTypeInfo));
 
     public ExpressionSyntax GetFullExpressionForVbObjectComparison(ExpressionSyntax lhs, ExpressionSyntax rhs, ComparisonKind comparisonKind, bool negate = false)
     {
-        ExtraUsingDirectives.Add("Microsoft.VisualBasic.CompilerServices");
-        var optionCompareTextCaseInsensitive = SyntaxFactory.Argument(OptionCompareTextCaseInsensitiveBoolExpression);
-        var compareObject = SyntaxFactory.InvocationExpression(ValidSyntaxFactory.MemberAccess(nameof(Operators), GetOperationName(comparisonKind)),
-            SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(new[]
-                {SyntaxFactory.Argument(lhs), SyntaxFactory.Argument(rhs), optionCompareTextCaseInsensitive})));
+        var compareObject = InvokeComparisonOperator(GetOperationName(comparisonKind), lhs, rhs);
         return negate ? Negate(compareObject) : compareObject;
     }
 
-    private static BinaryExpressionSyntax GetCompareTextCaseInsensitiveCompareOptions()
+    private InvocationExpressionSyntax InvokeComparisonOperator(string methodName, ExpressionSyntax lhs, ExpressionSyntax rhs)
     {
-        return SyntaxFactory.BinaryExpression(SyntaxKind.BitwiseOrExpression,
-            SyntaxFactory.BinaryExpression(SyntaxKind.BitwiseOrExpression, ValidSyntaxFactory.MemberAccess(nameof(CompareOptions), nameof(CompareOptions.IgnoreCase)), ValidSyntaxFactory.MemberAccess(nameof(CompareOptions), nameof(CompareOptions.IgnoreKanaType))), ValidSyntaxFactory.MemberAccess(nameof(CompareOptions), nameof(CompareOptions.IgnoreWidth))
-        );
+        ExtraUsingDirectives.Add("Microsoft.VisualBasic.CompilerServices");
+        return SyntaxFactory.InvocationExpression(ValidSyntaxFactory.MemberAccess(nameof(Operators), methodName),
+            ExpressionSyntaxExtensions.CreateArgList(lhs, rhs, OptionCompareTextCaseInsensitiveBoolExpression));
     }
 
     private static string GetOperationName(ComparisonKind comparisonKind) => comparisonKind switch {

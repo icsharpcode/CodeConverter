@@ -76,7 +76,7 @@ internal class HandledEventsAnalysis
     public IEnumerable<MemberDeclarationSyntax> GetDeclarationsForHandlingBaseMembers()
     {
         return _handlingMethodsByPropertyName.Values
-            .Where(m => m.EventContainer.Kind == EventContainerKind.Property && !_type.Equals(m.PropertyDetails.Property?.ContainingType, SymbolEqualityComparer.IncludeNullability) && m.PropertyDetails.Property is not null)
+            .Where(m => m.EventContainer.Kind == EventContainerKind.Property && !_type.Equals(m.PropertyDetails.Property?.ContainingType, SymbolEqualityComparer.IncludeNullability) && m.PropertyDetails is { Property: not null, IsNeverWrittenOrOverridden: false })
             .Select(x => GetDeclarationsForHandlingBaseMembers(x));
     }
 

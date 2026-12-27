@@ -55,6 +55,7 @@ internal partial class Class1
             @"Public Class Class1
     Sub Foo()
         Dim x = CDate(""2019-09-04"")
+        Dim y = CDate(Nothing)
     End Sub
 End Class", @"using System;
 using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
@@ -64,7 +65,24 @@ public partial class Class1
     public void Foo()
     {
         DateTime x = Conversions.ToDate(""2019-09-04"");
+        DateTime y = default;
     }
+}");
+    }
+
+    [Fact]
+    public async Task DirectCastNothingAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Sub M(Of T)()
+    Dim d = DirectCast(Nothing, Date)
+    Dim v = DirectCast(Nothing, T)
+    Dim g = DirectCast(CObj(Nothing), Guid) ' Must throw
+End Sub", @"public void M<T>()
+{
+    DateTime d = default;
+    T v = default;
+    Guid g = (Guid)default(object); // Must throw
 }");
     }
 
@@ -191,6 +209,14 @@ public partial class AShape
     }
 
     [Fact]
+    public async Task Issue1212_EnumToTypeConvertedFromIntegerAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Dim number As System.Numerics.BigInteger = DayOfWeek.Friday",
+            @"System.Numerics.BigInteger number = (System.Numerics.BigInteger)(int)DayOfWeek.Friday;", expectSurroundingBlock: true);
+    }
+
+    [Fact]
     public async Task CTypeFractionalAndBooleanToIntegralsAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(
@@ -277,67 +303,67 @@ internal partial class Class1
     private void Test(bool b, float f, double d, decimal m)
     {
         int i = Conversions.ToInteger(b);
-        i = (int)Math.Round(f);
-        i = (int)Math.Round(d);
-        i = (int)Math.Round(m);
+        i = Convert.ToInt32(f);
+        i = Convert.ToInt32(d);
+        i = Convert.ToInt32(m);
 
         uint ui = Conversions.ToUInteger(b);
-        ui = (uint)Math.Round(f);
-        ui = (uint)Math.Round(d);
-        ui = (uint)Math.Round(m);
+        ui = Convert.ToUInt32(f);
+        ui = Convert.ToUInt32(d);
+        ui = Convert.ToUInt32(m);
 
         short s = Conversions.ToShort(b);
-        s = (short)Math.Round(f);
-        s = (short)Math.Round(d);
-        s = (short)Math.Round(m);
+        s = Convert.ToInt16(f);
+        s = Convert.ToInt16(d);
+        s = Convert.ToInt16(m);
 
         long l = Conversions.ToLong(b);
-        l = (long)Math.Round(f);
-        l = (long)Math.Round(d);
-        l = (long)Math.Round(m);
+        l = Convert.ToInt64(f);
+        l = Convert.ToInt64(d);
+        l = Convert.ToInt64(m);
 
         byte byt = Conversions.ToByte(b);
-        byt = (byte)Math.Round(f);
-        byt = (byte)Math.Round(d);
-        byt = (byte)Math.Round(m);
+        byt = Convert.ToByte(f);
+        byt = Convert.ToByte(d);
+        byt = Convert.ToByte(m);
 
         TestEnum e = (TestEnum)Conversions.ToInteger(b);
-        e = (TestEnum)Math.Round(f);
-        e = (TestEnum)Math.Round(d);
-        e = (TestEnum)Math.Round(m);
+        e = (TestEnum)Convert.ToInt32(f);
+        e = (TestEnum)Convert.ToInt32(d);
+        e = (TestEnum)Convert.ToInt32(m);
     }
 
     private void TestNullable(bool? b, float? f, double? d, decimal? m)
     {
         int i = Conversions.ToInteger(b.Value);
-        i = (int)Math.Round(f.Value);
-        i = (int)Math.Round(d.Value);
-        i = (int)Math.Round(m.Value);
+        i = Convert.ToInt32(f.Value);
+        i = Convert.ToInt32(d.Value);
+        i = Convert.ToInt32(m.Value);
 
         uint ui = Conversions.ToUInteger(b.Value);
-        ui = (uint)Math.Round(f.Value);
-        ui = (uint)Math.Round(d.Value);
-        ui = (uint)Math.Round(m.Value);
+        ui = Convert.ToUInt32(f.Value);
+        ui = Convert.ToUInt32(d.Value);
+        ui = Convert.ToUInt32(m.Value);
 
         short s = Conversions.ToShort(b.Value);
-        s = (short)Math.Round(f.Value);
-        s = (short)Math.Round(d.Value);
-        s = (short)Math.Round(m.Value);
+        s = Convert.ToInt16(f.Value);
+        s = Convert.ToInt16(d.Value);
+        s = Convert.ToInt16(m.Value);
 
         long l = Conversions.ToLong(b.Value);
-        l = (long)Math.Round(f.Value);
-        l = (long)Math.Round(d.Value);
-        l = (long)Math.Round(m.Value);
+        l = Convert.ToInt64(f.Value);
+        l = Convert.ToInt64(d.Value);
+        l = Convert.ToInt64(m.Value);
 
         byte byt = Conversions.ToByte(b.Value);
-        byt = (byte)Math.Round(f.Value);
-        byt = (byte)Math.Round(d.Value);
-        byt = (byte)Math.Round(m.Value);
+        byt = Convert.ToByte(f.Value);
+        byt = Convert.ToByte(d.Value);
+        byt = Convert.ToByte(m.Value);
 
         TestEnum e = (TestEnum)Conversions.ToInteger(b.Value);
-        e = (TestEnum)Math.Round(f.Value);
-        e = (TestEnum)Math.Round(d.Value);
-        e = (TestEnum)Math.Round(m.Value);
+        e = (TestEnum)Convert.ToInt32(f.Value);
+        e = (TestEnum)Convert.ToInt32(d.Value);
+        e = (TestEnum)Convert.ToInt32(m.Value);
     }
 }
 ");
@@ -430,67 +456,67 @@ internal partial class Class1
     private void Test(bool b, float f, double d, decimal m)
     {
         int? i = Conversions.ToInteger(b);
-        i = (int?)Math.Round(f);
-        i = (int?)Math.Round(d);
-        i = (int?)Math.Round(m);
+        i = Convert.ToInt32(f);
+        i = Convert.ToInt32(d);
+        i = Convert.ToInt32(m);
 
         uint? ui = Conversions.ToUInteger(b);
-        ui = (uint?)Math.Round(f);
-        ui = (uint?)Math.Round(d);
-        ui = (uint?)Math.Round(m);
+        ui = Convert.ToUInt32(f);
+        ui = Convert.ToUInt32(d);
+        ui = Convert.ToUInt32(m);
 
         short? s = Conversions.ToShort(b);
-        s = (short?)Math.Round(f);
-        s = (short?)Math.Round(d);
-        s = (short?)Math.Round(m);
+        s = Convert.ToInt16(f);
+        s = Convert.ToInt16(d);
+        s = Convert.ToInt16(m);
 
         long? l = Conversions.ToLong(b);
-        l = (long?)Math.Round(f);
-        l = (long?)Math.Round(d);
-        l = (long?)Math.Round(m);
+        l = Convert.ToInt64(f);
+        l = Convert.ToInt64(d);
+        l = Convert.ToInt64(m);
 
         byte? byt = Conversions.ToByte(b);
-        byt = (byte?)Math.Round(f);
-        byt = (byte?)Math.Round(d);
-        byt = (byte?)Math.Round(m);
+        byt = Convert.ToByte(f);
+        byt = Convert.ToByte(d);
+        byt = Convert.ToByte(m);
 
         TestEnum? e = (TestEnum?)Conversions.ToInteger(b);
-        e = (TestEnum?)Math.Round(f);
-        e = (TestEnum?)Math.Round(d);
-        e = (TestEnum?)Math.Round(m);
+        e = (TestEnum?)Convert.ToInt32(f);
+        e = (TestEnum?)Convert.ToInt32(d);
+        e = (TestEnum?)Convert.ToInt32(m);
     }
 
     private void TestNullable(bool? b, float? f, double? d, decimal? m)
     {
         int? i = b.HasValue ? Conversions.ToInteger(b.Value) : null;
-        i = f.HasValue ? (int?)Math.Round(f.Value) : null;
-        i = d.HasValue ? (int?)Math.Round(d.Value) : null;
-        i = m.HasValue ? (int?)Math.Round(m.Value) : null;
+        i = f.HasValue ? Convert.ToInt32(f.Value) : null;
+        i = d.HasValue ? Convert.ToInt32(d.Value) : null;
+        i = m.HasValue ? Convert.ToInt32(m.Value) : null;
 
         uint? ui = b.HasValue ? Conversions.ToUInteger(b.Value) : null;
-        ui = f.HasValue ? (uint?)Math.Round(f.Value) : null;
-        ui = d.HasValue ? (uint?)Math.Round(d.Value) : null;
-        ui = m.HasValue ? (uint?)Math.Round(m.Value) : null;
+        ui = f.HasValue ? Convert.ToUInt32(f.Value) : null;
+        ui = d.HasValue ? Convert.ToUInt32(d.Value) : null;
+        ui = m.HasValue ? Convert.ToUInt32(m.Value) : null;
 
         short? s = b.HasValue ? Conversions.ToShort(b.Value) : null;
-        s = f.HasValue ? (short?)Math.Round(f.Value) : null;
-        s = d.HasValue ? (short?)Math.Round(d.Value) : null;
-        s = m.HasValue ? (short?)Math.Round(m.Value) : null;
+        s = f.HasValue ? Convert.ToInt16(f.Value) : null;
+        s = d.HasValue ? Convert.ToInt16(d.Value) : null;
+        s = m.HasValue ? Convert.ToInt16(m.Value) : null;
 
         long? l = b.HasValue ? Conversions.ToLong(b.Value) : null;
-        l = f.HasValue ? (long?)Math.Round(f.Value) : null;
-        l = d.HasValue ? (long?)Math.Round(d.Value) : null;
-        l = m.HasValue ? (long?)Math.Round(m.Value) : null;
+        l = f.HasValue ? Convert.ToInt64(f.Value) : null;
+        l = d.HasValue ? Convert.ToInt64(d.Value) : null;
+        l = m.HasValue ? Convert.ToInt64(m.Value) : null;
 
         byte? byt = b.HasValue ? Conversions.ToByte(b.Value) : null;
-        byt = f.HasValue ? (byte?)Math.Round(f.Value) : null;
-        byt = d.HasValue ? (byte?)Math.Round(d.Value) : null;
-        byt = m.HasValue ? (byte?)Math.Round(m.Value) : null;
+        byt = f.HasValue ? Convert.ToByte(f.Value) : null;
+        byt = d.HasValue ? Convert.ToByte(d.Value) : null;
+        byt = m.HasValue ? Convert.ToByte(m.Value) : null;
 
         TestEnum? e = b.HasValue ? (TestEnum?)Conversions.ToInteger(b.Value) : null;
-        e = f.HasValue ? (TestEnum?)Math.Round(f.Value) : null;
-        e = d.HasValue ? (TestEnum?)Math.Round(d.Value) : null;
-        e = m.HasValue ? (TestEnum?)Math.Round(m.Value) : null;
+        e = f.HasValue ? (TestEnum?)Convert.ToInt32(f.Value) : null;
+        e = d.HasValue ? (TestEnum?)Convert.ToInt32(d.Value) : null;
+        e = m.HasValue ? (TestEnum?)Convert.ToInt32(m.Value) : null;
     }
 }
 ");
@@ -1176,11 +1202,11 @@ internal partial class Class1
     }
     private int? Test4(float a)
     {
-        return (int?)Math.Round(a);
+        return Convert.ToInt32(a);
     }
     private int? Test5(float? a)
     {
-        return a.HasValue ? (int?)Math.Round(a.Value) : null;
+        return a.HasValue ? Convert.ToInt32(a.Value) : null;
     }
 
     private float? Test6(float a)
@@ -1696,5 +1722,26 @@ public partial class C
                      select x;
     }
 }");
+    }
+
+    [Fact]
+    public async Task FractionalToIntegralWhereMemberHidesConvertClassAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Public Function Convert(d As Double) As Integer
+    Return d
+End Function", @"public int Convert(double d)
+{
+    return System.Convert.ToInt32(d);
+}");
+    }
+
+    [Fact]
+    public async Task FractionalToIntegralInExpressionTreeAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"' EF6 can't translate Convert.ToInt32
+Private e As System.Linq.Expressions.Expression(Of Func(Of Double, Integer)) = Function(d) d", @"// EF6 can't translate Convert.ToInt32
+private System.Linq.Expressions.Expression<Func<double, int>> e = d => (int)Math.Round(d);");
     }
 }

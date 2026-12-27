@@ -725,10 +725,10 @@ internal partial class TestClass
 {
     private void TestMethod(double d, double? nd, decimal m, float f)
     {
-        long a = ~(long)Math.Round(d);
-        var b = ~(nd.HasValue ? (long?)Math.Round(nd.Value) : null);
-        long c = ~(long)Math.Round(m);
-        long e = ~(long)Math.Round(f);
+        long a = ~Convert.ToInt64(d);
+        var b = ~(nd.HasValue ? (long?)Convert.ToInt64(nd.Value) : null);
+        long c = ~Convert.ToInt64(m);
+        long e = ~Convert.ToInt64(f);
     }
 }");
     }
@@ -825,11 +825,11 @@ internal partial class TestClass
     {
         bo = Conversions.ToBoolean(Conversions.ToShort(bo) << 1);
         bo = Conversions.ToBoolean(Conversions.ToShort(bo) << (n & 15));
-        d = (long)Math.Round(d) << 2;
-        f = (long)Math.Round(f) >> 1;
-        m = (long)Math.Round(m) << 1;
+        d = Convert.ToInt64(d) << 2;
+        f = Convert.ToInt64(f) >> 1;
+        m = Convert.ToInt64(m) << 1;
         s = (Conversions.ToLong(s) << 2).ToString();
-        nd = (nd.HasValue ? (long?)Math.Round(nd.Value) : null) << 2;
+        nd = (nd.HasValue ? Convert.ToInt64(nd.Value) : null) << 2;
         short x = (short)(Conversions.ToShort(true) << 3);
     }
 }");
@@ -921,16 +921,16 @@ internal partial class C
     }
     public void M(int i, byte b, long l, short s, double dv)
     {
-        i = (int)Math.Round(i + 2.5d);
-        b = (byte)Math.Round(b * 1.5d);
-        l = (long)Math.Round(l - D);
-        s = (short)Math.Round(s / 4.0d);
-        P = (int)Math.Round(P + 0.5d);
-        set_Q(1, (byte)Math.Round(get_Q(1) + 2.5d));
+        i = Convert.ToInt32(i + 2.5d);
+        b = Convert.ToByte(b * 1.5d);
+        l = Convert.ToInt64(l - D);
+        s = Convert.ToInt16(s / 4.0d);
+        P = Convert.ToInt32(P + 0.5d);
+        set_Q(1, Convert.ToByte(get_Q(1) + 2.5d));
         var c = new int[5];
         var a = new int[3];
         a = new int[3];
-        var e = new int[(int)Math.Round(dv) + 1];
+        var e = new int[Convert.ToInt32(dv) + 1];
     }
 }");
     }

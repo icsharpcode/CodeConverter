@@ -1,4 +1,5 @@
-﻿using System.Xml.Linq;
+﻿using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Microsoft.CodeAnalysis.Rename;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.CodeAnalysis.VisualBasic;
@@ -13,6 +14,8 @@ namespace ICSharpCode.CodeConverter.CSharp;
 /// </remarks>
 internal static class ProjectMergedDeclarationExtensions
 {
+    private static readonly Regex MarkupExtension = new(@"\.(xaml|aspx|ascx|master|asax|ashx|asmx|svc)$", RegexOptions.IgnoreCase);
+
     public static Project WithAdditionalDocs(this Project vbProject, IEnumerable<string> relativePaths)
     {
         string projDir = vbProject.GetDirectoryPath();
@@ -21,6 +24,21 @@ internal static class ProjectMergedDeclarationExtensions
         }
         return vbProject;
     }
+
+    /// <summary>
+    /// e.g. MainWindow.xaml for MainWindow.xaml.vb, except where it's linked from outside the project, since other projects may share it
+    /// </summary>
+    public static Project WithMarkupDocs(this Project vbProject)
+    {
+        string projDirSlash = vbProject.GetDirectoryPath() + Path.DirectorySeparatorChar;
+        foreach (var fullPath in vbProject.Documents.Select(GetMarkupPath).Where(p => p != null && MarkupExtension.IsMatch(p) && p.StartsWith(projDirSlash, StringComparison.Ordinal) && File.Exists(p))) {
+            using var stream = File.OpenRead(fullPath);
+            vbProject = vbProject.AddAdditionalDocument(Path.GetFileName(fullPath), SourceText.From(stream), filePath: fullPath).Project;
+        }
+        return vbProject;
+    }
+
+    public static string GetMarkupPath(this Document codeBehind) => Path.ChangeExtension(codeBehind.FilePath, null);
 
     private static IEnumerable<string> GetAllLocaleResxFilePaths(string projDir, string relativePath)
     {

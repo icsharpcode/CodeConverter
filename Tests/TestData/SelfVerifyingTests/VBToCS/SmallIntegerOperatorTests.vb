@@ -311,6 +311,20 @@ Public Class SmallIntegerOperatorTests
         Assert.Equal(CType(200, DayOfWeek), CType(b1 Or b1, DayOfWeek))
     End Sub
 
+    <Fact>
+    Public Sub SelectCaseComparesInTheWiderTypeOnlyWhenNullable()
+        Dim twenty = 20, d = 19.5, nullableD As Double? = d, noInteger As Integer?, noBoolean As Boolean?, result = ""
+        Select Case twenty
+            Case nullableD : result &= "x" ' Compared as Double?, so not rounded
+            Case d : result &= "a" ' Rounded to an Integer
+        End Select
+        Select Case noInteger
+            Case noBoolean : result &= "y" ' Nothing doesn't equal Nothing
+            Case Else : result &= "b"
+        End Select
+        Assert.Equal("ab", result)
+    End Sub
+
     Private Property IntProperty As Integer = 1
 
     <Fact>

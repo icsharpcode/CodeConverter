@@ -17,7 +17,7 @@ public enum KnownNullability : byte
 internal class VisualBasicNullableExpressionsConverter
 {
     public IQueryTracker? QueryTracker { get; set; }
-    private bool IsWithinExpressionTree => QueryTracker?.IsWithinExpressionTree == true;
+    public bool IsWithinExpressionTree => QueryTracker?.IsWithinExpressionTree == true;
     private readonly SemanticModel _semanticModel;
     private static readonly IsPatternExpressionSyntax NotFormattedIsPattern = ((IsPatternExpressionSyntax)SyntaxFactory.ParseExpression("is {}"));
     private static readonly IsPatternExpressionSyntax NotFormattedNegatedIsPattern = ((IsPatternExpressionSyntax)SyntaxFactory.ParseExpression("is not {}"));

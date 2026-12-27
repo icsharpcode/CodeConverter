@@ -1,6 +1,7 @@
 ﻿using System.Xml.Linq;
 using System;
 using ICSharpCode.CodeConverter.Common;
+using ICSharpCode.CodeConverter.CSharp;
 using Xunit;
 
 namespace ICSharpCode.CodeConverter.Tests.LanguageAgnostic;
@@ -52,6 +53,20 @@ public class ProjectFileTextEditorTests
   </PropertyGroup>
 </Project>"),
             Utils.HomogenizeEol(convertedProjFile));
+    }
+
+    [Fact]
+    public void EmptyDocumentationFileStaysEmptyInCSharp()
+    {
+        var convertedProjFile = new VBToCSConversion().PostTransformProjectFile(@"<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <OutputPath>bin\</OutputPath>
+    <DocumentationFile />
+  </PropertyGroup>
+</Project>");
+
+        Assert.Contains("<DocumentationFile />", convertedProjFile);
     }
 
     private static string WithUpdatedDefaultItemExcludes(string inputProjFile, string extensionNotToExclude, string extensionToExclude)

@@ -220,7 +220,7 @@ namespace Microsoft.VisualBasic
                     {
                         return (byte)i64Value;
                     }
-                    return (byte)Math.Round(ParseDouble(Value));
+                    return Convert.ToByte(ParseDouble(Value));
                 }
                 catch (FormatException e)
                 {
@@ -275,15 +275,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (byte)Math.Round((decimal)Value);
+                    return Convert.ToByte((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (byte)Math.Round((float)Value);
+                    return Convert.ToByte((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (byte)Math.Round((double)Value);
+                    return Convert.ToByte((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -305,7 +305,7 @@ namespace Microsoft.VisualBasic
                     {
                         return (sbyte)i64Value;
                     }
-                    return (sbyte)Math.Round(ParseDouble(Value));
+                    return Convert.ToSByte(ParseDouble(Value));
                 }
                 catch (FormatException e)
                 {
@@ -361,15 +361,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (sbyte)Math.Round((decimal)Value);
+                    return Convert.ToSByte((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (sbyte)Math.Round((float)Value);
+                    return Convert.ToSByte((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (sbyte)Math.Round((double)Value);
+                    return Convert.ToSByte((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -390,7 +390,7 @@ namespace Microsoft.VisualBasic
                     {
                         return (short)i64Value;
                     }
-                    return (short)Math.Round(ParseDouble(Value));
+                    return Convert.ToInt16(ParseDouble(Value));
                 }
                 catch (FormatException e)
                 {
@@ -445,15 +445,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (short)Math.Round((decimal)Value);
+                    return Convert.ToInt16((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (short)Math.Round((float)Value);
+                    return Convert.ToInt16((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (short)Math.Round((double)Value);
+                    return Convert.ToInt16((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -475,7 +475,7 @@ namespace Microsoft.VisualBasic
                     {
                         return (ushort)i64Value;
                     }
-                    return (ushort)Math.Round(ParseDouble(Value));
+                    return Convert.ToUInt16(ParseDouble(Value));
                 }
                 catch (FormatException e)
                 {
@@ -531,15 +531,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (ushort)Math.Round((decimal)Value);
+                    return Convert.ToUInt16((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (ushort)Math.Round((float)Value);
+                    return Convert.ToUInt16((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (ushort)Math.Round((double)Value);
+                    return Convert.ToUInt16((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -560,7 +560,7 @@ namespace Microsoft.VisualBasic
                     {
                         return (int)i64Value;
                     }
-                    return (int)Math.Round(ParseDouble(Value));
+                    return Convert.ToInt32(ParseDouble(Value));
                 }
                 catch (FormatException e)
                 {
@@ -615,15 +615,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (int)Math.Round((decimal)Value);
+                    return Convert.ToInt32((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (int)Math.Round((float)Value);
+                    return Convert.ToInt32((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (int)Math.Round((double)Value);
+                    return Convert.ToInt32((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -645,7 +645,7 @@ namespace Microsoft.VisualBasic
                     {
                         return (uint)i64Value;
                     }
-                    return (uint)Math.Round(ParseDouble(Value));
+                    return Convert.ToUInt32(ParseDouble(Value));
                 }
                 catch (FormatException e)
                 {
@@ -701,15 +701,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (uint)Math.Round((decimal)Value);
+                    return Convert.ToUInt32((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (uint)Math.Round((float)Value);
+                    return Convert.ToUInt32((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (uint)Math.Round((double)Value);
+                    return Convert.ToUInt32((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -730,7 +730,7 @@ namespace Microsoft.VisualBasic
                     {
                         return i64Value;
                     }
-                    return (long)Math.Round(ParseDecimal(Value, null));
+                    return Convert.ToInt64(ParseDecimal(Value, null));
                 }
                 catch (FormatException e)
                 {
@@ -785,15 +785,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (long)Math.Round((decimal)Value);
+                    return Convert.ToInt64((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (long)Math.Round((float)Value);
+                    return Convert.ToInt64((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (long)Math.Round((double)Value);
+                    return Convert.ToInt64((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -815,7 +815,7 @@ namespace Microsoft.VisualBasic
                     {
                         return ui64Value;
                     }
-                    return (ulong)Math.Round(ParseDecimal(Value, null));
+                    return Convert.ToUInt64(ParseDecimal(Value, null));
                 }
                 catch (FormatException e)
                 {
@@ -871,15 +871,15 @@ namespace Microsoft.VisualBasic
                 }
                 else if (Value is decimal)
                 {
-                    return (ulong)Math.Round((decimal)Value);
+                    return Convert.ToUInt64((decimal)Value);
                 }
                 else if (Value is float)
                 {
-                    return (ulong)Math.Round((float)Value);
+                    return Convert.ToUInt64((float)Value);
                 }
                 else if (Value is double)
                 {
-                    return (ulong)Math.Round((double)Value);
+                    return Convert.ToUInt64((double)Value);
                 }
                 else if (Value is string)
                 {
@@ -1261,7 +1261,7 @@ namespace Microsoft.VisualBasic
                 }
                 if (Value is DateTime)
                 {
-                    return ToDate((DateTime)Value);
+                    return (DateTime)Value;
                 }
                 else if (Value is string)
                 {

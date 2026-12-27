@@ -268,7 +268,7 @@ public partial class EnumToString
     private void TEest2(Tes aEnum)
     {
         string sxtr_Tmp = ""Use"" + ((short)aEnum).ToString();
-        short si_Txt = (short)Math.Round(Math.Pow(2d, (double)Tes.TEST2));
+        short si_Txt = Convert.ToInt16(Math.Pow(2d, (double)Tes.TEST2));
     }
 }");
     }
@@ -561,7 +561,7 @@ public partial class VisualBasicClass
 
     public VisualBasicClass()
     {
-        SomeDateDateNothing = string.IsNullOrEmpty(Conversions.ToString(SomeDate)) ? (object)null : DateTime.Parse(SomeDate);
+        SomeDateDateNothing = (DateTime?)(string.IsNullOrEmpty(Conversions.ToString(SomeDate)) ? (object)null : DateTime.Parse(SomeDate));
         isNotNothing = SomeDateDateNothing is not null;
         isSomething = new DateTime() is var arg1 && SomeDateDateNothing.HasValue ? SomeDateDateNothing.Value == arg1 : (bool?)null;
     }
@@ -1374,13 +1374,15 @@ End Class", @"
 public partial class SomeClass
 {
     public string SomeProperty;
+
     static SomeClass initInstance()
     {
         SomeClass @init = new SomeClass();
         return (@init.SomeProperty = @init.SomeProperty + nameof(@init.SomeProperty), @init).@init; // Second line gets moved
-    } // Third line gets moved
+    }
 
     public static SomeClass Instance = initInstance(); // First line gets moved
+                                                       // Third line gets moved
 }");
     }
 
@@ -1950,6 +1952,26 @@ internal partial class TestClass
     }
 
     [Fact]
+    public async Task Issue781_LambdaParameterTypeDiffersFromDelegateAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Dim sum As Func(Of Object, Integer, Integer) = Function(a As Integer, b As Integer) a + b",
+            @"Func<object, int, int> sum = (aArg, b) =>
+{
+    int a = Conversions.ToInteger(aArg);
+    return a + b;
+};", expectSurroundingBlock: true);
+    }
+
+    [Fact]
+    public async Task AddressOfWithConvertedArgumentEvaluatesReceiverOnceAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(
+            @"Dim insert As Func(Of Object, String, String) = AddressOf Environment.CommandLine.Insert ' Must not be a lambda: it would get CommandLine at each call",
+            @"Func<object, string, string> insert = Environment.CommandLine.Insert; // Must not be a lambda: it would get CommandLine at each call", expectSurroundingBlock: true);
+    }
+
+    [Fact]
     public async Task AnonymousLambdaArrayTypeConversionAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Imports System
@@ -2256,7 +2278,8 @@ internal static partial class Module1
                     activity = 4
             End Select
     End Sub
-End Class", @"
+End Class", @"using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
+
 public partial class EnumTest
 {
     public enum UserInterface
@@ -2271,7 +2294,7 @@ public partial class EnumTest
         int activity = 0;
         switch (ui)
         {
-            case object _ when ui is null:
+            case var @case when @case == (UserInterface?)Conversions.ToInteger(ui is null):
                 activity = 1;
                 break;
             case UserInterface.Spectrum:
@@ -2511,6 +2534,42 @@ public partial class Test
     }
 
     [Fact]
+    public async Task SelectCaseComputedBooleanAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Dim n = 3
+Select Case n > 5
+    Case n = 3 ' Doesn't match, since n > 5 is False
+        n = 0
+End Select", @"{
+    int n = 3;
+    switch (n > 5)
+    {
+        case var @case when @case == (n == 3): // Doesn't match, since n > 5 is False
+            n = 0;
+            break;
+    }
+}");
+    }
+
+    [Fact]
+    public async Task SelectCaseEnumWithNullableIntegerAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Dim n As Integer? = Nothing
+Select Case DayOfWeek.Monday
+    Case n
+        n = 0
+End Select", @"{
+    int? n = default;
+    switch (DayOfWeek.Monday)
+    {
+        case var @case when @case == (DayOfWeek?)n:
+            n = 0;
+            break;
+    }
+}");
+    }
+
+    [Fact]
     public async Task SelectCaseObjectCaseIntegerAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(
@@ -2528,6 +2587,8 @@ public partial class Test
                 j = 3
             Case > 4
                 j = 4
+            Case True ' Only matches when o equals True
+                j = 5
             Case Else
                 j = -1
         End Select
@@ -2554,6 +2615,9 @@ public partial class SelectObjectCaseIntegerTest
                 break;
             case var case3 when Operators.ConditionalCompareObjectGreater(case3, 4, false):
                 j = 4;
+                break;
+            case var case4 when Operators.ConditionalCompareObjectEqual(case4, true, false): // Only matches when o equals True
+                j = 5;
                 break;
             default:
                 j = -1;
@@ -2922,11 +2986,11 @@ public partial class Compound
     {
         int anInt = 123;
         decimal aDec = 12.3m;
-        anInt = (int)Math.Round(anInt * aDec);
-        anInt = (int)(anInt / (long)Math.Round(aDec));
-        anInt = (int)Math.Round(anInt / aDec);
-        anInt = (int)Math.Round(anInt - aDec);
-        anInt = (int)Math.Round(anInt + aDec);
+        anInt = Convert.ToInt32(anInt * aDec);
+        anInt = (int)(anInt / Convert.ToInt64(aDec));
+        anInt = Convert.ToInt32(anInt / aDec);
+        anInt = Convert.ToInt32(anInt - aDec);
+        anInt = Convert.ToInt32(anInt + aDec);
     }
 }");
     }
@@ -2954,11 +3018,11 @@ public partial class Compound
     {
         short aShort = 123;
         decimal aDec = 12.3m;
-        aShort = (short)Math.Round(aShort * aDec);
-        aShort = (short)(aShort / (long)Math.Round(aDec));
-        aShort = (short)Math.Round(aShort / aDec);
-        aShort = (short)Math.Round(aShort - aDec);
-        aShort = (short)Math.Round(aShort + aDec);
+        aShort = Convert.ToInt16(aShort * aDec);
+        aShort = (short)(aShort / Convert.ToInt64(aDec));
+        aShort = Convert.ToInt16(aShort / aDec);
+        aShort = Convert.ToInt16(aShort - aDec);
+        aShort = Convert.ToInt16(aShort + aDec);
     }
 }");
     }
@@ -2988,7 +3052,7 @@ public partial class Compound
         int anInt = 12;
         aShort = (short)(aShort * anInt);
         aShort = (short)(aShort / anInt);
-        aShort = (short)Math.Round(aShort / (double)anInt);
+        aShort = Convert.ToInt16(aShort / (double)anInt);
         aShort = (short)(aShort - anInt);
         aShort = (short)(aShort + anInt);
     }
@@ -3081,7 +3145,7 @@ public partial class Compound
     public void Operators()
     {
         double do_Tmp = 9999d / 100d;
-        int i_Tmp = (int)Math.Round(do_Tmp);
+        int i_Tmp = Convert.ToInt32(do_Tmp);
     }
 }");
     }
@@ -3105,8 +3169,8 @@ public partial class Compound
 {
     public void TypeCast(int someInt)
     {
-        var col = Color.FromArgb((int)Math.Round(someInt * 255.0f), (int)Math.Round(someInt * 255.0f), (int)Math.Round(someInt * 255.0f));
-        float[] arry = new float[(int)Math.Round(7d / someInt) + 1];
+        var col = Color.FromArgb(Convert.ToInt32(someInt * 255.0f), Convert.ToInt32(someInt * 255.0f), Convert.ToInt32(someInt * 255.0f));
+        float[] arry = new float[Convert.ToInt32(7d / someInt) + 1];
     }
 }");
     }

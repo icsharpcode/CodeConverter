@@ -9,5 +9,7 @@ namespace VbLibrary
         int[] initialAnArrayWithNonStaticInitializerReferencingOtherPart() => new int[anInt + 1];
 
         private int[] anArrayWithNonStaticInitializerReferencingOtherPart;
+        protected int MyClassBackingFieldSetInOtherPart { get; private set; }
+        protected virtual int BackingFieldSetInOtherPart { get => MyClassBackingFieldSetInOtherPart; }
     }
 }
