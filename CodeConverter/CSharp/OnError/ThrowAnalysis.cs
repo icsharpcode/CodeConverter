@@ -79,7 +79,7 @@ internal static class ThrowAnalysis
         var controlType = semanticModel.GetTypeInfo(header.ToValue).ConvertedType;
         var limit = semanticModel.GetConstantValue(header.ToValue);
         var step = header.StepClause == null ? new Optional<object>(1) : semanticModel.GetConstantValue(header.StepClause.StepValue);
-        return controlType.IsIntegralType() && limit.HasValue && step.HasValue &&
+        return controlType.IsIntegralType() && limit is { HasValue: true, Value: not string } && step is { HasValue: true, Value: not string } &&
                !MethodBodyExecutableStatementVisitor.FitsIn(Convert.ToDecimal(limit.Value) + Convert.ToDecimal(step.Value), controlType.SpecialType);
     }
 

@@ -71,6 +71,20 @@ Public Class OnErrorResumeNextTests
         Assert.Equal(509, ForLoopToTheLastValue())
     End Sub
 
+    Private Function ForLoopToAString() As Integer
+        On Error Resume Next
+        Dim n = 0
+        For i As Integer = 1 To "&H3"
+            n += i
+        Next
+        Return n
+    End Function
+
+    <Fact>
+    Sub ForLoopLimitCanBeAString()
+        Assert.Equal(6, ForLoopToAString())
+    End Sub
+
     Private Sub ElseIfCondition()
         On Error Resume Next
         If Ok("if", 0) = 1 Then
