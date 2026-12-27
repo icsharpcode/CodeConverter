@@ -1,4 +1,5 @@
-﻿using System.Xml.Linq;
+﻿using System.Linq;
+using System.Xml.Linq;
 using System;
 using ICSharpCode.CodeConverter.Common;
 using ICSharpCode.CodeConverter.CSharp;
@@ -67,6 +68,24 @@ public class ProjectFileTextEditorTests
 </Project>");
 
         Assert.Contains("<DocumentationFile />", convertedProjFile);
+    }
+
+    [Theory]
+    [InlineData("<PropertyGroup />", "true")]
+    [InlineData("<PropertyGroup><RemoveIntegerChecks>True</RemoveIntegerChecks></PropertyGroup>", "false")]
+    [InlineData("<PropertyGroup><RemoveIntegerChecks>false</RemoveIntegerChecks></PropertyGroup>", "true")]
+    [InlineData("<PropertyGroup /><PropertyGroup Condition=\"'$(Configuration)' == 'Release'\"><RemoveIntegerChecks>true</RemoveIntegerChecks></PropertyGroup>", "true, false if '$(Configuration)' == 'Release'")]
+    [InlineData("<PropertyGroup Condition=\"'$(Configuration)' == 'Release'\"><RemoveIntegerChecks>true</RemoveIntegerChecks></PropertyGroup>", "true, false if '$(Configuration)' == 'Release'")]
+    [InlineData("<PropertyGroup><RemoveIntegerChecks Condition=\"'$(Configuration)' == 'Release'\">true</RemoveIntegerChecks></PropertyGroup>", "true, false if '$(Configuration)' == 'Release'")]
+    public void IntegerOverflowChecksMatchVisualBasic(string vbProperties, string expectedChecks)
+    {
+        var convertedProjFile = new VBToCSConversion().PostTransformProjectFile(
+            $"<Project>{vbProperties}<PropertyGroup><LangVersion>latest</LangVersion></PropertyGroup></Project>");
+
+        // MSBuild uses the last value whose condition is met
+        var checks = XDocument.Parse(convertedProjFile).Descendants("CheckForOverflowUnderflow")
+            .Select(e => e.Value + ((e.Attribute("Condition") ?? e.Parent.Attribute("Condition")) is { } condition ? " if " + condition.Value : ""));
+        Assert.Equal(expectedChecks, string.Join(", ", checks));
     }
 
     private static string WithUpdatedDefaultItemExcludes(string inputProjFile, string extensionNotToExclude, string extensionToExclude)

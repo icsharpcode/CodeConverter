@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using ICSharpCode.CodeConverter.CSharp;
 using ICSharpCode.CodeConverter.Common;
 using ICSharpCode.CodeConverter.Tests.TestRunners;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace ICSharpCode.CodeConverter.Tests.CSharp;
@@ -40,7 +41,7 @@ public class SelfVerifyingTests
     public static IEnumerable<object[]> GetVisualBasicToCSharpTestData()
     {
         var testFiles = Directory.GetFiles(Path.Combine(TestConstants.GetTestDataDirectory(), "SelfVerifyingTests/VBToCS"), "*.vb");
-        return testFiles.SelectMany(SelfVerifyingTestFactory.GetSelfVerifyingFacts<VisualBasicCompiler, CSharpCompiler, VBToCSConversion>)
+        return testFiles.SelectMany(SelfVerifyingTestFactory.GetSelfVerifyingFacts<VisualBasicCompiler, OverflowCheckedCSharpCompiler, VBToCSConversion>)
             .Select(et => new object[] {et})
             .ToArray();
     }
@@ -58,8 +59,21 @@ public class SelfVerifyingTests
     private static IEnumerable<object[]> GetIfElseBindingTestData<TConversion>() where TConversion : ILanguageConversion, new()
     {
         var testFile = Path.Combine(TestConstants.GetTestDataDirectory(), "SelfVerifyingTests/VBToCS/IfElseBindingTests.vb");
-        return SelfVerifyingTestFactory.GetSelfVerifyingFacts<VisualBasicCompiler, CSharpCompiler, TConversion>(testFile)
+        return SelfVerifyingTestFactory.GetSelfVerifyingFacts<VisualBasicCompiler, OverflowCheckedCSharpCompiler, TConversion>(testFile)
             .Select(et => new object[] {et})
             .ToArray();
+    }
+
+    /// <summary>
+    /// Compiles with the overflow checks a converted project has by default
+    /// </summary>
+    private class OverflowCheckedCSharpCompiler : ICompiler
+    {
+        private readonly CSharpCompiler _compiler = new();
+
+        public SyntaxTree CreateTree(string text) => _compiler.CreateTree(text);
+
+        public Microsoft.CodeAnalysis.Compilation CreateCompilationFromTree(SyntaxTree tree, IEnumerable<MetadataReference> references) =>
+            _compiler.CreateCompilationFromTree(tree, references).WithOptions(CSharpCompiler.CreateCompilationOptions().WithOverflowChecks(true));
     }
 }
