@@ -47,10 +47,10 @@ internal class AccessorDeclarationNodeConverter
         var directlyConvertedCsIdentifier = CommonConversions.ConvertIdentifier(node.Identifier);
 
         var shouldConvertToMethods = ShouldConvertAsParameterizedProperty(node);
-        var (initializer, vbType) = await GetVbReturnTypeAsync(node);
-
+        var vbType = node.AsClause?.Type();
         var rawType = await vbType.AcceptAsync<CSSyntax.TypeSyntax>(CommonConversions.TriviaConvertingExpressionVisitor)
                       ?? CS.SyntaxFactory.PredefinedType(CS.SyntaxFactory.Token(CS.SyntaxKind.ObjectKeyword));
+        var initializer = await CommonConversions.ConvertPropertyInitializerAsync(node, rawType);
 
         CSSyntax.AccessorListSyntax accessors;
         if (node.Parent is VBSyntax.PropertyBlockSyntax propertyBlock) {
@@ -309,30 +309,6 @@ internal class AccessorDeclarationNodeConverter
 
             AddInterfaceMemberDeclarations(interfaceImplement, additionalDeclarations, interfaceMethodDeclParams);
         });
-    }
-
-    private async Task<(CSSyntax.EqualsValueClauseSyntax Initializer, VBSyntax.TypeSyntax VbType)> GetVbReturnTypeAsync(VBSyntax.PropertyStatementSyntax node)
-    {
-        var initializer = await node.Initializer.AcceptAsync<CSSyntax.EqualsValueClauseSyntax>(CommonConversions.TriviaConvertingExpressionVisitor);
-        VBSyntax.TypeSyntax vbType;
-        switch (node.AsClause)
-        {
-            case VBSyntax.SimpleAsClauseSyntax c:
-                vbType = c.Type;
-                break;
-            case VBSyntax.AsNewClauseSyntax c:
-                initializer = CS.SyntaxFactory.EqualsValueClause(
-                    await c.NewExpression.AcceptAsync<CSSyntax.ExpressionSyntax>(CommonConversions.TriviaConvertingExpressionVisitor));
-                vbType = VBasic.SyntaxExtensions.Type(c.NewExpression);
-                break;
-            case null:
-                vbType = null;
-                break;
-            default:
-                throw new NotImplementedException($"{node.AsClause.GetType().FullName} not implemented!");
-        }
-
-        return (initializer, vbType);
     }
 
     private static SyntaxList<CSSyntax.AccessorDeclarationSyntax> GetDelegatingAccessorList(SyntaxToken csIdentifier, CSSyntax.AccessorListSyntax accessors)

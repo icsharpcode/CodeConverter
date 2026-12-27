@@ -1446,6 +1446,10 @@ public abstract partial class BaseFoo
 
 public partial class Foo : BaseFoo, IFoo
 {
+    public Foo()
+    {
+        MyProp = 6;
+    }
 
     protected override void OnSave()
     {
@@ -1453,7 +1457,7 @@ public partial class Foo : BaseFoo, IFoo
 
     void IFoo.Save() => OnSave();
 
-    protected override int MyProp { get; set; } = 6;
+    protected override int MyProp { get; set; }
     int IFoo.Prop { get => MyProp; set => MyProp = value; }
 
 }");

@@ -41,8 +41,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
     private CommonConversions CommonConversions { get; }
     private Func<VisualBasicSyntaxNode, IReadOnlyCollection<VBSyntax.StatementSyntax>, bool, IdentifierNameSyntax, Task<IReadOnlyCollection<StatementSyntax>>> _convertMethodBodyStatementsAsync { get; }
 
-    internal PerScopeState AdditionalLocals => _typeContext.PerScopeState;
-
     public DeclarationNodeVisitor(Document document, Compilation compilation, SemanticModel semanticModel,
         CSharpCompilation csCompilation, SyntaxGenerator csSyntaxGenerator, ILookup<ITypeSymbol, ITypeSymbol> typeToInheritors,
         IFieldMutationOracle fieldMutations, ErrUsage errUsage)
@@ -239,8 +237,10 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
                 _typeContext.PerScopeState.PushScope();
                 try {
                     var convertedMember = (await ConvertMemberAsync(member)).Yield().Concat(GetAdditionalDeclarations(member));
+                    // Callers reference these by their final name, so it's the prefix rather than a placeholder
+                    var initializerMethods = _typeContext.PerScopeState.GetParameterlessFunctions().Select(f => f.AsInstanceMethod(f.Prefix));
                     IEnumerable<MemberDeclarationSyntax> convertedPlusAdditional = (await _typeContext.PerScopeState.CreateVbStaticFieldsAsync(
-                            parentType, namedTypeSymbol, convertedMember, _generatedNames, _semanticModel)
+                            parentType, namedTypeSymbol, initializerMethods.Concat(convertedMember), _generatedNames, _semanticModel)
                         );
                     return convertedPlusAdditional;
                 }
@@ -256,16 +256,14 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
 
         IEnumerable<MemberDeclarationSyntax> WithAdditionalMembers(IEnumerable<MemberDeclarationSyntax> convertedMembers)
         {
-            var otherPartsOfType = GetAllPartsOfType(namedTypeSymbol).ToArray();
-            var constructorFieldInitializersFromOtherParts = otherPartsOfType
-                .Where(t => (!Equals(t.Type.SyntaxTree.FilePath, _semanticModel.SyntaxTree.FilePath) ||
-                             !t.Type.Span.Equals(parentType.Span)))
-                .SelectMany(r => GetFieldsIdentifiersWithInitializer(r.Type, r.SemanticModel));
-            additionalInitializers.AdditionalInstanceInitializers.AddRange(constructorFieldInitializersFromOtherParts);
+            // A lambda converted to a method has no value to assign
+            additionalInitializers.AdditionalInstanceInitializers.AddRange(additionalInitializers.MovedMembers
+                .Where(m => additionalInitializers.MovedValuesInThisPart.ContainsKey(m) || !m.DeclaringSyntaxReferences.Any(parentType.OverlapsWith))
+                .Select(CommonConversions.CreateMovedInitializer));
             if (additionalInitializers.DesignerGeneratedInitializeComponentOrNull is {}) {
                 // Constructor event handlers not required since they'll be inside InitializeComponent - see other use of IsDesignerGeneratedTypeWithInitializeComponent
                 if (additionalInitializers.IsBestPartToAddTypeInit) convertedMembers = convertedMembers.Concat(methodsWithHandles.CreateDelegatingMethodsRequiredByInitializeComponent());
-                additionalInitializers.AdditionalInstanceInitializers.AddRange(CommonConversions.WinformsConversions.GetConstructorReassignments(otherPartsOfType));
+                additionalInitializers.AdditionalInstanceInitializers.AddRange(CommonConversions.WinformsConversions.GetConstructorReassignments(additionalInitializers.PartsOfType));
             } else {
                 var (staticHandlers, instanceHandlers) = methodsWithHandles.GetConstructorEventHandlersWhereNoInitializeComponent();
                 additionalInitializers.AdditionalStaticInitializers.AddRange(staticHandlers);
@@ -275,30 +273,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
             return additionalInitializers.WithAdditionalInitializers(convertedMembers.ToList(),
                 CommonConversions.ConvertIdentifier(parentType.BlockStatement.Identifier, sourceTriviaMapKind: SourceTriviaMapKind.None));
         }
-    }
-
-    private IEnumerable<(VBSyntax.TypeBlockSyntax Type, SemanticModel SemanticModel)> GetAllPartsOfType(ITypeSymbol parentType)
-    {
-        return parentType.DeclaringSyntaxReferences
-            .Select(t => t.GetSyntax().Parent as VBSyntax.TypeBlockSyntax)
-            .Where(t => t != null)
-            .Select(t => (Type: t, SemanticModel: _vbCompilation.GetSemanticModel(t.SyntaxTree)));
-    }
-
-    private IEnumerable<Assignment> GetFieldsIdentifiersWithInitializer(VBSyntax.TypeBlockSyntax tbs, SemanticModel semanticModel)
-    {
-        return tbs.Members.OfType<VBSyntax.FieldDeclarationSyntax>()
-            .SelectMany(f => f.Declarators.SelectMany(d => d.Names.Select(n => (n, d.Initializer))))
-            .Where(f => !semanticModel.IsDefinitelyStatic(f.n, f.Initializer?.Value))
-            .Select(CreateInitializer);
-    }
-
-    private Assignment CreateInitializer((VBSyntax.ModifiedIdentifierSyntax n, VBSyntax.EqualsValueSyntax Initializer) f)
-    {
-        var csId = CommonConversions.ConvertIdentifier(f.n.Identifier);
-        string initializerFunctionName = CommonConversions.GetInitialValueFunctionName(f.n);
-        var invocation = CS.SyntaxFactory.InvocationExpression(ValidSyntaxFactory.IdentifierName((initializerFunctionName)), CS.SyntaxFactory.ArgumentList());
-        return new Assignment(ValidSyntaxFactory.IdentifierName(csId), CS.SyntaxKind.SimpleAssignmentExpression, invocation);
     }
 
     private MemberDeclarationSyntax[] GetAdditionalDeclarations(VBSyntax.StatementSyntax member)
@@ -505,13 +479,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
 
     public override async Task<CSharpSyntaxNode> VisitFieldDeclaration(VBSyntax.FieldDeclarationSyntax node)
     {
-        AdditionalLocals.PushScope();
-        List<MemberDeclarationSyntax> declarations;
-        try {
-            declarations = await GetMemberDeclarationsAsync(node);
-        } finally {
-            AdditionalLocals.PopScope();
-        }
+        var declarations = await GetMemberDeclarationsAsync(node);
         _additionalDeclarations.Add(node, declarations.Skip(1).ToArray());
         return declarations.First();
     }
@@ -550,7 +518,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
                 }
             }
 
-            foreach (var method in CreateExtraMethodMembers()) yield return method;
             if (isWithEvents) {
                 var fieldDecls = CreateWithEventsMembers(thisFieldModifiers, attributes, variablesDecl.Decl);
                 foreach (var f in fieldDecls) yield return f;
@@ -567,25 +534,13 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
             .Where(a => a.Initializer != null)
             .ToDictionary(v => v.Identifier.Text, v => v.Initializer);
         var fieldDecl = decl.RemoveNodes(initializers.Values, SyntaxRemoveOptions.KeepNoTrivia);
-        var initializerState = _typeContext.Initializers;
-        var initializerCollection = convertedModifiers.Any(m => m.IsKind(CS.SyntaxKind.StaticKeyword))
-            ? initializerState.AdditionalStaticInitializers
-            : initializerState.AdditionalInstanceInitializers;
         foreach (var initializer in initializers) {
-            initializerCollection.Add(new Assignment(ValidSyntaxFactory.IdentifierName(initializer.Key), CS.SyntaxKind.SimpleAssignmentExpression, initializer.Value.Value));
+            _typeContext.Initializers.AdditionalStaticInitializers.Add(new Assignment(ValidSyntaxFactory.IdentifierName(initializer.Key), CS.SyntaxKind.SimpleAssignmentExpression, initializer.Value.Value));
         }
 
         var fieldDecls = _typeContext.HandledEventsAnalysis.GetDeclarationsForFieldBackedProperty(fieldDecl,
             convertedModifiers, CS.SyntaxFactory.List(attributes));
         return fieldDecls;
-    }
-
-    private IReadOnlyCollection<MemberDeclarationSyntax> CreateExtraMethodMembers()
-    {
-        // Callers reference these by their final name, so it's the prefix rather than a placeholder
-        return AdditionalLocals.TakeParameterlessFunctions()
-            .Select(al => al.AsInstanceMethod(al.Prefix))
-            .ToArray();
     }
 
     private async Task<HandledEventsAnalysis> GetMethodWithHandlesAsync(VBSyntax.TypeBlockSyntax parentType, IMethodSymbol designerGeneratedInitializeComponentOrNull)

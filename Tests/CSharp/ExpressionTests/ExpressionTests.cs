@@ -561,7 +561,7 @@ public partial class VisualBasicClass
 
     public VisualBasicClass()
     {
-        SomeDateDateNothing = string.IsNullOrEmpty(Conversions.ToString(SomeDate)) ? (object)null : DateTime.Parse(SomeDate);
+        SomeDateDateNothing = (DateTime?)(string.IsNullOrEmpty(Conversions.ToString(SomeDate)) ? (object)null : DateTime.Parse(SomeDate));
         isNotNothing = SomeDateDateNothing is not null;
         isSomething = new DateTime() is var arg1 && SomeDateDateNothing.HasValue ? SomeDateDateNothing.Value == arg1 : (bool?)null;
     }
@@ -1374,13 +1374,15 @@ End Class", @"
 public partial class SomeClass
 {
     public string SomeProperty;
+
     static SomeClass initInstance()
     {
         SomeClass @init = new SomeClass();
         return (@init.SomeProperty = @init.SomeProperty + nameof(@init.SomeProperty), @init).@init; // Second line gets moved
-    } // Third line gets moved
+    }
 
     public static SomeClass Instance = initInstance(); // First line gets moved
+                                                       // Third line gets moved
 }");
     }
 

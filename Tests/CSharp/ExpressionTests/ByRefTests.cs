@@ -1237,6 +1237,7 @@ public partial class FieldInitializationTest
     {
         Second = initSecond();
     }
+
     Outer initSecond()
     {
         string argx = """";
@@ -1281,6 +1282,7 @@ public partial class C
     {
         _a = Inc__a();
     }
+
     int Inc__a()
     {
         int argv = P;
@@ -1290,6 +1292,7 @@ public partial class C
     }
 
     private int _a;
+
     static int Inc__c()
     {
         int argv = SP;
@@ -1335,6 +1338,7 @@ public partial class C
         w = initW1();
         v = Inc_v1();
     }
+
     int initW1()
     {
         int localInc() { int argx = P; var ret = Inc(ref argx); P = argx; return ret; }
@@ -1343,6 +1347,7 @@ public partial class C
     }
 
     private int w;
+
     int Inc_v1()
     {
         int argx = P;
@@ -2718,7 +2723,7 @@ public partial class C
     private static int _sharedInSharedConstructor;
     internal int _friendNeverWritten;
     private Point _point;
-    private readonly Db _db = new Db();
+    private readonly Db _db;
 
     static C()
     {
@@ -2728,6 +2733,7 @@ public partial class C
     public C(C other)
     {
         _initialized = Inc(ref _byInitializer);
+        _db = new Db();
         Action a = () => _writtenInConstructorLambda = 1;
         other._writtenOnOtherInstance = 1;
         _sharedWrittenInInstanceConstructor = 1;

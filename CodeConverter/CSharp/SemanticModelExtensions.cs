@@ -48,19 +48,9 @@ internal static class SemanticModelExtensions
     }
 
     /// <summary>
-    /// Returns true only if expressions static (i.e. doesn't reference the containing instance)
-    /// </summary>
-    public static bool IsDefinitelyStatic(this SemanticModel semanticModel, VBSyntax.ModifiedIdentifierSyntax vbName, VBSyntax.ExpressionSyntax vbInitValue)
-    {
-        var arrayBoundExpressions = vbName.ArrayBounds != null ? vbName.ArrayBounds.Arguments.Select(a => a.GetExpression()) : Enumerable.Empty<VBSyntax.ExpressionSyntax>();
-        var expressions = vbInitValue.Yield().Concat(arrayBoundExpressions).Where(x => x != null).ToArray();
-        return expressions.All(e => semanticModel.IsDefinitelyStatic(e));
-    }
-
-    /// <summary>
     /// Returns true only if expression is static (i.e. doesn't reference the containing instance)
     /// </summary>
-    private static bool IsDefinitelyStatic(this SemanticModel semanticModel, VBSyntax.ExpressionSyntax e)
+    public static bool IsDefinitelyStatic(this SemanticModel semanticModel, VBSyntax.ExpressionSyntax e)
     {
         var instanceReferenceOperations = semanticModel.GetOperation(e).DescendantsAndSelf().OfType<IInstanceReferenceOperation>().ToArray();
         return !instanceReferenceOperations.Any(x => x.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance);
@@ -79,9 +69,18 @@ internal static class SemanticModelExtensions
         if (!(node is VBSyntax.SimpleArgumentSyntax sas) || sas is { Expression: VBSyntax.ParenthesizedExpressionSyntax }) return RefConversion.PreAssigment;
         var expression = sas.Expression;
 
-        return semanticModel.GetRefConversionForExpression(expression);
-
+        return semanticModel.IsReadOnlyAutoPropertySettableHere(expression) ? RefConversion.PreAndPostAssignment : semanticModel.GetRefConversionForExpression(expression);
     }
+
+    /// <remarks>VB lets a constructor or initializer set these ByRef, except within an initializer's With { .X = ... }. An overridable one has no private setter in C#, so couldn't be set from a local function.</remarks>
+    private static bool IsReadOnlyAutoPropertySettableHere(this SemanticModel semanticModel, VBSyntax.ExpressionSyntax expression) =>
+        semanticModel.GetSymbolInfoInDocument<ISymbol>(expression) is IPropertySymbol { IsReadOnly: true, IsAbstract: false } property && !property.HasVirtualDispatch() &&
+        property.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is VBSyntax.PropertyStatementSyntax { Parent: not VBSyntax.PropertyBlockSyntax }) &&
+        (property.IsStatic || expression is VBSyntax.IdentifierNameSyntax or VBSyntax.MemberAccessExpressionSyntax { Expression: VBSyntax.MeExpressionSyntax }) &&
+        semanticModel.GetEnclosingSymbol(expression.SpanStart) is { } member && member.IsStatic == property.IsStatic &&
+        member.ContainingType.Equals(property.ContainingType, SymbolEqualityComparer.Default) &&
+        (member is IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } ||
+         member is IFieldSymbol or IPropertySymbol && !expression.Ancestors().OfType<VBSyntax.ObjectMemberInitializerSyntax>().Any());
 
     public static RefConversion GetRefConversionForExpression(this SemanticModel semanticModel, VBasic.Syntax.ExpressionSyntax expression)
     {
