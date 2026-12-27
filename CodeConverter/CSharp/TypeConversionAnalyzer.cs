@@ -26,6 +26,8 @@ internal class TypeConversionAnalyzer
     private readonly ExpressionEvaluator _expressionEvaluator;
     private readonly VisualBasicNullableExpressionsConverter _vbNullableExpressionsConverter;
 
+    public VisualBasicNullableExpressionsConverter NullableExpressionsConverter => _vbNullableExpressionsConverter;
+
     private readonly SmallIntegerOperatorPromotion _smallIntegerOperatorPromotion;
 
     public TypeConversionAnalyzer(SemanticModel semanticModel, CSharpCompilation csCompilation,

@@ -1,6 +1,7 @@
 ﻿using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static Microsoft.CodeAnalysis.VisualBasic.VisualBasicExtensions;
 
 namespace ICSharpCode.CodeConverter.CSharp;
 
@@ -29,11 +30,49 @@ internal class AdditionalInitializers
             designerGeneratedInitializeComponentOrNull?.DeclaringSyntaxReferences.Any(r => !r.SyntaxTree.FilePath.IsTempFile()) == true
                 ? designerGeneratedInitializeComponentOrNull
                 : null;
+        PartsOfType = namedTypeSybol.DeclaringSyntaxReferences.Select(r => r.GetSyntax().Parent).OfType<VBSyntax.TypeBlockSyntax>()
+            .Select(t => (t, vbCompilation.GetSemanticModel(t.SyntaxTree))).ToArray();
+        MovedMembers = GetMovedMembers().ToArray();
     }
 
+    private IEnumerable<ISymbol> GetMovedMembers()
+    {
+        var hasMoved = false;
+        foreach (var (type, semanticModel) in PartsOfType) {
+            foreach (var (member, initializers) in type.Members.SelectMany(m => GetInitializers(m, semanticModel))) {
+                if (member.IsStatic || !initializers.Any()) continue;
+                // Setting a WithEvents property attaches its handlers, and an overriding property may already have been set by the base constructor
+                var mustMove = member is IPropertySymbol { IsWithEvents: true } or IPropertySymbol { IsOverride: true, IsReadOnly: false } || !initializers.All(semanticModel.IsDefinitelyStatic);
+                hasMoved |= mustMove;
+                // A lambda that doesn't use the instance can stay, and may be converted to a method, which can't be assigned
+                if (mustMove || hasMoved && initializers.First() is not VBSyntax.LambdaExpressionSyntax) yield return member;
+            }
+        }
+    }
+
+    private static IEnumerable<(ISymbol Member, IEnumerable<VBSyntax.ExpressionSyntax> Initializers)> GetInitializers(VBSyntax.StatementSyntax member, SemanticModel semanticModel) => member switch {
+        VBSyntax.FieldDeclarationSyntax field => field.Declarators.SelectMany(d => d.Names.Select(n => (
+            semanticModel.GetDeclaredSymbol(n),
+            CommonConversions.GetInitializerToConvert(d.AsClause, d.Initializer).YieldNotNull()
+                .Concat(n.ArrayBounds?.Arguments.Select(a => a.GetExpression()) ?? Array.Empty<VBSyntax.ExpressionSyntax>())
+        ))),
+        VBSyntax.PropertyStatementSyntax property => new[] {
+            ((ISymbol)semanticModel.GetDeclaredSymbol(property), CommonConversions.GetInitializerToConvert(property.AsClause, property.Initializer).YieldNotNull())
+        },
+        _ => Array.Empty<(ISymbol, IEnumerable<VBSyntax.ExpressionSyntax>)>()
+    };
+
+    public (VBSyntax.TypeBlockSyntax Type, SemanticModel SemanticModel)[] PartsOfType { get; }
     public bool HasInstanceConstructorsOutsideThisPart { get; }
     public bool IsBestPartToAddTypeInit { get; }
     public IMethodSymbol DesignerGeneratedInitializeComponentOrNull { get; }
+
+    /// <summary>
+    /// VB runs initializers at the start of the constructor, in order over all parts of the type, so they can use the instance.
+    /// C# can't do that on the declaration, so from the first one that has to move to the constructor, they all do.
+    /// </summary>
+    public IReadOnlyCollection<ISymbol> MovedMembers { get; }
+    public Dictionary<ISymbol, ExpressionSyntax> MovedValuesInThisPart { get; } = new(SymbolEqualityComparer.Default);
 
     public List<Assignment> AdditionalStaticInitializers { get; } = new();
     public List<Assignment> AdditionalInstanceInitializers { get; } = new();

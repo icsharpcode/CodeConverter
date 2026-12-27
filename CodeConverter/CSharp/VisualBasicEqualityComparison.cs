@@ -91,10 +91,13 @@ internal class VisualBasicEqualityComparison
     {
         if (IsNonEmptyStringLiteral(vbLeft) || IsNonEmptyStringLiteral(vbRight)) {
             // If one of the strings is "foo", the other string won't equal it if it's null or empty, so it doesn't matter which one we use in comparison
-            return (csLeft, csRight);
+            return (AsString(vbLeft, csLeft, lhsTypeInfo, leftKnownNotNull), AsString(vbRight, csRight, rhsTypeInfo, rightKnownNotNull));
         }
         return (VbCoerceToNonNullString(vbLeft, csLeft, lhsTypeInfo, leftKnownNotNull), VbCoerceToNonNullString(vbRight, csRight, rhsTypeInfo, rightKnownNotNull));
     }
+
+    private ExpressionSyntax AsString(VBSyntax.ExpressionSyntax vbNode, ExpressionSyntax csNode, TypeInfo typeInfo, bool knownNotNull) =>
+        knownNotNull || !CanBeNull(vbNode) ? csNode : VbCoerceToString(csNode, typeInfo);
 
     private static bool IsNonEmptyStringLiteral(VBSyntax.ExpressionSyntax vbExpr)
     {
@@ -112,9 +115,11 @@ internal class VisualBasicEqualityComparison
             return csNode;
         }
 
-        csNode = typeInfo.Type?.SpecialType == SpecialType.System_String
-            ? Coalesce(csNode, EmptyStringExpression()).AddParens()
-            : Coalesce(csNode, EmptyCharArrayExpression());
+        csNode = typeInfo.Type?.SpecialType switch {
+            SpecialType.System_Char => csNode,
+            SpecialType.System_String => Coalesce(csNode, EmptyStringExpression()).AddParens(),
+            _ => Coalesce(csNode, EmptyCharArrayExpression())
+        };
 
         return VbCoerceToString(csNode, typeInfo);
     }
@@ -124,7 +129,7 @@ internal class VisualBasicEqualityComparison
         return typeInfo.Type?.SpecialType switch
         {
             null or SpecialType.System_String => csNode, // Nothing has no type
-            SpecialType.System_Char => SyntaxFactory.InvocationExpression(ValidSyntaxFactory.MemberAccess(csNode, nameof(ToString))),
+            SpecialType.System_Char => SyntaxFactory.InvocationExpression(ValidSyntaxFactory.MemberAccess(csNode.AddParens(), nameof(ToString))),
             _ => NewStringFromArg(csNode)
         };
     }

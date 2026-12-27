@@ -902,12 +902,46 @@ internal partial class Foo
 }
 internal partial class Child : Foo
 {
-    public int MyClassProp { get; set; } = 20;
+    public int MyClassProp { get; set; }
     public override int Prop { get => MyClassProp; set => MyClassProp = value; }
+
+    public Child()
+    {
+        Prop = 20;
+    }
 
     public void TestChild()
     {
         MyClassProp = 30; // Must not be virtual, a further override may exist
+    }
+}");
+    }
+
+    [Fact]
+    public async Task AutoPropertyBackingFieldUsesNameOfRenamedPropertyAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Interface IFoo
+    Property Name As String
+End Interface
+Class Foo
+    Implements IFoo
+    Property NAME As String Implements IFoo.Name
+
+    Sub Test()
+        _NAME = ""a""
+    End Sub
+End Class", @"
+internal partial interface IFoo
+{
+    string Name { get; set; }
+}
+internal partial class Foo : IFoo
+{
+    public string Name { get; set; }
+
+    public void Test()
+    {
+        Name = ""a"";
     }
 }");
     }
@@ -971,6 +1005,7 @@ internal partial class Foo
     Sub New()
         Prop = 1
         Me.Prop = _Prop
+        Prop += 1 ' Must read the virtual property
         Dim read = Prop ' Must be virtual
     End Sub
 End Class", @"
@@ -983,6 +1018,7 @@ internal partial class Foo
     {
         MyClassProp = 1;
         MyClassProp = MyClassProp;
+        MyClassProp = Prop + 1; // Must read the virtual property
         int read = Prop; // Must be virtual
     }
 }");

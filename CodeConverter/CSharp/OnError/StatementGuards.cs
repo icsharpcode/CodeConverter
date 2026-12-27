@@ -22,15 +22,14 @@ internal sealed class StatementGuards
     private readonly Func<VBasic.VisualBasicSyntaxNode, string, string> _uniqueLabelName;
     private readonly string _exceptionName;
     private readonly Func<ILocalSymbol, bool> _isDeclaredAtTop;
-    private readonly Func<string, TypeSyntax, bool> _hoistOutOfLoop;
+    private readonly PulledLocals _pulledLocals;
 
-    /// <param name="hoistOutOfLoop">Declares a local before the loop that the statement being guarded is in, returning false if it isn't in one.</param>
     /// <param name="isDeclaredAtTop">Locals whose declaration must come before the guards, because something declared earlier (a handler function) uses them.</param>
     public StatementGuards(ResumePoints points, GuardPolicy policy, ErrStatements err, DeclarationSplitter splitter, SemanticModel semanticModel,
         Func<VBasic.VisualBasicSyntaxNode, string, string> uniqueName, Func<VBasic.VisualBasicSyntaxNode, string, string> uniqueLabelName, string exceptionName,
-        Func<string, TypeSyntax, bool> hoistOutOfLoop, Func<ILocalSymbol, bool> isDeclaredAtTop = null)
+        PulledLocals pulledLocals, Func<ILocalSymbol, bool> isDeclaredAtTop = null)
     {
-        _hoistOutOfLoop = hoistOutOfLoop;
+        _pulledLocals = pulledLocals;
         _isDeclaredAtTop = isDeclaredAtTop ?? (_ => false);
         _points = points;
         _policy = policy;
@@ -47,6 +46,12 @@ internal sealed class StatementGuards
 
     /// <summary>Whether a <c>return</c> was put in a guard. It then doesn't end the method, so a function may need a <c>return</c> after the guard.</summary>
     public bool GuardedAReturn { get; private set; }
+
+    /// <summary>Call it before converting the statement, so its initializers refer to the locals by the names chosen here.</summary>
+    public void PullOutOfLoop(VBSyntax.LocalDeclarationStatementSyntax declaration)
+    {
+        foreach (var local in _points.GuardedLocals(declaration)) _pulledLocals.PullOutOfLoop(local);
+    }
 
     public SyntaxList<StatementSyntax> Guard(VBSyntax.StatementSyntax statement, SyntaxList<StatementSyntax> converted)
     {
@@ -86,18 +91,20 @@ internal sealed class StatementGuards
         var guardedLocals = new HashSet<ILocalSymbol>(_points.GuardedLocals(declaration), SymbolEqualityComparer.Default);
         var topLocals = declaration.Declarators.SelectMany(d => d.Names).Select(n => _semanticModel.GetDeclaredSymbol(n) as ILocalSymbol)
             .Where(l => l != null && _isDeclaredAtTop(l)).ToArray();
+        var pulledNames = new HashSet<string>(guardedLocals.Where(_pulledLocals.Contains).Select(l => l.Name), StringComparer.OrdinalIgnoreCase);
         var declarations = new List<StatementSyntax>();
         var inPlace = _splitter.Split(declaration, converted, l => guardedLocals.Contains(l) || topLocals.Contains(l, SymbolEqualityComparer.Default), declarations,
-            (local, assignment) => guardedLocals.Contains(local) ? Try(declaration, new[] { assignment }) : assignment);
+            (local, assignment) => guardedLocals.Contains(local) ? Try(declaration, new[] { AssignTo(_pulledLocals.GetName(local), assignment) }) : assignment);
         var topNames = new HashSet<string>(topLocals.Select(l => l.Name), StringComparer.OrdinalIgnoreCase);
-        var isAtTop = declarations.Select(d => d is LocalDeclarationStatementSyntax l && topNames.Contains(l.Declaration.Variables[0].Identifier.ValueText)).ToArray();
-        TopDeclarations.AddRange(declarations.Where((_, i) => isAtTop[i]));
-        return SyntaxFactory.List(declarations.Where((d, i) => !isAtTop[i] && !HoistedOutOfLoop(d)).Concat(DefaultInitializers.Add(inPlace)));
-    }
+        TopDeclarations.AddRange(declarations.Where(d => Declares(d, topNames.Contains)));
+        return SyntaxFactory.List(declarations.Where(d => !Declares(d, topNames.Contains) && !Declares(d, pulledNames.Contains)).Concat(DefaultInitializers.Add(inPlace)));
 
-    private bool HoistedOutOfLoop(StatementSyntax declaration) =>
-        declaration is LocalDeclarationStatementSyntax { IsConst: false } local && local.Declaration.Variables.Count == 1 &&
-        _hoistOutOfLoop(local.Declaration.Variables[0].Identifier.ValueText, local.Declaration.Type);
+        static bool Declares(StatementSyntax statement, Func<string, bool> isName) =>
+            statement is LocalDeclarationStatementSyntax l && isName(l.Declaration.Variables[0].Identifier.ValueText.TrimStart('@'));
+
+        static StatementSyntax AssignTo(string name, StatementSyntax assignment) =>
+            assignment.ReplaceNode(((AssignmentExpressionSyntax)((ExpressionStatementSyntax)assignment).Expression).Left, SyntaxFactory.IdentifierName(name));
+    }
 
     /// <summary>
     /// A failing condition resumes in the branch: it's evaluated into a <c>bool</c> that is true if evaluating it fails.

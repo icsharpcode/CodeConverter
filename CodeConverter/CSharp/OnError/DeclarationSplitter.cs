@@ -33,7 +33,7 @@ internal sealed class DeclarationSplitter
         var splitByName = vbDeclaration.Declarators
             .SelectMany(v => v.Names.Select(n => (Symbol: _semanticModel.GetDeclaredSymbol(n) as ILocalSymbol, NeedsAssignment: NeedsAssignment(v, n))))
             .Where(x => x.Symbol != null && shouldSplit(x.Symbol))
-            .ToDictionary(x => x.Symbol.Name, x => x, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(x => CommonConversions.CsEscapedIdentifier(x.Symbol.Name).ValueText, x => x, StringComparer.OrdinalIgnoreCase);
         if (!splitByName.Any()) return csStatements;
 
         var inPlace = new List<StatementSyntax>();

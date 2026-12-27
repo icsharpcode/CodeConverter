@@ -21,7 +21,7 @@ internal class NameGenerator
         // Need to check not just the symbols this node has access to, but whether there are any nested blocks which have access to this node and contain a conflicting name
         var scopeStarts = GetScopeStarts(node);
         var namesInBlock = GetNamesDeclaredInContainingBlock(node);
-        string uniqueName = GenerateUniqueName(variableNameBase, string.Empty, n => !namesInBlock.Contains(n) && IsNameFreeInScope(semanticModel, generatedNames, scopeStarts, n));
+        string uniqueName = GenerateUniqueName(variableNameBase, string.Empty, n => !namesInBlock.Contains(WithoutEscape(n)) && IsNameFreeInScope(semanticModel, generatedNames, scopeStarts, n));
         generatedNames.Add(uniqueName);
         return uniqueName;
     }
@@ -58,7 +58,10 @@ internal class NameGenerator
     }
 
     private static bool IsNameFreeInScope(SemanticModel semanticModel, HashSet<string> generatedNames, List<int> scopeStarts, string name) =>
-        !generatedNames.Contains(name) && !scopeStarts.SelectMany(scopeStart => semanticModel.LookupSymbols(scopeStart, name: name)).Any();
+        !generatedNames.Contains(name) && !scopeStarts.SelectMany(scopeStart => semanticModel.LookupSymbols(scopeStart, name: WithoutEscape(name))).Any();
+
+    /// <summary>VB symbols don't have the @ of a C# name such as @type</summary>
+    private static string WithoutEscape(string csName) => csName.TrimStart('@');
 
     private string GenerateUniqueName(string baseName, string extension, Func<string, bool> canUse)
     {
@@ -115,12 +118,15 @@ internal class NameGenerator
 
     private static readonly ConditionalWeakTable<SyntaxNode, HashSet<string>> NamesDeclaredPerBlock = new();
 
-    private static HashSet<string> GetNamesDeclaredWithin(SyntaxNode block) =>
-        new(block.DescendantNodes().Select(n => n switch {
-            VBSyntax.ModifiedIdentifierSyntax declared => declared.Identifier.ValueText,
-            VBSyntax.ForStatementSyntax { ControlVariable: VBSyntax.IdentifierNameSyntax inferred } => inferred.Identifier.ValueText,
-            VBSyntax.ForEachStatementSyntax { ControlVariable: VBSyntax.IdentifierNameSyntax inferred } => inferred.Identifier.ValueText,
-            VBSyntax.CatchStatementSyntax { IdentifierName: { } caught } => caught.Identifier.ValueText,
-            _ => null
-        }).Where(name => name != null), StringComparer.OrdinalIgnoreCase);
+    private static HashSet<string> GetNamesDeclaredWithin(SyntaxNode block) => new(GetIdentifiersDeclaredWithin(block).Select(i => i.ValueText), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Including control and Catch variables that may be declared elsewhere</summary>
+    public static IEnumerable<SyntaxToken> GetIdentifiersDeclaredWithin(SyntaxNode block) =>
+        block.DescendantNodes().Select(n => n switch {
+            VBSyntax.ModifiedIdentifierSyntax declared => declared.Identifier,
+            VBSyntax.ForStatementSyntax { ControlVariable: VBSyntax.IdentifierNameSyntax inferred } => inferred.Identifier,
+            VBSyntax.ForEachStatementSyntax { ControlVariable: VBSyntax.IdentifierNameSyntax inferred } => inferred.Identifier,
+            VBSyntax.CatchStatementSyntax { IdentifierName: { } caught } => caught.Identifier,
+            _ => default
+        }).Where(i => i != default);
 }

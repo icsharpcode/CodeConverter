@@ -82,7 +82,7 @@ internal class CommonConversions
     private async Task<(IReadOnlyCollection<VariablesDeclaration> Variables, IReadOnlyCollection<CSharpSyntaxNode> Methods)> SplitVariableDeclarationsInCurrentScopeAsync(
         VariableDeclaratorSyntax declarator, HashSet<ILocalSymbol> symbolsToSkip, bool preferExplicitType)
     {
-        var vbInitValue = GetInitializerToConvert(declarator);
+        var vbInitValue = GetInitializerToConvert(declarator.AsClause, declarator.Initializer);
         var initializerOrMethodDecl = await vbInitValue.AcceptAsync<CSharpSyntaxNode>(TriviaConvertingExpressionVisitor);
         var vbInitializerTypeInfo = vbInitValue != null ? SemanticModel.GetTypeInfo(vbInitValue) : default(TypeInfo?);
         var vbInitializerType = vbInitValue != null ? vbInitializerTypeInfo.Value.Type : default(ITypeSymbol);
@@ -161,21 +161,9 @@ internal class CommonConversions
                 ? TypeConversionAnalyzer.AddExplicitConversion(vbInitValue, adjustedInitializerExpr, isConst: declaredConst)
                 : adjustedInitializerExpr;
 
-            if (isField && !declaredSymbol.IsStatic && !SemanticModel.IsDefinitelyStatic(vbName, vbInitValue)) {
-                if (!_typeContext.Initializers.HasInstanceConstructorsOutsideThisPart) {
-                    var lhs = SyntaxFactory.IdentifierName(ConvertIdentifier(vbName.Identifier, sourceTriviaMapKind: SourceTriviaMapKind.None));
-                    var initializer = await WithHoistedNodesInMethodAsync(vbName, adjustedInitializerExpr, csTypeSyntax, isStatic: false);
-                    _typeContext.Initializers.AdditionalInstanceInitializers.Add(new Assignment(lhs, CSSyntaxKind.SimpleAssignmentExpression, initializer.WithoutSourceMapping()));
-                    equalsValueClauseSyntax = null;
-                } else {
-                    var returnBlock = await _typeContext.PerScopeState.CreateReturnBlockAsync(vbName, adjustedInitializerExpr, csTypeSyntax, SemanticModel);
-                    _typeContext.PerScopeState.HoistToParent(new HoistedFunction(GetInitialValueFunctionName(vbName), csTypeSyntax, returnBlock, SyntaxFactory.ParameterList(), isStatic: false));
-                    equalsValueClauseSyntax = null;
-                }
-            } else {
-                var initializer = isField ? await WithHoistedNodesInMethodAsync(vbName, convertedInitializer, csTypeSyntax, isStatic: true) : convertedInitializer;
-                equalsValueClauseSyntax = SyntaxFactory.EqualsValueClause(initializer);
-            }
+            equalsValueClauseSyntax = isField
+                ? await ConvertMemberInitializerAsync(vbName, vbName.Identifier, declaredSymbol, convertedInitializer, csTypeSyntax)
+                : SyntaxFactory.EqualsValueClause(convertedInitializer);
         }
         else if (isField || declaredSymbol != null && SemanticModel.IsDefinitelyAssignedBeforeRead(declaredSymbol, vbName))
         {
@@ -190,18 +178,61 @@ internal class CommonConversions
         return equalsValueClauseSyntax;
     }
 
-    /// <summary>
-    /// Temporaries for ByRef arguments (and their write-backs) need statements, which a field initializer can't contain.
-    /// A method keeps them together with the initializer whether it stays on the field or moves to the constructor.
-    /// It must be static to be called from a field initializer, and an instance method to read instance members from the constructor.
-    /// </summary>
-    private async Task<ExpressionSyntax> WithHoistedNodesInMethodAsync(VBSyntax.ModifiedIdentifierSyntax vbName, ExpressionSyntax initializer, TypeSyntax type, bool isStatic)
+    public async Task<CSSyntax.EqualsValueClauseSyntax> ConvertPropertyInitializerAsync(VBSyntax.PropertyStatementSyntax node, TypeSyntax type)
     {
-        if (!_typeContext.PerScopeState.HasHoistedNodes) return initializer;
+        if (GetInitializerToConvert(node.AsClause, node.Initializer) is not { } vbValue) return null;
+        _typeContext.PerScopeState.PushScope();
+        try {
+            var value = TypeConversionAnalyzer.AddExplicitConversion(vbValue, await vbValue.AcceptAsync<ExpressionSyntax>(TriviaConvertingExpressionVisitor));
+            return await ConvertMemberInitializerAsync(node, node.Identifier, SemanticModel.GetDeclaredSymbol(node), value, type);
+        } finally {
+            _typeContext.PerScopeState.PopScope();
+        }
+    }
 
-        var body = await _typeContext.PerScopeState.CreateReturnBlockAsync(vbName, initializer, type, SemanticModel);
-        var baseMethodName = GetInitializerMethodName(initializer, ConvertIdentifier(vbName.Identifier).ValueText);
-        var methodName = NameGenerator.CS.GetUniqueVariableNameInScope(SemanticModel, new HashSet<string>(), vbName, baseMethodName);
+    /// <summary>
+    /// An initializer that moves to the constructor (see <see cref="AdditionalInitializers.MovedMembers"/>) goes in its own method
+    /// if the constructor is in another part of the type, or has a parameter that would hide a member it uses.
+    /// </summary>
+    /// <returns>The initializer to leave on the declaration, or null if it has moved</returns>
+    private async Task<CSSyntax.EqualsValueClauseSyntax> ConvertMemberInitializerAsync(VisualBasicSyntaxNode vbNode, SyntaxToken vbName, ISymbol member, ExpressionSyntax value, TypeSyntax type)
+    {
+        if (!_typeContext.Initializers.MovedMembers.Contains(member, SymbolEqualityComparer.Default)) {
+            return SyntaxFactory.EqualsValueClause(await WithHoistedNodesInMethodAsync(vbNode, vbName, value, type, isStatic: true));
+        }
+
+        var needsMethod = _typeContext.Initializers.HasInstanceConstructorsOutsideThisPart ||
+            value.DescendantNodesAndSelf().OfType<CSSyntax.IdentifierNameSyntax>().Any(id => IsConstructorParameter(member.ContainingType, id.Identifier.ValueText.TrimStart('@')));
+        value = await WithHoistedNodesInMethodAsync(vbNode, vbName, value, type, isStatic: false, needsMethod ? GetInitialValueFunctionName(member) : null);
+        _typeContext.Initializers.MovedValuesInThisPart.Add(member, value.WithoutSourceMapping());
+        return null;
+    }
+
+    public Assignment CreateMovedInitializer(ISymbol member)
+    {
+        if (!_typeContext.Initializers.MovedValuesInThisPart.TryGetValue(member, out var value)) {
+            value = SyntaxFactory.InvocationExpression(ValidSyntaxFactory.IdentifierName(GetInitialValueFunctionName(member)));
+        }
+        var name = WithDeclarationName(default, member, member.Name);
+        if (IsSetThroughMyClass(member)) name = GetMyClassIdentifier(SyntaxFactory.Identifier(name)).ValueText;
+        ExpressionSyntax target = ValidSyntaxFactory.IdentifierName(name);
+        if (IsConstructorParameter(member.ContainingType, name)) target = ValidSyntaxFactory.MemberAccess(SyntaxFactory.ThisExpression(), name);
+        return new Assignment(target, CSSyntaxKind.SimpleAssignmentExpression, value);
+    }
+
+    private static bool IsConstructorParameter(INamedTypeSymbol type, string name) => type.InstanceConstructors.Any(c => c.Parameters.Any(p => p.Name == name));
+
+    /// <summary>
+    /// Temporaries for ByRef arguments (and their write-backs) need statements, which an initializer can't contain.
+    /// A method keeps them together with the initializer whether it stays on the field or moves to the constructor.
+    /// It must be static to be called from an initializer, and an instance method to read instance members from the constructor.
+    /// </summary>
+    private async Task<ExpressionSyntax> WithHoistedNodesInMethodAsync(VisualBasicSyntaxNode vbNode, SyntaxToken vbName, ExpressionSyntax initializer, TypeSyntax type, bool isStatic, string methodName = null)
+    {
+        if (methodName == null && !_typeContext.PerScopeState.HasHoistedNodes) return initializer;
+
+        var body = await _typeContext.PerScopeState.CreateReturnBlockAsync(vbNode, initializer, type, SemanticModel);
+        methodName ??= NameGenerator.CS.GetUniqueVariableNameInScope(SemanticModel, new HashSet<string>(), vbNode, GetInitializerMethodName(initializer, ConvertIdentifier(vbName).ValueText));
         _typeContext.PerScopeState.HoistToParent(new HoistedFunction(methodName, type, body, SyntaxFactory.ParameterList(), isStatic));
         return SyntaxFactory.InvocationExpression(ValidSyntaxFactory.IdentifierName(methodName));
     }
@@ -216,11 +247,13 @@ internal class CommonConversions
 
     /// <remarks>
     /// In CS we need to lift non-static initializers to the constructor. But for partial classes these can be in different files.
-    /// Rather than re-architect to allow communication between files, we create an initializer function, and call it from the other part, and just hope the name doesn't clash.
+    /// Rather than re-architect to allow communication between files, we create an initializer function, and call it from the other part. So its name must only depend on the type's members.
     /// </remarks>
-    public static string GetInitialValueFunctionName(VBSyntax.ModifiedIdentifierSyntax vbName)
+    private static string GetInitialValueFunctionName(ISymbol member)
     {
-        return "initial" + vbName.Identifier.ValueText.ToPascalCase();
+        var name = "initial" + member.Name.ToPascalCase();
+        while (member.ContainingType.GetMembers(name).Any()) name += "Value";
+        return name;
     }
 
     private CSSyntax.VariableDeclarationSyntax CreateVariableDeclaration(bool preferExplicitType,
@@ -308,13 +341,8 @@ internal class CommonConversions
         });
     }
 
-    private static VBSyntax.ExpressionSyntax GetInitializerToConvert(VariableDeclaratorSyntax declarator)
-    {
-        return declarator.AsClause?.TypeSwitch(
-            (VBSyntax.SimpleAsClauseSyntax _) => declarator.Initializer?.Value,
-            (VBSyntax.AsNewClauseSyntax c) => c.NewExpression
-        ) ?? declarator.Initializer?.Value;
-    }
+    public static VBSyntax.ExpressionSyntax GetInitializerToConvert(VBSyntax.AsClauseSyntax asClause, VBSyntax.EqualsValueSyntax initializer) =>
+        asClause is VBSyntax.AsNewClauseSyntax asNew ? asNew.NewExpression : initializer?.Value;
 
     private async Task<CSharpSyntaxNode> GetInitializerFromNameAndTypeAsync(ITypeSymbol typeSymbol,
         VBSyntax.ModifiedIdentifierSyntax name, CSharpSyntaxNode initializer)
@@ -357,6 +385,9 @@ internal class CommonConversions
         return names.Contains(symbol.Name);
     }
 
+    /// <remarks>Assigning a ReadOnly auto-property (in the constructor) sets its backing field</remarks>
+    public bool IsSetThroughMyClass(ISymbol symbol) => symbol is IPropertySymbol { IsReadOnly: true } && IsAccessedThroughMyClass(symbol);
+
     /// <remarks>Using an auto-property's backing field (_Prop) skips virtual dispatch, just as MyClass.Prop does</remarks>
     private HashSet<string> GetNamesAccessedThroughMyClass(INamedTypeSymbol type)
     {
@@ -394,9 +425,8 @@ internal class CommonConversions
                     text = "value";
                 } else if (normalizedText.StartsWith("_", StringComparison.OrdinalIgnoreCase) && idSymbol is IFieldSymbol propertyFieldSymbol && propertyFieldSymbol.AssociatedSymbol?.IsKind(SymbolKind.Property) == true) {
                     // For virtual auto-properties, VB backing field _Prop maps to the C# MyClassProp backing property (bypasses virtual dispatch).
-                    text = propertyFieldSymbol.GetVirtualAutoPropertyOrNull() is { } vProp
-                        ? "MyClass" + vProp.Name
-                        : propertyFieldSymbol.AssociatedSymbol.Name;
+                    var propertyName = WithDeclarationName(id, propertyFieldSymbol.AssociatedSymbol, propertyFieldSymbol.AssociatedSymbol.Name);
+                    text = propertyFieldSymbol.GetVirtualAutoPropertyOrNull() != null ? "MyClass" + propertyName : propertyName;
                 } else if (normalizedText.EndsWith("Event", StringComparison.OrdinalIgnoreCase) && idSymbol is IFieldSymbol eventFieldSymbol && eventFieldSymbol.AssociatedSymbol?.IsKind(SymbolKind.Event) == true) {
                     text = eventFieldSymbol.AssociatedSymbol.Name;
                 } else if (WinformsConversions.MayNeedToInlinePropertyAccess(id.Parent, idSymbol) && _typeContext.HandledEventsAnalysis.ShouldGeneratePropertyFor(idSymbol.Name)) {

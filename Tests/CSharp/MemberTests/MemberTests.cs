@@ -763,20 +763,81 @@ internal partial class TestClass
     }
 
     [Fact]
-    public async Task FieldWithNonStaticInitializerAsync()
+    public async Task FieldAndPropertyWithNonStaticInitializerAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Public Class A
     Private x As Integer = 2
     Private y(x) As Integer
+    Private ｗ As Integer = x
+    Private Property Z As String = x
 End Class", @"
 public partial class A
 {
     private int x = 2;
     private int[] y;
+    private int ｗ;
+    private string Z { get; set; }
 
     public A()
     {
         y = new int[x + 1];
+        ｗ = x;
+        Z = x.ToString();
+    }
+}");
+    }
+
+    [Fact]
+    public async Task NonStaticInitializerHiddenByConstructorParameterAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Public Class A
+    Private x As Integer = 2
+    Private Property Y As Integer = x
+    Private Property [event] As Integer = x
+
+    Sub New(x As Integer, Y As Integer, [event] As Integer) ' Must not be used to initialize the properties
+    End Sub
+End Class
+Partial Public Class B
+    Private x As Integer = 2
+    Private initialY As Integer
+    Private Property Y As Integer = x
+End Class
+Partial Public Class B
+    Sub New(Y As Integer) ' Must not be assigned
+    End Sub
+End Class", @"
+public partial class A
+{
+    private int x = 2;
+    int initialY() => x;
+
+    private int Y { get; set; }
+    int initialEvent() => x;
+
+    private int @event { get; set; }
+
+    public A(int x, int Y, int @event) // Must not be used to initialize the properties
+    {
+        this.Y = initialY();
+        this.@event = initialEvent();
+    }
+}
+
+public partial class B
+{
+    private int x = 2;
+    private int initialY;
+    int initialYValue() => x;
+
+    private int Y { get; set; }
+}
+
+public partial class B
+{
+    public B(int Y) // Must not be assigned
+    {
+        this.Y = initialYValue();
     }
 }");
     }
