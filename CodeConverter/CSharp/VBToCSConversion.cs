@@ -67,7 +67,7 @@ public class VBToCSConversion : ILanguageConversion
         ProjectFileTextEditor.WithUpdatedDefaultItemExcludes(xmlDoc, xmlNs, "cs", "vb");
         AddVisualBasicReference(xmlDoc, xmlNs);
         AddLangVersion(xmlDoc, xmlNs);
-        ConvertIntegerOverflowChecks(xmlDoc, xmlNs);
+        AddIntegerOverflowChecks(xmlDoc, xmlNs);
         AddApplicationDefinition(xmlDoc, xmlNs);
 
         var propertyGroups = xmlDoc.Descendants(xmlNs + "PropertyGroup");
@@ -119,31 +119,17 @@ public class VBToCSConversion : ILanguageConversion
     /// <summary>
     /// VB checks for integer overflow unless RemoveIntegerChecks is true, C# only does if CheckForOverflowUnderflow is
     /// </summary>
-    /// <remarks>https://learn.microsoft.com/dotnet/visual-basic/reference/command-line-compiler/removeintchecks</remarks>
-    private void ConvertIntegerOverflowChecks(XDocument xmlDoc, XNamespace xmlNs)
+    /// <remarks>
+    /// RemoveIntegerChecks may depend on the configuration, another property or an imported file, so MSBuild evaluates it, after everything else in the project.
+    /// VB ignores CheckForOverflowUnderflow, so any in the project is dropped.
+    /// https://learn.microsoft.com/dotnet/visual-basic/reference/command-line-compiler/removeintchecks
+    /// </remarks>
+    private static void AddIntegerOverflowChecks(XDocument xmlDoc, XNamespace xmlNs)
     {
-        var overflowChecks = xmlDoc.Descendants(xmlNs + "RemoveIntegerChecks").ToList();
-        foreach (var element in overflowChecks) {
-            var isRemoved = element.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
-            element.Name = xmlNs + "CheckForOverflowUnderflow";
-            element.Value = isRemoved ? "false" : "true";
-        }
-
-        // Where the project doesn't say, an imported file (e.g. Directory.Build.props) may still turn the checks off
-        var hasDefault = overflowChecks.Any()
-            ? overflowChecks.Any(e => e.AncestorsAndSelf().All(a => a.Attribute("Condition") == null))
-            : _vbToCsProjectContentsConverter?.SourceProject.CompilationOptions.CheckOverflow == false;
-        var firstPropertyGroup = xmlDoc.Descendants(xmlNs + "PropertyGroup").FirstOrDefault();
-        if (hasDefault || firstPropertyGroup == null) return;
-        // The default comes before any for a configuration, which replaces it
-        var defaultCheck = new XElement(xmlNs + "CheckForOverflowUnderflow", "true");
-        if (firstPropertyGroup.Attribute("Condition") != null) {
-            firstPropertyGroup.AddBeforeSelf(new XElement(xmlNs + "PropertyGroup", defaultCheck));
-        } else if (firstPropertyGroup.Element(defaultCheck.Name) is { } conditionalCheck) {
-            conditionalCheck.AddBeforeSelf(defaultCheck);
-        } else {
-            firstPropertyGroup.Add(defaultCheck);
-        }
+        var checksName = xmlNs + "CheckForOverflowUnderflow";
+        xmlDoc.Descendants(checksName).Remove();
+        xmlDoc.Root.Add(new XElement(xmlNs + "PropertyGroup",
+            new XElement(checksName, new XAttribute("Condition", "'$(RemoveIntegerChecks)' != 'true'"), "true")));
     }
 
     private static void TweakDefineConstants(XElement propertyGroup, XNamespace xmlNs)

@@ -4,7 +4,6 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <DefaultItemExcludes>$(DefaultItemExcludes);$(ProjectDir)**\*.vb</DefaultItemExcludes>
     <LangVersion>latest</LangVersion>
-    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Microsoft.VisualBasic" />
@@ -41,4 +40,7 @@
       <DependentUpon>RootResources.resx</DependentUpon>
     </Compile>
   </ItemGroup>
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
 </Project>

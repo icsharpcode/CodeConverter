@@ -5,6 +5,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <DefaultItemExcludes>$(DefaultItemExcludes);$(ProjectDir)**\*.vb</DefaultItemExcludes>
     <LangVersion>latest</LangVersion>
-    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
   </PropertyGroup>
 </Project>
