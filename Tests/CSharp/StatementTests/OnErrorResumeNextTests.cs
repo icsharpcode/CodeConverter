@@ -122,7 +122,13 @@ internal partial class TestClass
         count = 1;
         if (flag)
             goto Done;
-        count = count + 1;
+        try
+        {
+            count = count + 1;
+        }
+        catch
+        {
+        }
         try
         {
             Console.WriteLine(count);
@@ -367,27 +373,75 @@ internal partial class TestClass
         bool LoopCondition() { try { return items.Count > n; } catch { return true; } }
 
         while (LoopCondition())
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         bool LoopCondition1() { try { return items.Count > n; } catch { return true; } }
 
         while (LoopCondition1())
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         bool LoopCondition2() { try { return items.Count != n; } catch { return true; } }
 
         while (LoopCondition2())
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         bool LoopCondition3() { try { return items.Count > n; } catch { return false; } }
 
         do
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         while (LoopCondition3());
         bool LoopCondition4() { try { return items.Count != n; } catch { return false; } }
 
         do
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         while (LoopCondition4());
         while (n < 5)
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
     }
 }");
     }
@@ -679,7 +733,14 @@ internal partial class TestClass
         catch
         {
         }
-        ComputeRet += 1;
+        try
+        {
+            ComputeRet += 1;
+        }
+        catch
+        {
+        }
+
         return ComputeRet;
     }
 }");
@@ -785,7 +846,16 @@ internal partial class TestClass
         bool LoopCondition() { try { return n > int.Parse(""2""); } catch (Exception ex) when (resumeNext) { ProjectData.SetProjectError(ex); return true; } }
 
         while (LoopCondition())
-            n -= 1;
+        {
+            try
+            {
+                n -= 1;
+            }
+            catch (Exception ex) when (resumeNext)
+            {
+                ProjectData.SetProjectError(ex);
+            }
+        }
         return n;
     }
 }");
@@ -1249,7 +1319,15 @@ internal partial struct S
         bool LoopCondition() { try { return x < int.Parse(""a""); } catch { return true; } }
 
         while (LoopCondition())
-            x += 1;
+        {
+            try
+            {
+                x += 1;
+            }
+            catch
+            {
+            }
+        }
     }
 }----- Exception 1 of 3 -----
 
