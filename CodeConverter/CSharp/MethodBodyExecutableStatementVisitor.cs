@@ -1259,33 +1259,41 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
             csSwitchExpr = vbEquality.VbCoerceToNonNullString(vbExpr, csSwitchExpr, switchExprTypeInfo);
         }
 
+        // Unlike VB, C# has no Date constants
+        var canUseConstants = (switchExprTypeInfo.ConvertedType.GetNullableUnderlyingType() ?? switchExprTypeInfo.ConvertedType).SpecialType != SpecialType.System_DateTime;
+        var nullableConverter = CommonConversions.TypeConversionAnalyzer.NullableExpressionsConverter;
         var usedConstantValues = new HashSet<object>();
         var sections = new List<SwitchSectionSyntax>();
         foreach (var block in node.CaseBlocks) {
             var labels = new List<SwitchLabelSyntax>();
             foreach (var c in block.CaseStatement.Cases) {
-                if (c is VBSyntax.SimpleCaseClauseSyntax s) {
-                    var originalExpressionSyntax = await s.Value.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
-                    var caseTypeInfo = _semanticModel.GetTypeInfo(s.Value);
+                var (value, kind) = c switch {
+                    VBSyntax.SimpleCaseClauseSyntax simple => (simple.Value, VBasic.SyntaxKind.CaseEqualsClause),
+                    VBSyntax.RelationalCaseClauseSyntax r when r.IsKind(VBasic.SyntaxKind.CaseEqualsClause, VBasic.SyntaxKind.CaseNotEqualsClause) => (r.Value, r.Kind()),
+                    _ => default
+                };
+                if (value != null) {
+                    var originalExpressionSyntax = await value.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
+                    var caseTypeInfo = _semanticModel.GetTypeInfo(value);
                     // VB compares in the case's ConvertedType, e.g. Double? for an Integer and a Double?
                     var caseTargetType = AsEnumIfUnderlyingType(caseTypeInfo.ConvertedType, switchExprTypeInfo.ConvertedType);
-                    var typeConversionKind = CommonConversions.TypeConversionAnalyzer.AnalyzeConversion(s.Value, forceTargetType: caseTargetType);
-                    var correctTypeExpressionSyntax = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(s.Value, originalExpressionSyntax, typeConversionKind, true, true, forceTargetType: caseTargetType);
-                    var constantValue = _semanticModel.GetConstantValue(s.Value);
-                    var notAlreadyUsed = !constantValue.HasValue || usedConstantValues.Add(constantValue.Value);
+                    var typeConversionKind = CommonConversions.TypeConversionAnalyzer.AnalyzeConversion(value, forceTargetType: caseTargetType);
+                    var correctTypeExpressionSyntax = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(value, originalExpressionSyntax, typeConversionKind, true, true, forceTargetType: caseTargetType);
+                    var constantValue = _semanticModel.GetConstantValue(value);
+                    var canBeLabel = canUseConstants && kind == VBasic.SyntaxKind.CaseEqualsClause && correctTypeExpressionSyntax.IsConst && !nullableConverter.IsNothingConvertedToNullable(value) && (!constantValue.HasValue || usedConstantValues.Add(constantValue.Value));
 
                     // Pass both halves in case we can optimize away the check based on the switch expr
                     var wrapForStringComparison = isStringComparison && (caseInsensitiveStringComparison ||
-                                                                         vbEquality.VbCoerceToNonNullString(vbExpr, csSwitchExpr, switchExprTypeInfo, true, s.Value, originalExpressionSyntax, caseTypeInfo, false).rhs != originalExpressionSyntax);
+                                                                         vbEquality.VbCoerceToNonNullString(vbExpr, csSwitchExpr, switchExprTypeInfo, true, value, originalExpressionSyntax, caseTypeInfo, false).rhs != originalExpressionSyntax);
 
                     // The object and string comparisons convert the case themselves
                     var csExpressionToUse = isObjectComparison || !correctTypeExpressionSyntax.IsConst && vbEquality.GetObjectEqualityType(switchExprTypeInfo, caseTypeInfo) != VisualBasicEqualityComparison.RequiredType.None
                         ? originalExpressionSyntax
                         : correctTypeExpressionSyntax.Expr;
 
-                    var caseSwitchLabelSyntax = !isObjectComparison && !wrapForStringComparison && correctTypeExpressionSyntax.IsConst && notAlreadyUsed
+                    var caseSwitchLabelSyntax = !isObjectComparison && !wrapForStringComparison && canBeLabel
                         ? (SwitchLabelSyntax)SyntaxFactory.CaseSwitchLabel(csExpressionToUse)
-                        : WrapInCasePatternSwitchLabelSyntax(node, s.Value, csExpressionToUse);
+                        : WrapInCasePatternSwitchLabelSyntax(node, value, csExpressionToUse, kind);
                     labels.Add(caseSwitchLabelSyntax);
                 } else if (c is VBSyntax.ElseCaseClauseSyntax) {
                     labels.Add(SyntaxFactory.DefaultSwitchLabel());
@@ -1297,7 +1305,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                     if (isObjectComparison) {
                         caseSwitchLabelSyntax = WrapInCasePatternSwitchLabelSyntax(node, relational.Value, csRelationalValue, operatorKind);
                     }
-                    else if (!isStringComparison && _semanticModel.GetConstantValue(relational.Value).HasValue) {
+                    else if (canUseConstants && !isStringComparison && _semanticModel.GetConstantValue(relational.Value).HasValue) {
                         csRelationalValue = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(relational.Value, csRelationalValue);
                         var operatorToken = SyntaxFactory.Token(GetRelationalPatternTokenKind(operatorKind));
                         caseSwitchLabelSyntax = SyntaxFactory.CasePatternSwitchLabel(
@@ -1484,16 +1492,13 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         var caseTypeInfo = _semanticModel.GetTypeInfo(vbCase);
 
         DeclarationPatternSyntax patternMatch;
-        if (_semanticModel.GetConstantValue(node.SelectStatement.Expression).Value is true && caseTypeInfo.Type?.SpecialType == SpecialType.System_Boolean) {
+        if (caseClauseKind == VBasic.SyntaxKind.CaseEqualsClause && _semanticModel.GetConstantValue(node.SelectStatement.Expression).Value is true && caseTypeInfo.Type?.SpecialType == SpecialType.System_Boolean) {
             patternMatch = SyntaxFactory.DeclarationPattern(
                 SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)),
                 SyntaxFactory.DiscardDesignation());
         } else {
             var varName = CommonConversions.CsEscapedIdentifier(GetUniqueVariableNameInScope(node, "case"));
-            // In VB, Nothing doesn't equal Nothing when both are Nullable. A pattern of the underlying type doesn't match null
-            patternMatch = caseTypeInfo.Type.IsNullable() && typeInfo.Type.GetNullableUnderlyingType() is { } valueType
-                ? SyntaxFactory.DeclarationPattern(CommonConversions.GetTypeSyntax(valueType), SyntaxFactory.SingleVariableDesignation(varName))
-                : ValidSyntaxFactory.VarPattern(varName);
+            patternMatch = ValidSyntaxFactory.VarPattern(varName);
             ExpressionSyntax csLeft = ValidSyntaxFactory.IdentifierName(varName), csRight = expression;
             expression = ComparisonAdjustedForStringComparison(node, vbCase, typeInfo, csLeft, csRight, caseTypeInfo, GetComparisonKind(caseClauseKind));
         }
@@ -1536,7 +1541,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                     .AdjustForVbStringComparison(node.SelectStatement.Expression, csLeft, lhsTypeInfo, true, vbCase, csRight, rhsTypeInfo, false);
                 break;
         }
-        return SyntaxFactory.BinaryExpression(GetSyntaxKind(comparisonKind), csLeft, csRight.AddParens());
+        return CommonConversions.TypeConversionAnalyzer.NullableExpressionsConverter.MatchWhenNeitherIsNothing(node.SelectStatement.Expression, csLeft, vbCase, csRight, GetSyntaxKind(comparisonKind));
     }
 
     private CS.SyntaxKind GetSyntaxKind(ComparisonKind comparisonKind) => comparisonKind switch {

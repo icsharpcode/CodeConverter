@@ -133,6 +133,20 @@ internal class VisualBasicNullableExpressionsConverter
     }
 
     /// <summary>
+    /// VB's = and &lt;&gt; don't match when either side is Nothing. C#'s == does when both are null, and != when only one is.
+    /// </summary>
+    /// <param name="csReusableLeft">May be used twice, but <paramref name="csRight"/> is always evaluated exactly once</param>
+    public ExpressionSyntax MatchWhenNeitherIsNothing(VBSyntax.ExpressionSyntax vbLeft, ExpressionSyntax csReusableLeft, VBSyntax.ExpressionSyntax vbRight, ExpressionSyntax csRight, SyntaxKind equalsOrNotEquals)
+    {
+        var isNotEquals = equalsOrNotEquals == SyntaxKind.NotEqualsExpression;
+        var rightMayBeNothing = MayBeNothing(vbRight);
+        var rightHasValue = isNotEquals && rightMayBeNothing ? PatternObject(csRight, vbRight, out csRight) : null;
+        ExpressionSyntax comparison = SyntaxFactory.BinaryExpression(equalsOrNotEquals, csReusableLeft, csRight.AddParens());
+        if (rightHasValue != null) comparison = rightHasValue.And(comparison);
+        return MayBeNothing(vbLeft) && (isNotEquals || rightMayBeNothing) ? comparison.AndHasValue(csReusableLeft) : comparison;
+    }
+
+    /// <summary>
     /// A Nullable operand, or Nothing converted to one
     /// </summary>
     private bool MayBeNothing(VBSyntax.ExpressionSyntax vbOperand) =>
