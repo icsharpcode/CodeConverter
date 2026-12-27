@@ -52,11 +52,12 @@ internal class SmallIntegerOperatorPromotion
     /// </summary>
     public bool MayOverflowWithin(VBSyntax.ExpressionSyntax vbNode) =>
         vbNode.DescendantNodesAndSelf().OfType<VBSyntax.ExpressionSyntax>().Any(e => !_semanticModel.GetConstantValue(e).HasValue && (
+            e is VBSyntax.LambdaExpressionSyntax || // Its statements may overflow too
             e.IsKind(VBasic.SyntaxKind.AddExpression, VBasic.SyntaxKind.SubtractExpression, VBasic.SyntaxKind.MultiplyExpression, VBasic.SyntaxKind.UnaryMinusExpression) ||
             IsNarrowingNumeric(VBasic.VisualBasicExtensions.GetConversion(_semanticModel, e)) ||
             _semanticModel.GetOperation(e) is IConversionOperation conversion && IsNarrowingNumeric(VBasic.VisualBasicExtensions.GetConversion(conversion))));
 
-    private static bool IsNarrowingNumeric(VBasic.Conversion conversion) => conversion.IsNumeric && conversion.IsNarrowing;
+    private static bool IsNarrowingNumeric(VBasic.Conversion conversion) => conversion.IsNarrowing && (conversion.IsNumeric || conversion.IsNullableValueType);
 
     /// <summary>
     /// The VB type of an intrinsic operator on a small integer type, which C# promotes to int, or null for any other expression

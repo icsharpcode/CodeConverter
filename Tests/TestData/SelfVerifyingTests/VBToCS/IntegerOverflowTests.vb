@@ -10,6 +10,10 @@ Public Class IntegerOverflowTests
         Return 1
     End Function
 
+    Private Shared Function Invoke(f As Func(Of Byte)) As Byte
+        Return f()
+    End Function
+
     Private Shared Sub AssertThrows(action As Action)
         Assert.Throws(GetType(OverflowException), action)
     End Sub
@@ -84,5 +88,11 @@ Public Class IntegerOverflowTests
         AssertThrows(Sub() r = Not (b + b))
         AssertThrows(Sub() r = One(i + 1) << 1)
         AssertThrows(Sub() b <<= i + 1)
+        Dim n As Integer? = 300
+        AssertThrows(Sub() r = Not CByte(n))
+        AssertThrows(Sub() r = Not Invoke(Function()
+                                              i += 1
+                                              Return b
+                                          End Function))
     End Sub
 End Class
