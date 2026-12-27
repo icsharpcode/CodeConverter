@@ -61,7 +61,7 @@ internal sealed class ResumePoints
 
     public ResumePointKind KindOf(VBSyntax.StatementSyntax statement)
     {
-        if (statement is VBSyntax.LocalDeclarationStatementSyntax) return ResumePointKind.Declaration;
+        if (statement is VBSyntax.LocalDeclarationStatementSyntax declaration && !declaration.Modifiers.Any(m => m.IsKind(VBasic.SyntaxKind.StaticKeyword))) return ResumePointKind.Declaration;
         if (OnErrorModel.IsOnErrorStatement(statement) || statement is VBSyntax.ResumeStatementSyntax || !IsCovered(statement)) return ResumePointKind.None;
         return statement switch {
             VBSyntax.MultiLineIfBlockSyntax multiLine => AnyCanThrow(Conditions(multiLine)) ? ResumePointKind.If : ResumePointKind.None,

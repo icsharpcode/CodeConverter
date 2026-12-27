@@ -56,6 +56,14 @@ internal static class SemanticModelExtensions
         return !instanceReferenceOperations.Any(x => x.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance);
     }
 
+    /// <summary>
+    /// True for constants, arrays of them, and objects of library types created without arguments. These don't depend on when or how often they're evaluated.
+    /// </summary>
+    public static bool IsSameWheneverEvaluated(this SemanticModel semanticModel, VBSyntax.ExpressionSyntax e) =>
+        semanticModel.GetConstantValue(e).HasValue || semanticModel.GetOperation(e) is { } operation && operation.DescendantsAndSelf().All(o =>
+            o is { ConstantValue.HasValue: true } or IArrayCreationOperation or IArrayInitializerOperation or IConversionOperation { OperatorMethod: null } ||
+            o is IObjectCreationOperation { Arguments.Length: 0, Constructor: { } constructor } && !constructor.ContainingType.IsDefinedInSource());
+
     /// <returns>The ISymbol if available in this document, otherwise null</returns>
     /// <remarks>It's possible to use semanticModel.GetSpeculativeSymbolInfo(...) if you know (or can approximate) the position where the symbol would have been in the original document.</remarks>
     public static TSymbol GetSymbolInfoInDocument<TSymbol>(this SemanticModel semanticModel, SyntaxNode node) where TSymbol : class, ISymbol

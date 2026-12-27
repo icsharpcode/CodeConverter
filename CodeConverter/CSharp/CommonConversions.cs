@@ -344,6 +344,11 @@ internal class CommonConversions
     public static VBSyntax.ExpressionSyntax GetInitializerToConvert(VBSyntax.AsClauseSyntax asClause, VBSyntax.EqualsValueSyntax initializer) =>
         asClause is VBSyntax.AsNewClauseSyntax asNew ? asNew.NewExpression : initializer?.Value;
 
+    /// <summary>The value and any array bounds</summary>
+    public static IEnumerable<VBSyntax.ExpressionSyntax> GetInitializers(VariableDeclaratorSyntax declarator, VBSyntax.ModifiedIdentifierSyntax name) =>
+        GetInitializerToConvert(declarator.AsClause, declarator.Initializer).YieldNotNull()
+            .Concat(name.ArrayBounds?.Arguments.Select(a => a.GetExpression()) ?? Array.Empty<VBSyntax.ExpressionSyntax>());
+
     private async Task<CSharpSyntaxNode> GetInitializerFromNameAndTypeAsync(ITypeSymbol typeSymbol,
         VBSyntax.ModifiedIdentifierSyntax name, CSharpSyntaxNode initializer)
     {
