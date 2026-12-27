@@ -1,19 +1,19 @@
 using ICSharpCode.CodeConverter.Util.FromRoslyn;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace ICSharpCode.CodeConverter.CSharp;
 
 /// <summary>
 /// VB's intrinsic operators on Byte, SByte, Short and UShort give a result of that type (or its nullable),
 /// whereas C# promotes such operands to int, so the converted expression is an int.
-/// That int is always congruent to VB's result modulo 2^bits, but can be out of the VB type's range, e.g. for a Byte of 200, VB's <c>Not</c> gives 55 where C#'s <c>~</c> gives -201.
+/// That int can be out of the VB type's range: for a Byte of 200, VB's <c>b + b</c> throws where C#'s gives 400, and VB's <c>Not</c> gives 55 where C#'s <c>~</c> gives -201.
 /// This decides where the int must be cast back to the VB type, so the cast is added where the operator is converted, whatever consumes it.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>An operand of a wrapping operator (+, -, *, And, Or, Xor, Not, the left of &lt;&lt;) of the same type needs no cast: that operator's own result keeps the congruence and gets cast instead.</item>
-/// <item>A value already in range needs no cast where converting the int gives the same as converting the VB type: as an operand of another intrinsic operator (C# promotes it anyway),
+/// <item>A result that may be out of range is always cast. The output is checked for overflow like VB, so that throws where VB does, except for Not and &lt;&lt;, which never throw in VB, so wrap (see <see cref="MayWrap"/>).</item>
+/// <item>A result always in range needs no cast where converting the int gives the same as converting the VB type: as an operand of another intrinsic operator (C# promotes it anyway),
 /// or converted to another numeric type (or enum), String or Boolean, or switched on by Select Case. That includes explicit conversions such as CInt, whose target type is what counts.</item>
-/// <item>Any value needs no cast where it's converted to an integral type (or enum of one) no wider than the VB type, or from a nullable to its value, since that conversion truncates it anyway, e.g. CByte(Not us).</item>
 /// <item>Anything else needs the cast: e.g. the VB type itself (a lambda return, an array element), Object (boxing), an enum, or a user-defined conversion.</item>
 /// </list>
 /// Where no cast is needed, <see cref="GetCSharpTypeOrNull"/> tells the conversion to the target that the source is an int.
@@ -30,23 +30,7 @@ internal class SmallIntegerOperatorPromotion
         VBasic.SyntaxKind.UnaryMinusExpression, VBasic.SyntaxKind.UnaryPlusExpression, VBasic.SyntaxKind.NotExpression
     };
 
-    /// <summary>
-    /// Operators whose result modulo 2^bits only depends on their operands modulo 2^bits
-    /// </summary>
-    private static readonly VBasic.SyntaxKind[] WrappingOperatorKinds = {
-        VBasic.SyntaxKind.AddExpression, VBasic.SyntaxKind.SubtractExpression, VBasic.SyntaxKind.MultiplyExpression,
-        VBasic.SyntaxKind.AndExpression, VBasic.SyntaxKind.OrExpression, VBasic.SyntaxKind.ExclusiveOrExpression,
-        VBasic.SyntaxKind.UnaryMinusExpression, VBasic.SyntaxKind.UnaryPlusExpression, VBasic.SyntaxKind.NotExpression
-    };
-
     private readonly SemanticModel _semanticModel;
-
-    /// <summary>
-    /// Each answer depends on the operands' answers, so without these a chain of operators would be re-analyzed exponentially.
-    /// Operators are converted innermost first (see <see cref="BinaryExpressionConverter"/>), so the operands' answers are already here and the recursion stays shallow.
-    /// </summary>
-    private readonly Dictionary<VBSyntax.ExpressionSyntax, bool> _needsCastToVbType = new();
-    private readonly Dictionary<VBSyntax.ExpressionSyntax, bool> _isResultInRange = new();
 
     public SmallIntegerOperatorPromotion(SemanticModel semanticModel) => _semanticModel = semanticModel;
 
@@ -54,37 +38,25 @@ internal class SmallIntegerOperatorPromotion
     /// Whether the C# conversion of <paramref name="vbNode"/> is a promoted int that must be cast back to its VB type
     /// </summary>
     public bool NeedsCastToVbType(VBSyntax.ExpressionSyntax vbNode) =>
-        Memoized(_needsCastToVbType, vbNode.SkipIntoParens(), AnalyzeNeedsCastToVbType);
-
-    /// <param name="node">An operator, not parenthesized</param>
-    private bool AnalyzeNeedsCastToVbType(VBSyntax.ExpressionSyntax node)
-    {
-        if (GetPromotedTypeOrNull(node) is not { } vbType) return false;
-        var outermost = node.OutermostParenthesizedOrSelf();
-        if (!IsConstantThatMayBeOutOfRange(node) && IsOperandWhoseCongruenceIsKeptBy(outermost, vbType)) return false;
-        return !AcceptsPromotedValue(outermost, vbType, IsResultInRange(node));
-    }
+        GetPromotedTypeOrNull(vbNode) is { } vbType &&
+        !(IsResultInRange(vbNode.SkipIntoParens()) && AcceptsPromotedValue(vbNode.OutermostParenthesizedOrSelf(), vbType));
 
     /// <summary>
-    /// C# rejects a constant cast that overflows unless it's unchecked, e.g. <c>(byte)~1</c>, whereas VB's constant <c>Not</c> is in range.
-    /// It also rejects a constant operation that overflows int, so such a constant is cast where it is, rather than by a wrapping parent:
-    /// e.g. <c>(Not C1) * C2</c> on UShort folds to -65535 * 40000.
+    /// VB's Not and &lt;&lt; drop the bits that don't fit rather than throwing
     /// </summary>
-    public bool IsConstantThatMayBeOutOfRange(VBSyntax.ExpressionSyntax vbNode) =>
-        _semanticModel.GetConstantValue(vbNode).HasValue && !IsResultInRange(vbNode.SkipIntoParens());
+    public bool MayWrap(VBSyntax.ExpressionSyntax vbNode) =>
+        vbNode.IsKind(VBasic.SyntaxKind.NotExpression, VBasic.SyntaxKind.LeftShiftExpression) && GetPromotedTypeOrNull(vbNode) != null && !IsResultInRange(vbNode);
 
     /// <summary>
-    /// Whether this node's conversion is cast in an unchecked context of its own, rather than one an enclosing operator adds
+    /// Whether VB may throw for an overflow anywhere within the expression
     /// </summary>
-    /// <remarks>
-    /// An unchecked context covers everything inside it, so only the outermost one is needed.
-    /// That's decided from the VB model rather than tracked while converting, since operators are converted innermost first (see <see cref="BinaryExpressionConverter"/>).
-    /// An enclosing operator that adds one is itself constant, so the search stops at the first ancestor that isn't.
-    /// </remarks>
-    public bool NeedsOwnUncheckedContext(VBSyntax.ExpressionSyntax vbNode) =>
-        IsConstantThatMayBeOutOfRange(vbNode) && !vbNode.OutermostParenthesizedOrSelf().Ancestors().OfType<VBSyntax.ExpressionSyntax>()
-            .TakeWhile(a => _semanticModel.GetConstantValue(a).HasValue)
-            .Any(a => NeedsCastToVbType(a) && IsConstantThatMayBeOutOfRange(a));
+    public bool MayOverflowWithin(VBSyntax.ExpressionSyntax vbNode) =>
+        vbNode.DescendantNodesAndSelf().OfType<VBSyntax.ExpressionSyntax>().Any(e => !_semanticModel.GetConstantValue(e).HasValue && (
+            e.IsKind(VBasic.SyntaxKind.AddExpression, VBasic.SyntaxKind.SubtractExpression, VBasic.SyntaxKind.MultiplyExpression, VBasic.SyntaxKind.UnaryMinusExpression) ||
+            IsNarrowingNumeric(VBasic.VisualBasicExtensions.GetConversion(_semanticModel, e)) ||
+            _semanticModel.GetOperation(e) is IConversionOperation conversion && IsNarrowingNumeric(VBasic.VisualBasicExtensions.GetConversion(conversion))));
+
+    private static bool IsNarrowingNumeric(VBasic.Conversion conversion) => conversion.IsNumeric && conversion.IsNarrowing;
 
     /// <summary>
     /// The VB type of an intrinsic operator on a small integer type, which C# promotes to int, or null for any other expression
@@ -109,15 +81,6 @@ internal class SmallIntegerOperatorPromotion
             SpecialType.System_Int16 or SpecialType.System_UInt16 => 15,
             _ => null
         };
-
-    private bool IsOperandWhoseCongruenceIsKeptBy(VBSyntax.ExpressionSyntax outermost, ITypeSymbol vbType)
-    {
-        var parent = outermost.Parent as VBSyntax.ExpressionSyntax;
-        var isWrappingOperand = parent.IsKind(WrappingOperatorKinds) ||
-                                parent is VBSyntax.BinaryExpressionSyntax shift && shift.IsKind(VBasic.SyntaxKind.LeftShiftExpression) && shift.Left == outermost;
-        return isWrappingOperand && GetPromotedTypeOrNull(parent) is { } parentType &&
-               GetUnderlyingType(parentType).SpecialType == GetUnderlyingType(vbType).SpecialType;
-    }
 
     /// <summary>
     /// The type the value is converted to by its consumer, unless that's the VB type itself
@@ -162,7 +125,7 @@ internal class SmallIntegerOperatorPromotion
         return vbType.IsNullable() ? _semanticModel.Compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(int32) : int32;
     }
 
-    private bool AcceptsPromotedValue(VBSyntax.ExpressionSyntax outermost, ITypeSymbol vbType, bool isInRange)
+    private bool AcceptsPromotedValue(VBSyntax.ExpressionSyntax outermost, ITypeSymbol vbType)
     {
         var convertedType = GetTargetType(outermost);
         var targetType = GetUnderlyingType(convertedType);
@@ -172,8 +135,6 @@ internal class SmallIntegerOperatorPromotion
         var isConversionToAnotherType = isCoalesced
             ? !SymbolEqualityComparer.Default.Equals(targetType, underlyingVbType)
             : IsConversionToAnotherType(convertedType, vbType);
-        if (!isCoalesced && isConversionToAnotherType && IsIntegralNoWiderThan(GetUnderlyingNumericType(targetType), underlyingVbType)) return true;
-        if (!isInRange) return false;
         if (targetType?.SpecialType is SpecialType.System_String or SpecialType.System_Boolean) return true;
         // Without a format string, an in-range int formats like the VB type (whereas e.g. :X formats a negative int with 32 bits)
         if (outermost.Parent is VBSyntax.InterpolationSyntax { FormatClause: null }) return true;
@@ -199,57 +160,27 @@ internal class SmallIntegerOperatorPromotion
     private static bool IsCoalescedOperand(VBSyntax.ExpressionSyntax outermost) =>
         outermost.Parent is VBSyntax.BinaryConditionalExpressionSyntax coalesce && coalesce.FirstExpression == outermost;
 
-    private static bool IsIntegralNoWiderThan(ITypeSymbol type, ITypeSymbol other) =>
-        GetIntegralBitsOrNull(type) is { } bits && bits <= GetIntegralBitsOrNull(other);
-
-    private static int? GetIntegralBitsOrNull(ITypeSymbol type) => type?.SpecialType switch {
-        SpecialType.System_Byte or SpecialType.System_SByte => 8,
-        SpecialType.System_Int16 or SpecialType.System_UInt16 => 16,
-        SpecialType.System_Int32 or SpecialType.System_UInt32 => 32,
-        SpecialType.System_Int64 or SpecialType.System_UInt64 => 64,
-        _ => null
-    };
-
     /// <summary>
-    /// Whether the C# value of the promoted operator always equals the VB value, rather than just being congruent to it
+    /// Whether the C# value of the promoted operator always equals the VB value. Its operands' values do, since any that may not is cast.
     /// </summary>
-    private bool IsResultInRange(VBSyntax.ExpressionSyntax node) => Memoized(_isResultInRange, node, AnalyzeIsResultInRange);
-
-    private bool AnalyzeIsResultInRange(VBSyntax.ExpressionSyntax node)
+    private bool IsResultInRange(VBSyntax.ExpressionSyntax node)
     {
         var isSigned = GetUnderlyingType(_semanticModel.GetTypeInfo(node).Type).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16;
-        if (_semanticModel.GetConstantValue(node).HasValue) return IsConstantResultInRange(node, isSigned);
-        return node switch {
-            VBSyntax.BinaryExpressionSyntax b => VBasic.VisualBasicExtensions.Kind(b) switch {
-                VBasic.SyntaxKind.AndExpression or VBasic.SyntaxKind.OrExpression or VBasic.SyntaxKind.ExclusiveOrExpression or VBasic.SyntaxKind.ModuloExpression =>
-                    IsCSharpValueInRange(b.Left) && IsCSharpValueInRange(b.Right),
-                // The most negative value divided by -1 is out of range
-                VBasic.SyntaxKind.IntegerDivideExpression => !isSigned && IsCSharpValueInRange(b.Left) && IsCSharpValueInRange(b.Right),
-                VBasic.SyntaxKind.RightShiftExpression => IsCSharpValueInRange(b.Left),
-                _ => false
-            },
-            VBSyntax.UnaryExpressionSyntax u => VBasic.VisualBasicExtensions.Kind(u) switch {
-                // Not maps the signed range onto itself (~x == -x - 1)
-                VBasic.SyntaxKind.NotExpression => isSigned && IsCSharpValueInRange(u.Operand),
-                VBasic.SyntaxKind.UnaryPlusExpression => IsCSharpValueInRange(u.Operand),
-                // VB negates an operand of another type (e.g. Byte or Boolean) in the result type, which is wide enough for every negated value
-                VBasic.SyntaxKind.UnaryMinusExpression => !IsSameUnderlyingType(u, u.Operand) && IsCSharpValueInRange(u.Operand),
-                _ => false
-            },
-            _ => false
+        // VB rejects any other constant that's out of range
+        var isConstant = _semanticModel.GetConstantValue(node).HasValue;
+        return VBasic.VisualBasicExtensions.Kind(node) switch {
+            VBasic.SyntaxKind.AndExpression or VBasic.SyntaxKind.OrExpression or VBasic.SyntaxKind.ExclusiveOrExpression or VBasic.SyntaxKind.ModuloExpression or
+                VBasic.SyntaxKind.RightShiftExpression or VBasic.SyntaxKind.UnaryPlusExpression => true,
+            // Not maps the signed range onto itself (~x == -x - 1)
+            VBasic.SyntaxKind.NotExpression => isSigned,
+            VBasic.SyntaxKind.LeftShiftExpression => isConstant && IsConstantShiftExact((VBSyntax.BinaryExpressionSyntax)node),
+            // The most negative value divided by -1 is out of range
+            VBasic.SyntaxKind.IntegerDivideExpression => isConstant || !isSigned,
+            // VB negates an operand of another type (e.g. Byte or Boolean) in the result type, which is wide enough for every negated value
+            VBasic.SyntaxKind.UnaryMinusExpression => isConstant || !IsSameUnderlyingType(node, ((VBSyntax.UnaryExpressionSyntax)node).Operand),
+            _ => isConstant
         };
     }
-
-    /// <summary>
-    /// VB rejects a constant that overflows its type, so given exact operands, only the operators that wrap without overflowing (Not on an unsigned type, and &lt;&lt;) can give C# a different value.
-    /// Not on an unsigned type always does; a left shift does if it carries bits out of the type.
-    /// </summary>
-    private bool IsConstantResultInRange(VBSyntax.ExpressionSyntax node, bool isSigned) => node switch {
-        VBSyntax.UnaryExpressionSyntax u => (isSigned || !u.IsKind(VBasic.SyntaxKind.NotExpression)) && IsCSharpValueInRange(u.Operand),
-        VBSyntax.BinaryExpressionSyntax b when b.IsKind(VBasic.SyntaxKind.LeftShiftExpression) => IsCSharpValueInRange(b.Left) && IsConstantShiftExact(b),
-        VBSyntax.BinaryExpressionSyntax b => IsCSharpValueInRange(b.Left) && IsCSharpValueInRange(b.Right),
-        _ => false
-    };
 
     /// <summary>
     /// C# shifts the exact left operand by the masked count without wrapping, see <see cref="GetShiftCountMaskOrNull"/>
@@ -262,17 +193,6 @@ internal class SmallIntegerOperatorPromotion
         var count = Convert.ToInt32(_semanticModel.GetConstantValue(shift.Right).Value) & mask;
         return left << count == Convert.ToInt64(_semanticModel.GetConstantValue(shift).Value);
     }
-
-    private static bool Memoized(Dictionary<VBSyntax.ExpressionSyntax, bool> cache, VBSyntax.ExpressionSyntax node, Func<VBSyntax.ExpressionSyntax, bool> analyze)
-    {
-        if (!cache.TryGetValue(node, out var result)) {
-            cache[node] = result = analyze(node);
-        }
-        return result;
-    }
-
-    private bool IsCSharpValueInRange(VBSyntax.ExpressionSyntax operand) =>
-        GetPromotedTypeOrNull(operand) is null || NeedsCastToVbType(operand) || IsResultInRange(operand.SkipIntoParens());
 
     private bool IsSameUnderlyingType(VBSyntax.ExpressionSyntax a, VBSyntax.ExpressionSyntax b) =>
         GetUnderlyingType(_semanticModel.GetTypeInfo(a).Type)?.SpecialType == GetUnderlyingType(_semanticModel.GetTypeInfo(b).Type)?.SpecialType;

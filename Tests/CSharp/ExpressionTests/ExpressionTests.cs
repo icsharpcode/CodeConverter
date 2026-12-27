@@ -1560,7 +1560,7 @@ internal partial class TestClass
     private void TestMethod(byte b1, short s1)
     {
         byte[] a = new[] { (byte)(b1 & b1), b1 };
-        short[] b = new[] { (short)(s1 << 1) };
+        short[] b = new[] { unchecked((short)(s1 << 1)) };
         short[] c = new[] { (short)-s1 };
     }
 }");

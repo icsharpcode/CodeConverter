@@ -515,6 +515,8 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         if (isShift) {
             typeConvertedRhs = CommonConversions.TypeConversionAnalyzer.MaskShiftCountIfNeeded(shiftedType, node.Right, typeConvertedRhs);
         }
+        // C#'s <<= checks its cast back to a small integer type, whereas VB's never throws
+        var isWrappingShift = node.IsKind(VBasic.SyntaxKind.LeftShiftAssignmentStatement) && SmallIntegerOperatorPromotion.GetShiftCountMaskOrNull(shiftedType) != null;
 
         // Split out compound operator if type conversion needed on result
         if (TypeConversionAnalyzer.GetNonCompoundOrNull(kind) is {} nonCompound) {
@@ -528,9 +530,13 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                 ? CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Left, lhs, forceTargetType: shiftedType)
                 : GetOperatorLeftOperand(node, lhs, lhsTypeInfo.Type, nonCompoundResultType);
             // The simplifier removes these parentheses where the right side doesn't need them, e.g. unlike a conditional
-            var nonCompoundRhs = SyntaxFactory.BinaryExpression(nonCompound, nonCompoundLhs, typeConvertedRhs.AddParens());
+            ExpressionSyntax nonCompoundRhs = SyntaxFactory.BinaryExpression(nonCompound, nonCompoundLhs, typeConvertedRhs.AddParens());
+            if (isWrappingShift) {
+                nonCompoundRhs = CommonConversions.TypeConversionAnalyzer.CreateWrappingCast(nonCompoundRhs.AddParens(), nonCompoundResultType, node.Right);
+                csNonCompoundResultType = nonCompoundResultType;
+            }
             var typeConvertedNonCompoundRhs = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Right, nonCompoundRhs, forceSourceType: csNonCompoundResultType, forceTargetType: lhsTypeInfo.Type);
-            if (nonCompoundRhs != typeConvertedNonCompoundRhs || setMethodName != null) {
+            if (nonCompoundRhs != typeConvertedNonCompoundRhs || setMethodName != null || isWrappingShift) {
                 kind = SyntaxKind.SimpleAssignmentExpression;
                 typeConvertedRhs = typeConvertedNonCompoundRhs;
             }
