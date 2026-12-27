@@ -1,3 +1,4 @@
+using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using Microsoft.CodeAnalysis.Operations;
 namespace ICSharpCode.CodeConverter.CSharp.OnError;
 
@@ -68,6 +69,18 @@ internal static class ThrowAnalysis
         var bounds = new[] { header.FromValue, header.ToValue, header.StepClause?.StepValue }.Where(e => e != null);
         return !IsPrimitiveNonString(controlType) || bounds.Any(b => CanThrow(b, semanticModel) ||
             !semanticModel.GetConstantValue(b).HasValue && !SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(b).Type, controlType));
+    }
+
+    /// <summary>
+    /// Whether stepping past a constant limit, as VB does to end a <c>For</c> loop, overflows the control variable, e.g. <c>For b As Byte = 0 To 255</c>.
+    /// </summary>
+    public static bool StepsOutOfRange(VBSyntax.ForStatementSyntax header, SemanticModel semanticModel)
+    {
+        var controlType = semanticModel.GetTypeInfo(header.ToValue).ConvertedType;
+        var limit = semanticModel.GetConstantValue(header.ToValue);
+        var step = header.StepClause == null ? new Optional<object>(1) : semanticModel.GetConstantValue(header.StepClause.StepValue);
+        return controlType.IsIntegralType() && limit.HasValue && step.HasValue &&
+               !MethodBodyExecutableStatementVisitor.FitsIn(Convert.ToDecimal(limit.Value) + Convert.ToDecimal(step.Value), controlType.SpecialType);
     }
 
     private static bool IsLocal(VBSyntax.ExpressionSyntax expression, SemanticModel semanticModel) =>

@@ -1347,13 +1347,22 @@ CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, ple
         await TestConversionVisualBasicToCSharpAsync(@"On Error Resume Next
 For i = 0 To 1
     Dim [int] = 1 \ i
+    Dim [by] = 1 \ i
 Next", @"{
     var @int = default(int);
+    var @by = default(int);
     for (int i = 0; i <= 1; i++)
     {
         try
         {
             @int = 1 / i;
+        }
+        catch
+        {
+        }
+        try
+        {
+            @by = 1 / i;
         }
         catch
         {
