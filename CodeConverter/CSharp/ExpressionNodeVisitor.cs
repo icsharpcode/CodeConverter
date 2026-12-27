@@ -258,7 +258,7 @@ internal partial class ExpressionNodeVisitor : VBasic.VisualBasicSyntaxVisitor<T
     {
         // A range variable's value may be substituted, so there may be no C# variable to name, and a local may be renamed
         if (node.Argument.DescendantNodesAndSelf().Any(n => n is VBasic.Syntax.IdentifierNameSyntax && _semanticModel.GetSymbolInfo(n).Symbol is { } symbol &&
-                (symbol is IRangeVariableSymbol || _typeContext.PerScopeState.RenamedLocals.ContainsKey(symbol))) &&
+                (symbol is IRangeVariableSymbol || _typeContext.PerScopeState.IsRenamed(symbol))) &&
             _semanticModel.GetConstantValue(node) is { HasValue: true, Value: string name }) {
             return CS.SyntaxFactory.LiteralExpression(CS.SyntaxKind.StringLiteralExpression, CS.SyntaxFactory.Literal(name));
         }
@@ -669,7 +669,7 @@ internal partial class ExpressionNodeVisitor : VBasic.VisualBasicSyntaxVisitor<T
         var args = await node.Arguments.SelectAsync(async (a, i) => {
             var expr = await a.Expression.AcceptAsync<ExpressionSyntax>(TriviaConvertingExpressionVisitor);
             // The name inferred from a renamed local has to be written
-            var isRenamed = _semanticModel.GetSymbolInfo(a.Expression).Symbol is ILocalSymbol local && _typeContext.PerScopeState.RenamedLocals.ContainsKey(local) && elements?[i].Name == local.Name;
+            var isRenamed = _semanticModel.GetSymbolInfo(a.Expression).Symbol is ILocalSymbol local && _typeContext.PerScopeState.IsRenamed(local) && elements?[i].Name == local.Name;
             return CS.SyntaxFactory.Argument(isRenamed ? CS.SyntaxFactory.NameColon(CS.SyntaxFactory.IdentifierName(CommonConversions.CsEscapedIdentifier(elements.Value[i].Name))) : null, default, expr);
         });
         return CS.SyntaxFactory.TupleExpression(CS.SyntaxFactory.SeparatedList(args));

@@ -59,10 +59,14 @@ internal static class SemanticModelExtensions
     /// <summary>
     /// True for constants, arrays of them, and objects of library types created without arguments. These don't depend on when or how often they're evaluated.
     /// </summary>
-    public static bool IsSameWheneverEvaluated(this SemanticModel semanticModel, VBSyntax.ExpressionSyntax e) =>
-        semanticModel.GetConstantValue(e).HasValue || semanticModel.GetOperation(e) is { } operation && operation.DescendantsAndSelf().All(o =>
+    public static bool IsSameWheneverEvaluated(this SemanticModel semanticModel, VBSyntax.ExpressionSyntax e)
+    {
+        // Even as a constant, a local can't be used outside its method
+        if (e.DescendantNodesAndSelf().OfType<VBSyntax.IdentifierNameSyntax>().Any(n => semanticModel.GetSymbolInfo(n).Symbol is ILocalSymbol or IParameterSymbol)) return false;
+        return semanticModel.GetConstantValue(e).HasValue || semanticModel.GetOperation(e) is { } operation && operation.DescendantsAndSelf().All(o =>
             o is { ConstantValue.HasValue: true } or IArrayCreationOperation or IArrayInitializerOperation or IConversionOperation { OperatorMethod: null } ||
             o is IObjectCreationOperation { Arguments.Length: 0, Constructor: { } constructor } && !constructor.ContainingType.IsDefinedInSource());
+    }
 
     /// <returns>The ISymbol if available in this document, otherwise null</returns>
     /// <remarks>It's possible to use semanticModel.GetSpeculativeSymbolInfo(...) if you know (or can approximate) the position where the symbol would have been in the original document.</remarks>

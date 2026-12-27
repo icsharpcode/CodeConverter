@@ -1,4 +1,5 @@
 Imports System
+Imports System.Linq
 Imports Xunit
 
 Public Class StaticLocalTests
@@ -16,14 +17,14 @@ Public Class StaticLocalTests
 
     Private Function Quotient(divisor As Integer) As Integer
         On Error Resume Next
-        Static result As Integer = 10 \ divisor
-        Return result
+        Static result As Integer = 10 \ divisor, other As Integer = divisor + 1 ' other is still initialized if result fails
+        Return result * 10 + other
     End Function
 
     <Fact>
     Public Sub NotRetriedAfterAnException()
-        Assert.Equal(0, Quotient(0))
-        Assert.Equal(0, Quotient(5))
+        Assert.Equal(1, Quotient(0))
+        Assert.Equal(1, Quotient(5))
     End Sub
 
     Private Shared Function Increment(ByRef value As Integer) As Integer
@@ -64,4 +65,41 @@ Public Class StaticLocalTests
         RemoveHandler Changed, Sub() Count += 10
         Assert.Equal(11, Count)
     End Sub
+
+    Private Shared ReadOnly BeforeItsMethod As Integer = SharedValue(1) ' Runs before SharedValue's Static could be initialized in C#
+
+    Private Shared Function SharedValue(value As Integer) As Integer
+        Static first As Integer = value
+        Return first
+    End Function
+
+    <Fact>
+    Public Sub UsableFromSharedInitializer()
+        Assert.Equal(1, BeforeItsMethod)
+        Assert.Equal(1, SharedValue(2))
+    End Sub
+
+    <Fact>
+    Public Sub OnlyReferencesToTheLocalAreRenamed()
+        Static Count As Integer = {1, 2}.ToList().Count
+        Me.Count = 5
+        Assert.Equal(2, Count)
+        Assert.Equal(2, (New With {Count}).Count)
+        Assert.Equal("Count", NameOf(Count))
+    End Sub
+
+    <Fact>
+    Public Sub NestedInAModuleIsPerInstance()
+        Assert.Equal(1, New StaticLocalModule.Nested().FirstValue(1))
+        Assert.Equal(2, New StaticLocalModule.Nested().FirstValue(2))
+    End Sub
 End Class
+
+Friend Module StaticLocalModule
+    Public Class Nested
+        Public Function FirstValue(value As Integer) As Integer
+            Static first As Integer = value
+            Return first
+        End Function
+    End Class
+End Module

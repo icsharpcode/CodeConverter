@@ -57,6 +57,9 @@ internal sealed class StatementGuards
     {
         if (!converted.Any()) return converted;
         return _points.KindOf(statement) switch {
+            // VB resumes at the next variable
+            ResumePointKind.Statement when statement is VBSyntax.LocalDeclarationStatementSyntax =>
+                SyntaxFactory.List(converted.Select(s => s is LocalFunctionStatementSyntax ? s : Try(statement, new[] { s }))),
             ResumePointKind.Statement or ResumePointKind.Block => SyntaxFactory.SingletonList(Try(statement, converted)),
             ResumePointKind.Declaration => GuardDeclaration((VBSyntax.LocalDeclarationStatementSyntax)statement, converted),
             ResumePointKind.If => GuardConditions(statement, converted),
