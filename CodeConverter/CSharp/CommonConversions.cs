@@ -868,7 +868,7 @@ internal class CommonConversions
     public static CSSyntax.ParameterListSyntax CreateThrowawayParameterList(int paramCount)
     {
         var names = Enumerable.Range(1, paramCount).Select(i => new string('_', i));
-        return CreateParameterList(names.Select(n => SyntaxFactory.Parameter(CsEscapedIdentifier(n))));
+        return CreateParameterList(names.Select(n => SyntaxFactory.Parameter(SyntaxFactory.Identifier(n))));
     }
 
     public static CSSyntax.ParameterListSyntax CreateParameterList(IEnumerable<SyntaxNode> ps)

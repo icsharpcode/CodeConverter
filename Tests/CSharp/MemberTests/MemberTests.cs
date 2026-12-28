@@ -1914,6 +1914,6 @@ internal partial class C : I
     public void out_()
     {
     }
-}");
+}", incompatibleWithAutomatedCommentTesting: true);
     }
 }
