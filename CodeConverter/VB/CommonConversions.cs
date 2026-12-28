@@ -316,13 +316,21 @@ internal class CommonConversions
                 SyntaxFactory.SingletonList<StatementSyntax>(vbThrowStatement), endBlock);
         } else {
             var stmt = GetStatementSyntax(body.Accept(_nodesVisitor),
-                expression => isSub ? SyntaxFactory.ExpressionStatement(expression) : SyntaxFactory.ReturnStatement(expression));
+                expression => isSub ? MethodBodyExecutableStatementVisitor.WrapRootExpression(expression) : SyntaxFactory.ReturnStatement(expression));
             statements = InsertRequiredDeclarations(SyntaxFactory.SingletonList(stmt), body);
         }
 
         return CreateLambdaExpression(singleLineExpressionKind, multiLineExpressionKind, header, statements, endBlock);
 
     }
+
+    /// <summary>
+    /// The body of an async method returning Task or ValueTask returns no value, like a void method's
+    /// (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/jump-statements#the-return-statement).
+    /// </summary>
+    public static bool ReturnsNoValue(IMethodSymbol method) =>
+        method.ReturnsVoid
+        || method.IsAsync && method.ReturnType.GetFullMetadataName() is "System.Threading.Tasks.Task" or "System.Threading.Tasks.ValueTask";
 
     public bool ReturnsVoid(CSSyntax.AnonymousFunctionExpressionSyntax node) {
         var symbol = (IMethodSymbol)_semanticModel.GetSymbolInfo(node).Symbol;
@@ -417,9 +425,10 @@ internal class CommonConversions
 
 
     private static IEnumerable<SyntaxToken> ConvertModifiersCore(IReadOnlyCollection<SyntaxToken> modifiers, TokenContext context, bool isConstructor) {
-        var needsExplicitVisibility = !(modifiers.Any(x => x.IsKind(CS.SyntaxKind.PartialKeyword)) && context == TokenContext.Global)
+        var needsExplicitVisibility = !(modifiers.Any(x => x.IsKind(CS.SyntaxKind.PartialKeyword)) && context.IsTypeDeclaration())
                                       && context != TokenContext.Local
                                       && context != TokenContext.MemberInInterface
+                                      && context != TokenContext.TypeInInterface
                                       && context != TokenContext.MemberInProperty
                                       && !modifiers.Any(x => x.IsCsVisibility(true, isConstructor)); //TODO Don't always treat as variable or const, pass in more context to detect this
         var vbModifiers = modifiers
@@ -454,8 +463,10 @@ internal class CommonConversions
             case TokenContext.MemberInModule:
             case TokenContext.MemberInProperty:
             case TokenContext.MemberInStruct:
+            case TokenContext.TypeInType:
                 return SyntaxFactory.Token(SyntaxKind.PrivateKeyword);
             case TokenContext.MemberInInterface:
+            case TokenContext.TypeInInterface:
                 return SyntaxFactory.Token(SyntaxKind.PublicKeyword);
         }
         throw new ArgumentOutOfRangeException(nameof(context));
@@ -469,9 +480,21 @@ internal class CommonConversions
 
     private static SyntaxToken? ConvertModifier(SyntaxToken m, TokenContext context = TokenContext.Global)
     {
-        var token = CSharpExtensions.Kind(m).ConvertToken(context);
+        var token = m.IsKind(CSSyntaxKind.NewKeyword) ? ConvertNewModifier(m.Parent, context) : CSharpExtensions.Kind(m).ConvertToken(context);
         return token == SyntaxKind.None ? null : new SyntaxToken?(SyntaxFactory.Token(token));
     }
+
+    /// <summary>
+    /// VB allows Overloads only on a method, property or operator; on any other member, Shadows hides the inherited members of that name
+    /// as C#'s new does. A module member can be neither, as a module inherits nothing.
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/modifiers/overloads
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/modifiers/shadows
+    /// </summary>
+    private static SyntaxKind ConvertNewModifier(SyntaxNode declaration, TokenContext context) =>
+        context == TokenContext.MemberInModule ? SyntaxKind.None
+        : declaration is null or CSSyntax.MethodDeclarationSyntax or CSSyntax.PropertyDeclarationSyntax or CSSyntax.IndexerDeclarationSyntax
+            or CSSyntax.OperatorDeclarationSyntax or CSSyntax.ConversionOperatorDeclarationSyntax ? SyntaxKind.OverloadsKeyword
+        : SyntaxKind.ShadowsKeyword;
 
     internal SeparatedSyntaxList<VariableDeclaratorSyntax> RemodelVariableDeclaration(CSSyntax.VariableDeclarationSyntax declaration)
     {
