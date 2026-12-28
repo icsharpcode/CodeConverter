@@ -51,11 +51,7 @@ internal class AdditionalInitializers
     }
 
     private static IEnumerable<(ISymbol Member, IEnumerable<VBSyntax.ExpressionSyntax> Initializers)> GetInitializers(VBSyntax.StatementSyntax member, SemanticModel semanticModel) => member switch {
-        VBSyntax.FieldDeclarationSyntax field => field.Declarators.SelectMany(d => d.Names.Select(n => (
-            semanticModel.GetDeclaredSymbol(n),
-            CommonConversions.GetInitializerToConvert(d.AsClause, d.Initializer).YieldNotNull()
-                .Concat(n.ArrayBounds?.Arguments.Select(a => a.GetExpression()) ?? Array.Empty<VBSyntax.ExpressionSyntax>())
-        ))),
+        VBSyntax.FieldDeclarationSyntax field => field.Declarators.SelectMany(d => d.Names.Select(n => (semanticModel.GetDeclaredSymbol(n), CommonConversions.GetInitializers(d, n)))),
         VBSyntax.PropertyStatementSyntax property => new[] {
             ((ISymbol)semanticModel.GetDeclaredSymbol(property), CommonConversions.GetInitializerToConvert(property.AsClause, property.Initializer).YieldNotNull())
         },

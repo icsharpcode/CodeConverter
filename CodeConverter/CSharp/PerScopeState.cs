@@ -6,24 +6,28 @@ namespace ICSharpCode.CodeConverter.CSharp;
 
 internal class PerScopeState
 {
-    public record ScopeState(List<IHoistedNode> HoistedNodes, VBasic.SyntaxKind ExitableKind, bool IsBreakableInCs = false)
+    public record ScopeState(List<IHoistedNode> HoistedNodes, VBasic.SyntaxKind ExitableKind, bool IsBreakableInCs = false, bool IsTypeMember = false)
     {
         public void Add<T>(T additionalLocal) where T : IHoistedNode => HoistedNodes.Add(additionalLocal);
         public IEnumerable<T> OfType<T>() => HoistedNodes.OfType<T>();
     }
 
     public static SyntaxAnnotation AdditionalLocalAnnotation = new("CodeConverter.AdditionalLocal");
+    private static readonly SyntaxAnnotation StaticLocalFieldAnnotation = new("CodeConverter.StaticLocalField");
 
     /// <summary>Locals that can't keep their VB name where they're declared in C#</summary>
     public Dictionary<ISymbol, string> RenamedLocals { get; } = new(SymbolEqualityComparer.Default);
+
+    /// <summary>A Static local becomes a field, whose name is chosen later</summary>
+    public bool IsRenamed(ISymbol symbol) => symbol is ILocalSymbol { IsStatic: true } || RenamedLocals.ContainsKey(symbol);
 
     private readonly Stack<ScopeState> _hoistedNodesPerScope;
 
     public PerScopeState() =>_hoistedNodesPerScope = new Stack<ScopeState>();
 
-    public void PushScope(VBasic.SyntaxKind exitableKind = default, bool isBreakableInCs = false)
+    public void PushScope(VBasic.SyntaxKind exitableKind = default, bool isBreakableInCs = false, bool isTypeMember = false)
     {
-        _hoistedNodesPerScope.Push(new ScopeState(new List<IHoistedNode>(), exitableKind, isBreakableInCs));
+        _hoistedNodesPerScope.Push(new ScopeState(new List<IHoistedNode>(), exitableKind, isBreakableInCs, isTypeMember));
     }
 
     public void PopScope() => _hoistedNodesPerScope.Pop();
@@ -60,9 +64,9 @@ internal class PerScopeState
         return additionalLocal;
     }
 
-    public T HoistToTopLevel<T>(T additionalField) where T : IHoistedNode
+    public T HoistToType<T>(T additionalField) where T : IHoistedNode
     {
-        _hoistedNodesPerScope.Last().Add(additionalField);
+        _hoistedNodesPerScope.First(s => s.IsTypeMember).Add(additionalField);
         return additionalField;
     }
 
@@ -73,14 +77,17 @@ internal class PerScopeState
     /// Declares the temporaries hoisted for it and writes back ByRef arguments before returning, as a statement would.
     /// Leaves the current scope as it was, since each variable sharing an initializer evaluates it separately.
     /// </summary>
-    public async Task<BlockSyntax> CreateReturnBlockAsync(VBasic.VisualBasicSyntaxNode vbNode, ExpressionSyntax expression, TypeSyntax resultType, SemanticModel semanticModel)
+    public Task<BlockSyntax> CreateReturnBlockAsync(VBasic.VisualBasicSyntaxNode vbNode, ExpressionSyntax expression, TypeSyntax resultType, SemanticModel semanticModel) =>
+        CreateBlockAsync(vbNode, () => WithWriteBacksBefore(expression, "ret", () => resultType, SyntaxFactory.ReturnStatement), semanticModel);
+
+    /// <inheritdoc cref="CreateReturnBlockAsync"/>
+    public async Task<BlockSyntax> CreateBlockAsync(VBasic.VisualBasicSyntaxNode vbNode, Func<IReadOnlyCollection<StatementSyntax>> createStatements, SemanticModel semanticModel)
     {
         var currentScope = _hoistedNodesPerScope.Peek();
         _hoistedNodesPerScope.Push(currentScope with { HoistedNodes = currentScope.HoistedNodes.ToList() });
         try {
             var generatedNames = new HashSet<string>();
-            var statements = WithWriteBacksBefore(expression, "ret", () => resultType, SyntaxFactory.ReturnStatement);
-            var withLocals = await CreateLocalsAsync(vbNode, statements, generatedNames, semanticModel);
+            var withLocals = await CreateLocalsAsync(vbNode, createStatements(), generatedNames, semanticModel);
             return SyntaxFactory.Block(CreateStatements(vbNode, withLocals, generatedNames, semanticModel));
         } finally {
             PopScope();
@@ -184,16 +191,28 @@ internal class PerScopeState
             if (field.IsStatic || namedTypeSymbol.IsModuleType()) {
                 modifiers.Add(CS.SyntaxFactory.Token(SyntaxKind.StaticKeyword));
             }
-            var fieldDecl = CS.SyntaxFactory.FieldDeclaration(CS.SyntaxFactory.List<AttributeListSyntax>(), CS.SyntaxFactory.TokenList(modifiers), decl);
-            if (field.OriginalParentAccessorKind != MethodKind.Ordinary) {
-                fieldDecl = fieldDecl.WithParentPropertyAccessorKind(field.OriginalParentAccessorKind);
-            }
-            declarations.Add(fieldDecl);
+            declarations.Add(CS.SyntaxFactory.FieldDeclaration(CS.SyntaxFactory.List<AttributeListSyntax>(), CS.SyntaxFactory.TokenList(modifiers), decl).WithAdditionalAnnotations(StaticLocalFieldAnnotation));
         }
 
         var statementsWithUpdatedIds = ReplaceNames(declarations.Concat(csNodes), newNames);
 
         return CS.SyntaxFactory.List(statementsWithUpdatedIds);
+    }
+
+    /// <summary>
+    /// C# runs static initializers in order, so the fields for Static locals go before the first one that could call the method using them
+    /// </summary>
+    public static IEnumerable<MemberDeclarationSyntax> WithStaticLocalFieldsBeforeUse(IReadOnlyCollection<MemberDeclarationSyntax> members)
+    {
+        var before = members.TakeWhile(m => !HasStaticInitializer(m)).ToArray();
+        var after = members.Skip(before.Length).ToLookup(m => m.HasAnnotation(StaticLocalFieldAnnotation) && m.Modifiers.Any(SyntaxKind.StaticKeyword));
+        return before.Concat(after[true]).Concat(after[false]);
+
+        static bool HasStaticInitializer(MemberDeclarationSyntax member) => !member.HasAnnotation(StaticLocalFieldAnnotation) && member.Modifiers.Any(SyntaxKind.StaticKeyword) && member switch {
+            FieldDeclarationSyntax f => f.Declaration.Variables.Any(v => v.Initializer is { Value: not LiteralExpressionSyntax }),
+            PropertyDeclarationSyntax p => p.Initializer is { Value: not LiteralExpressionSyntax },
+            _ => false
+        };
     }
 
     public static IEnumerable<T> ReplaceNames<T>(IEnumerable<T> csNodes, Dictionary<string, string> newNames) where T : SyntaxNode

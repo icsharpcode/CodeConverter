@@ -1330,7 +1330,7 @@ public enum MyEnum
     End Property
     Readonly Property OtherName(x As Integer) as Integer
         Get
-            Static sPrevPosition As Integer
+            Static sPrevPosition As Integer = x ' Must run on first use
             sPrevPosition += 1
             Return sPrevPosition
         End Get
@@ -1349,9 +1349,19 @@ internal partial class StaticLocalConvertedToField
         }
     }
 
-    private int _OtherName_sPrevPosition1 = default;
+    private int _OtherName_sPrevPosition1;
+    private bool _OtherName_sPrevPosition_Initialized;
+    private object _OtherName_sPrevPosition_Lock = new object();
     public int get_OtherName(int x)
     {
+        lock (_OtherName_sPrevPosition_Lock)
+        {
+            if (!_OtherName_sPrevPosition_Initialized)
+            {
+                _OtherName_sPrevPosition_Initialized = true;
+                _OtherName_sPrevPosition1 = x;
+            }
+        } // Must run on first use
         _OtherName_sPrevPosition1 += 1;
         return _OtherName_sPrevPosition1;
     }

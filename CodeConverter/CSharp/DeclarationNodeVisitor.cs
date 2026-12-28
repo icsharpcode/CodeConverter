@@ -234,7 +234,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         try {
             var membersFromBase = additionalInitializers.IsBestPartToAddTypeInit ? methodsWithHandles.GetDeclarationsForHandlingBaseMembers() : Array.Empty<MemberDeclarationSyntax>();
             var convertedMembers = await members.SelectManyAsync(async member => {
-                _typeContext.PerScopeState.PushScope();
+                _typeContext.PerScopeState.PushScope(isTypeMember: true);
                 try {
                     var convertedMember = (await ConvertMemberAsync(member)).Yield().Concat(GetAdditionalDeclarations(member));
                     // Callers reference these by their final name, so it's the prefix rather than a placeholder
@@ -249,7 +249,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
                     _typeContext.PerScopeState.PopScope();
                 }
             });
-            return WithAdditionalMembers(membersFromBase.Concat(convertedMembers)).ToArray();//Ensure evaluated before popping type context
+            return PerScopeState.WithStaticLocalFieldsBeforeUse(WithAdditionalMembers(membersFromBase.Concat(convertedMembers)).ToArray()).ToArray();//Ensure evaluated before popping type context
         } finally {
             _typeContext.Pop();
         }

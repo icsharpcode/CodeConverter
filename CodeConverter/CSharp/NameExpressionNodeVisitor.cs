@@ -192,7 +192,7 @@ internal class NameExpressionNodeVisitor
             ? QualifyNode(node, identifier) : identifier;
 
         if (sym is ILocalSymbol) {
-            if (sym.IsStatic && sym.ContainingSymbol is IMethodSymbol m && m.AssociatedSymbol is IPropertySymbol) {
+            if (sym.IsStatic && sym.ContainingSymbol is IMethodSymbol m) {
                 qualifiedIdentifier = qualifiedIdentifier.WithParentPropertyAccessorKind(m.MethodKind);
             }
 

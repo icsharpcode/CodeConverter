@@ -135,43 +135,67 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         var declarations = new List<StatementSyntax>();
 
         foreach (var declarator in node.Declarators) {
-            var (variables, methods) = await SplitVariableDeclarationsAsync(declarator, preferExplicitType: isConst || isVBStatic);
-            var localDeclarationStatementSyntaxs = variables.Select(declAndType => SyntaxFactory.LocalDeclarationStatement(modifiers, declAndType.Decl));
             if (isVBStatic) {
-                foreach (var decl in localDeclarationStatementSyntaxs) {
-                    var variable = decl.Declaration.Variables.Single();
-                    var initializeValue = variable.Initializer?.Value;
-                    string methodName;
-                    SyntaxTokenList methodModifiers;
-
-                    MethodKind parentAccessorKind = MethodKind.Ordinary;
-                    if (_methodNode is VBSyntax.MethodBlockSyntax methodBlock) {
-                        var methodStatement = methodBlock.BlockStatement as VBSyntax.MethodStatementSyntax;
-                        methodModifiers = methodStatement.Modifiers;
-                        methodName = methodStatement.Identifier.Text;
-                    } else if (_methodNode is VBSyntax.ConstructorBlockSyntax constructorBlock) {
-                        methodModifiers = constructorBlock.BlockStatement.Modifiers;
-                        methodName = null;
-                    } else if (_methodNode is VBSyntax.AccessorBlockSyntax accessorBlock) {
-                        var propertyBlock = accessorBlock.Parent as VBSyntax.PropertyBlockSyntax;
-                        methodName = propertyBlock.PropertyStatement.Identifier.Text;
-                        parentAccessorKind = accessorBlock.IsKind(VBasic.SyntaxKind.GetAccessorBlock) ? MethodKind.PropertyGet : MethodKind.PropertySet;
-                        methodModifiers = propertyBlock.PropertyStatement.Modifiers;
-                    } else {
-                        throw new NotImplementedException(_methodNode.GetType() + " not implemented!");
-                    }
-
-                    var isVbShared = methodModifiers.Any(a => a.IsKind(VBasic.SyntaxKind.SharedKeyword));
-                    _perScopeState.HoistToTopLevel(new HoistedFieldFromVbStaticVariable(methodName, variable.Identifier.Text, parentAccessorKind, initializeValue, decl.Declaration.Type, isVbShared));
-                }
-            } else {
-                declarations.AddRange(localDeclarationStatementSyntaxs);
+                declarations.AddRange(await ConvertStaticLocalsAsync(declarator));
+                continue;
             }
+            var (variables, methods) = await SplitVariableDeclarationsAsync(declarator, preferExplicitType: isConst);
+            declarations.AddRange(variables.Select(declAndType => SyntaxFactory.LocalDeclarationStatement(modifiers, declAndType.Decl)));
             var localFunctions = methods.Cast<LocalFunctionStatementSyntax>();
             declarations.AddRange(localFunctions);
         }
 
         return SyntaxFactory.List(declarations);
+    }
+
+    /// <summary>
+    /// VB initializes a Static local once, when its declaration is first reached, holding a lock. It isn't retried if it throws.
+    /// Where that can't be told apart from initializing the field, the initializer stays on the field.
+    /// </summary>
+    private async Task<IReadOnlyCollection<StatementSyntax>> ConvertStaticLocalsAsync(VBSyntax.VariableDeclaratorSyntax declarator)
+    {
+        var method = (IMethodSymbol)_semanticModel.GetDeclaredSymbol(declarator.Names[0]).ContainingSymbol;
+        var methodName = method.IsConstructor() ? null : (method.AssociatedSymbol ?? method).Name;
+        var initializers = new List<StatementSyntax>();
+        _perScopeState.PushScope();
+        try {
+            var (declarations, methods) = await SplitVariableDeclarationsAsync(declarator, preferExplicitType: true);
+            initializers.AddRange(methods.Cast<LocalFunctionStatementSyntax>());
+            foreach (var (declaration, _, variables) in declarations) {
+                foreach (var (csVariable, vbVariable) in variables) {
+                    var name = csVariable.Identifier.Text;
+                    var value = csVariable.Initializer?.Value;
+                    if (value == null || CommonConversions.GetInitializers(declarator, vbVariable).All(_semanticModel.IsSameWheneverEvaluated)) {
+                        HoistField(name, value, declaration.Type);
+                        continue;
+                    }
+                    initializers.Add(await InitializeOnceAsync(HoistField(name, null, declaration.Type), value, vbVariable.Identifier.ValueText));
+                }
+            }
+        } finally {
+            _perScopeState.PopScope();
+        }
+        return initializers;
+
+        async Task<StatementSyntax> InitializeOnceAsync(ExpressionSyntax field, ExpressionSyntax value, string vbName)
+        {
+            var isInitialized = HoistField(GetUniqueVariableNameInScope(declarator, vbName + "_Initialized"), null, SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword)));
+            var objectType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword));
+            var lockObject = HoistField(GetUniqueVariableNameInScope(declarator, vbName + "_Lock"), SyntaxFactory.ObjectCreationExpression(objectType).WithArgumentList(SyntaxFactory.ArgumentList()), objectType);
+            var initialize = await _perScopeState.CreateBlockAsync(declarator, () => new[] { Assign(field, value) }, _semanticModel);
+            // Ahead of anything that could throw
+            initialize = initialize.WithStatements(initialize.Statements.Insert(0, Assign(isInitialized, ValidSyntaxFactory.TrueExpression)));
+            return SyntaxFactory.LockStatement(lockObject, SyntaxFactory.Block(SyntaxFactory.IfStatement(isInitialized.Negate(), initialize)));
+        }
+
+        IdentifierNameSyntax HoistField(string name, ExpressionSyntax initializer, TypeSyntax type)
+        {
+            _perScopeState.HoistToType(new HoistedFieldFromVbStaticVariable(methodName, name, method.MethodKind, initializer, type, method.IsStatic));
+            return ValidSyntaxFactory.IdentifierName(name).WithParentPropertyAccessorKind(method.MethodKind);
+        }
+
+        static StatementSyntax Assign(ExpressionSyntax left, ExpressionSyntax right) =>
+            SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, left, right));
     }
 
     public override async Task<SyntaxList<StatementSyntax>> VisitAddRemoveHandlerStatement(VBSyntax.AddRemoveHandlerStatementSyntax node)
