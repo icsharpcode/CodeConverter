@@ -1780,24 +1780,53 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitAnonymousObjectCreationExpression(CSSyntax.AnonymousObjectCreationExpressionSyntax node)
     {
+        var fields = node.Initializers.Select(i => (FieldInitializerSyntax)i.Accept(TriviaConvertingVisitor)).ToArray();
+        var commas = fields.Skip(1).Select(field => SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.CommaToken, LineBreakBefore(field)));
         return SyntaxFactory.AnonymousObjectCreationExpression(
-            SyntaxFactory.ObjectMemberInitializer(SyntaxFactory.SeparatedList(
-                node.Initializers.Select(i => (FieldInitializerSyntax)i.Accept(TriviaConvertingVisitor))
-            ))
+            SyntaxFactory.ObjectMemberInitializer(
+                SyntaxFactory.Token(SyntaxKind.WithKeyword),
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.OpenBraceToken, fields.Length > 0 ? LineBreakBefore(fields[0]) : SyntaxFactory.TriviaList()),
+                SyntaxFactory.SeparatedList(fields, commas),
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(Environment.NewLine)), SyntaxKind.CloseBraceToken, SyntaxFactory.TriviaList()))
         );
     }
 
+    /// <summary>
+    /// A C# anonymous type is read-only and compares by the values of all its properties, but a VB one compares by its Key properties
+    /// only, and by reference when it has none, so every property is a Key one, as in C#.
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/objects-and-classes/anonymous-types#key-properties
+    /// </summary>
     public override VisualBasicSyntaxNode VisitAnonymousObjectMemberDeclarator(CSSyntax.AnonymousObjectMemberDeclaratorSyntax node)
     {
+        var expression = (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor);
         if (node.NameEquals == null) {
-            return SyntaxFactory.InferredFieldInitializer((ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor));
+            return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
         }
 
-        return SyntaxFactory.NamedFieldInitializer(
-            (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor),
-            (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor)
-        );
+        if (expression is IdentifierNameSyntax or MemberAccessExpressionSyntax && expression.TryGetInferredMemberName() == node.NameEquals.Name.Identifier.ValueText) {
+            return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
+        }
+
+        return NamedKeyField(((IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor)).Identifier, expression);
     }
+
+    private static NamedFieldInitializerSyntax NamedKeyField(SyntaxToken name, ExpressionSyntax value)
+    {
+        var dotWithoutElasticTrivia = SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.DotToken, SyntaxFactory.TriviaList());
+        return SyntaxFactory.NamedFieldInitializer(KeyKeywordWithoutElasticSpace(), dotWithoutElasticTrivia, SyntaxFactory.IdentifierName(name),
+            SyntaxFactory.Token(SyntaxKind.EqualsToken), value);
+    }
+
+    /// <summary>
+    /// Roslyn's VB formatter starts a line at the dot of a named field initializer, and puts the closing brace on a line of its own, where
+    /// the trivia around them is elastic (ElasticTriviaFormattingRule). After Key a line break before the dot is a syntax error, so Key and
+    /// the dot have no elastic trivia, and the line breaks that rule would make are explicit, before Key.
+    /// </summary>
+    private static SyntaxTriviaList LineBreakBefore(FieldInitializerSyntax field) =>
+        field is NamedFieldInitializerSyntax ? SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(Environment.NewLine)) : SyntaxFactory.TriviaList(SyntaxFactory.Space);
+
+    private static SyntaxToken KeyKeywordWithoutElasticSpace() =>
+        SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.ElasticMarker), SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
 
     public override VisualBasicSyntaxNode VisitArrayCreationExpression(CSSyntax.ArrayCreationExpressionSyntax node)
     {
@@ -1922,8 +1951,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             if (body.Continuation.Body != null) {
                 foreach (var clause in ConvertQueryBody(body.Continuation.Body)) {
                     var groupKeyAccesses = clause.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-                        .Where(node => IsGroupKeyAccess(node, csGroupId));
-                    yield return clause.ReplaceNodes(groupKeyAccesses, (_, _) => SyntaxFactory.IdentifierName(newGroupKeyName));
+                        .Where(node => IsGroupKeyAccess(node, csGroupId)).ToArray();
+                    var groupKeyFields = groupKeyAccesses.Select(access => access.Parent).OfType<InferredFieldInitializerSyntax>();
+                    yield return clause.ReplaceNodes(groupKeyAccesses.Concat<SyntaxNode>(groupKeyFields), (original, _) => original is InferredFieldInitializerSyntax field
+                        ? NamedKeyField(((MemberAccessExpressionSyntax)field.Expression).Name.Identifier, SyntaxFactory.IdentifierName(newGroupKeyName))
+                        : SyntaxFactory.IdentifierName(newGroupKeyName));
                 }
             }
         }

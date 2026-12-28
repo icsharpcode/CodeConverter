@@ -623,7 +623,7 @@ End Class");
     End Function
     Public Shared Function Run() As String
         Return F(New With {
-            .X = 1
+Key .X = 1
         }, Nothing)
     End Function
 End Class");
