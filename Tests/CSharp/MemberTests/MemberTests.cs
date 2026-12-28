@@ -1881,6 +1881,12 @@ Class C
     End Sub
     Sub out_()
     End Sub
+    Function F(a As record, t As (ref As Integer, b As Integer)) As record(Of record)
+    End Function
+End Class
+Class record
+End Class
+Class record(Of T)
 End Class", @"
 internal partial interface I
 {
@@ -1914,6 +1920,45 @@ internal partial class C : I
     public void out_()
     {
     }
+    public @record<@record> F(@record a, (int @ref, int b) t)
+    {
+        return default;
+    }
+}
+
+internal partial class @record
+{
+}
+
+internal partial class @record<T>
+{
 }", incompatibleWithAutomatedCommentTesting: true);
+    }
+
+    [Fact]
+    public async Task WithEventsNamedAsAKeywordIsHandledAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Class C
+    Private WithEvents lock As New C
+    Private Event E()
+    Private Sub H() Handles lock.E ' Must be subscribed
+    End Sub
+End Class", @"
+internal partial class C
+{
+    private C @lock;
+    private event EEventHandler E;
+
+    private delegate void EEventHandler();
+
+    public C()
+    {
+        @lock = new C();
+        @lock.E += H;
+    }
+    private void H() // Must be subscribed
+    {
+    }
+}");
     }
 }

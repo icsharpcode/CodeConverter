@@ -69,14 +69,14 @@ internal class WinformsConversions
         return statementOrNull is VBSyntax.AssignmentStatementSyntax assignment &&
                _typeContext.Any() &&
                InMethodCalledInitializeComponent(assignment) &&
-               (assignment.Left is VBSyntax.MemberAccessExpressionSyntax maes && _typeContext.HandledEventsAnalysis.ShouldGeneratePropertyFor(maes.Name.Identifier.Text) 
-                || assignment.Left is VBSyntax.IdentifierNameSyntax id && _typeContext.HandledEventsAnalysis.ShouldGeneratePropertyFor(id.Identifier.Text));
+               (assignment.Left is VBSyntax.MemberAccessExpressionSyntax maes && _typeContext.HandledEventsAnalysis.ShouldGeneratePropertyFor(maes.Name.Identifier.ValueText) 
+                || assignment.Left is VBSyntax.IdentifierNameSyntax id && _typeContext.HandledEventsAnalysis.ShouldGeneratePropertyFor(id.Identifier.ValueText));
     }
 
     private static Assignment CreateNameAssignment(VBSyntax.IdentifierNameSyntax id)
     {
-        var nameAccess = ValidSyntaxFactory.MemberAccess(ValidSyntaxFactory.IdentifierName("_" + id.Identifier.Text), "Name");
-        var originalRuntimeNameToRestore = SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(id.Identifier.Text));
+        var nameAccess = ValidSyntaxFactory.MemberAccess(ValidSyntaxFactory.IdentifierName("_" + id.Identifier.ValueText), "Name");
+        var originalRuntimeNameToRestore = SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(id.Identifier.ValueText));
         return new Assignment(nameAccess, SyntaxKind.SimpleAssignmentExpression, originalRuntimeNameToRestore, true);
     }
 
@@ -88,8 +88,8 @@ internal class WinformsConversions
     /// </summary>
     private static Assignment CreatePropertyAssignment(VBSyntax.IdentifierNameSyntax id)
     {
-        var lhs = ValidSyntaxFactory.IdentifierName(id.Identifier.Text);
-        var rhs = ValidSyntaxFactory.IdentifierName("_" + id.Identifier.Text);
+        var lhs = ValidSyntaxFactory.IdentifierName(id.Identifier.ValueText);
+        var rhs = ValidSyntaxFactory.IdentifierName("_" + id.Identifier.ValueText);
         return new Assignment(lhs, SyntaxKind.SimpleAssignmentExpression, rhs, true);
     }
 
@@ -102,9 +102,9 @@ internal class WinformsConversions
                _typeContext.Any() &&
                InMethodCalledInitializeComponent(assignment) &&
                assignment.Left is VBSyntax.MemberAccessExpressionSyntax maes &&
-               maes.Name.Identifier.Text == "Name" &&
+               maes.Name.Identifier.ValueText == "Name" &&
                !(maes.Expression is VBSyntax.MeExpressionSyntax) &&
-               maes.Expression.LastOrDefaultDescendant<VBSyntax.IdentifierNameSyntax>()?.Identifier.Text is {} propName &&
+               maes.Expression.LastOrDefaultDescendant<VBSyntax.IdentifierNameSyntax>()?.Identifier.ValueText is {} propName &&
                _typeContext.HandledEventsAnalysis.ShouldGeneratePropertyFor(propName);
     }
 }

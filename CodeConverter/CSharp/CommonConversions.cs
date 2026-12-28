@@ -329,16 +329,16 @@ internal class CommonConversions
     private static TypeSyntax WithDeclarationNameCasing(TypeSyntax syntax, ITypeSymbol typeSymbol)
     {
         var vbType = SyntaxFactory.ParseTypeName(typeSymbol.ToDisplayString());
-        var originalNames = vbType.DescendantNodes().OfType<CSSyntax.IdentifierNameSyntax>()
-            .Select(i => i.ToString()).ToList();
+        var originalNames = GetNames(vbType).Select(i => i.ValueText).ToList();
 
-        return syntax.ReplaceNodes(syntax.DescendantNodes().OfType<CSSyntax.IdentifierNameSyntax>(), (oldNode, _) =>
-        {
-            string oldNodeStr = oldNode.ToString();
-            var originalName = originalNames.FirstOrDefault(on => string.Equals(on, oldNodeStr, StringComparison.Ordinal)) ??
-                               originalNames.FirstOrDefault(on => string.Equals(on, oldNodeStr, StringComparison.OrdinalIgnoreCase));
-            return originalName != null ? ValidSyntaxFactory.IdentifierName(originalName) : oldNode;
+        return syntax.ReplaceTokens(GetNames(syntax), (oldName, _) => {
+            var originalName = originalNames.FirstOrDefault(on => string.Equals(on, oldName.ValueText, StringComparison.Ordinal)) ??
+                               originalNames.FirstOrDefault(on => string.Equals(on, oldName.ValueText, StringComparison.OrdinalIgnoreCase));
+            return CsEscapedIdentifier(originalName ?? oldName.ValueText).WithTriviaFrom(oldName);
         });
+
+        static IEnumerable<SyntaxToken> GetNames(TypeSyntax type) =>
+            type.DescendantTokens().Where(t => t.IsKind(CSSyntaxKind.IdentifierToken));
     }
 
     public static VBSyntax.ExpressionSyntax GetInitializerToConvert(VBSyntax.AsClauseSyntax asClause, VBSyntax.EqualsValueSyntax initializer) =>
@@ -901,7 +901,7 @@ internal class CommonConversions
     {
         switch (symbol) {
             case ITypeSymbol ts:
-                var nameSyntax = (CSSyntax.NameSyntax)CsSyntaxGenerator.TypeExpression(ts);
+                var nameSyntax = (CSSyntax.NameSyntax)GetTypeSyntax(ts);
                 if (allowGlobalPrefix)
                     return nameSyntax;
                 var globalNameNode = nameSyntax.DescendantNodes()

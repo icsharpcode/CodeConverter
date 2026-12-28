@@ -88,7 +88,7 @@ internal class WriteBackPlacement
     /// A <c>With</c> block's implicit receiver counts as its <c>With</c> expression, because the converter may reuse that expression directly
     /// (<c>With b : Inc(.X)</c> becomes <c>Inc(ref b.X)</c>).
     /// A candidate is then dropped if the converted body doesn't mention it, i.e. the <c>With</c> header was evaluated into <c>withBlock</c> (<c>With arr(i)</c>).
-    /// The converter writes a parameter reference with the declared casing, escaped like any identifier (<c>@params</c>, whose token text keeps the <c>@</c>), so the names compare ordinally after the same escaping.
+    /// The converter writes a parameter reference with the declared casing, so the names compare ordinally.
     /// </summary>
     private List<IParameterSymbol> RefParametersUsedIn(VBasic.VisualBasicSyntaxNode invocation, BlockSyntax block, ISymbol enclosingSymbol)
     {
