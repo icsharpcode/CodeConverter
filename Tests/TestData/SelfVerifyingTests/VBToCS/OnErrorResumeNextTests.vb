@@ -56,6 +56,39 @@ Public Class OnErrorResumeNextTests
         Assert.Equal("eval if, in if body, after if", Logged())
     End Sub
 
+    Private Function ForLoopToTheLastValue(last As Byte) As Integer
+        On Error Resume Next
+        Dim n = 0
+        For b As Byte = 254 To 255
+            If b = 0 Then Exit For ' Would be reached if the step wrapped
+            n += b
+        Next
+        For b As Byte = 254 To last
+            If b = 0 Then Exit For
+            n += b
+        Next
+        Return n
+    End Function
+
+    <Fact>
+    Sub ForLoopSteppingPastTheLastValueResumesAfterTheLoop()
+        Assert.Equal(2 * 509, ForLoopToTheLastValue(255))
+    End Sub
+
+    Private Function ForLoopToAString() As Integer
+        On Error Resume Next
+        Dim n = 0
+        For i As Integer = 1 To "&H3"
+            n += i
+        Next
+        Return n
+    End Function
+
+    <Fact>
+    Sub ForLoopLimitCanBeAString()
+        Assert.Equal(6, ForLoopToAString())
+    End Sub
+
     Private Sub ElseIfCondition()
         On Error Resume Next
         If Ok("if", 0) = 1 Then

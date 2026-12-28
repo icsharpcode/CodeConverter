@@ -492,6 +492,8 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         if (isShift) {
             typeConvertedRhs = CommonConversions.TypeConversionAnalyzer.MaskShiftCountIfNeeded(shiftedType, node.Right, typeConvertedRhs);
         }
+        // C#'s <<= checks its cast back to a small integer type, whereas VB's never throws
+        var isWrappingShift = node.IsKind(VBasic.SyntaxKind.LeftShiftAssignmentStatement) && SmallIntegerOperatorPromotion.GetShiftCountMaskOrNull(shiftedType) != null;
 
         // Split out compound operator if type conversion needed on result
         if (TypeConversionAnalyzer.GetNonCompoundOrNull(kind) is {} nonCompound) {
@@ -505,9 +507,13 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                 ? CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Left, lhs, forceTargetType: shiftedType)
                 : GetOperatorLeftOperand(node, lhs, lhsTypeInfo.Type, nonCompoundResultType);
             // The simplifier removes these parentheses where the right side doesn't need them, e.g. unlike a conditional
-            var nonCompoundRhs = SyntaxFactory.BinaryExpression(nonCompound, nonCompoundLhs, typeConvertedRhs.AddParens());
+            ExpressionSyntax nonCompoundRhs = SyntaxFactory.BinaryExpression(nonCompound, nonCompoundLhs, typeConvertedRhs.AddParens());
+            if (isWrappingShift) {
+                nonCompoundRhs = CommonConversions.TypeConversionAnalyzer.CreateWrappingCast(nonCompoundRhs.AddParens(), nonCompoundResultType, node.Right);
+                csNonCompoundResultType = nonCompoundResultType;
+            }
             var typeConvertedNonCompoundRhs = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Right, nonCompoundRhs, forceSourceType: csNonCompoundResultType, forceTargetType: lhsTypeInfo.Type);
-            if (nonCompoundRhs != typeConvertedNonCompoundRhs || readsAndSetsDifferently) {
+            if (nonCompoundRhs != typeConvertedNonCompoundRhs || readsAndSetsDifferently || isWrappingShift) {
                 kind = SyntaxKind.SimpleAssignmentExpression;
                 typeConvertedRhs = typeConvertedNonCompoundRhs;
             }
@@ -553,7 +559,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                && FitsIn(System.Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture), underlyingType.SpecialType);
     }
 
-    private static bool FitsIn(decimal value, SpecialType integralType) => integralType switch {
+    internal static bool FitsIn(decimal value, SpecialType integralType) => integralType switch {
         SpecialType.System_Byte => value is >= byte.MinValue and <= byte.MaxValue,
         SpecialType.System_SByte => value is >= sbyte.MinValue and <= sbyte.MaxValue,
         SpecialType.System_Int16 => value is >= short.MinValue and <= short.MaxValue,

@@ -28,4 +28,7 @@
       <LastGenOutput>Application.Designer.cs</LastGenOutput>
     </None>
   </ItemGroup>
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
 </Project>

@@ -69,6 +69,32 @@ public class ProjectFileTextEditorTests
         Assert.Contains("<DocumentationFile />", convertedProjFile);
     }
 
+    [Fact]
+    public void IntegerOverflowIsCheckedUnlessVisualBasicChecksAreRemoved()
+    {
+        var convertedProjFile = new VBToCSConversion().PostTransformProjectFile(@"<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <PropertyGroup Condition=""'$(Configuration)' == 'Release'"">
+    <RemoveIntegerChecks>true</RemoveIntegerChecks>
+  </PropertyGroup>
+</Project>");
+
+        Assert.EndsWith(Utils.HomogenizeEol(@"
+  </PropertyGroup>
+  <PropertyGroup Condition=""'$(Configuration)' == 'Release'"">
+    <RemoveIntegerChecks>true</RemoveIntegerChecks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition=""'$(RemoveIntegerChecks)' != 'true'"">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+</Project>"),
+            Utils.HomogenizeEol(convertedProjFile));
+        Assert.DoesNotContain("<CheckForOverflowUnderflow>false", convertedProjFile); // VB ignores it
+    }
+
     private static string WithUpdatedDefaultItemExcludes(string inputProjFile, string extensionNotToExclude, string extensionToExclude)
     {
         var xmlDoc = XDocument.Parse(inputProjFile);

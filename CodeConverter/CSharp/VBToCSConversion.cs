@@ -67,6 +67,7 @@ public class VBToCSConversion : ILanguageConversion
         ProjectFileTextEditor.WithUpdatedDefaultItemExcludes(xmlDoc, xmlNs, "cs", "vb");
         AddVisualBasicReference(xmlDoc, xmlNs);
         AddLangVersion(xmlDoc, xmlNs);
+        AddIntegerOverflowChecks(xmlDoc, xmlNs);
         AddApplicationDefinition(xmlDoc, xmlNs);
 
         var propertyGroups = xmlDoc.Descendants(xmlNs + "PropertyGroup");
@@ -113,6 +114,22 @@ public class VBToCSConversion : ILanguageConversion
         var firstPropertyGroup = xmlDoc.Descendants(xmlNs + "PropertyGroup").FirstOrDefault();
         langVersion = new XElement(xmlNs + "LangVersion", _vbToCsProjectContentsConverter.LanguageVersion);
         firstPropertyGroup?.Add(langVersion);
+    }
+
+    /// <summary>
+    /// VB checks for integer overflow unless RemoveIntegerChecks is true, C# only does if CheckForOverflowUnderflow is
+    /// </summary>
+    /// <remarks>
+    /// RemoveIntegerChecks may depend on the configuration, another property or an imported file, so MSBuild evaluates it, after everything else in the project.
+    /// VB ignores CheckForOverflowUnderflow, so any in the project is dropped.
+    /// https://learn.microsoft.com/dotnet/visual-basic/reference/command-line-compiler/removeintchecks
+    /// </remarks>
+    private static void AddIntegerOverflowChecks(XDocument xmlDoc, XNamespace xmlNs)
+    {
+        var checksName = xmlNs + "CheckForOverflowUnderflow";
+        xmlDoc.Descendants(checksName).Remove();
+        xmlDoc.Root.Add(new XElement(xmlNs + "PropertyGroup",
+            new XElement(checksName, new XAttribute("Condition", "'$(RemoveIntegerChecks)' != 'true'"), "true")));
     }
 
     private static void TweakDefineConstants(XElement propertyGroup, XNamespace xmlNs)

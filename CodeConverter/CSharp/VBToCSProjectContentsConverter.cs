@@ -48,7 +48,7 @@ internal class VBToCSProjectContentsConverter : IProjectContentsConverter
     {
         _projectBeforeRenames = project;
         project = await ClashingMemberRenamer.RenameClashingSymbolsAsync(project, _cancellationToken);
-        var cSharpCompilationOptions = CSharpCompiler.CreateCompilationOptions();
+        var cSharpCompilationOptions = CSharpCompiler.CreateCompilationOptions().WithOverflowChecks(project.CompilationOptions.CheckOverflow);
         _convertedCsProject = project.ToProjectFromAnyOptions(cSharpCompilationOptions, CSharpCompiler.ParseOptions);
         _csharpReferenceProject = await project.CreateReferenceOnlyProjectFromAnyOptionsAsync(cSharpCompilationOptions, CSharpCompiler.ParseOptions, _cancellationToken);
         _csharpViewOfVbSymbols = (CSharpCompilation)await _csharpReferenceProject.GetCompilationAsync(_cancellationToken);

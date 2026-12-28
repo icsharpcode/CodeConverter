@@ -40,4 +40,7 @@
       <DependentUpon>RootResources.resx</DependentUpon>
     </Compile>
   </ItemGroup>
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
 </Project>

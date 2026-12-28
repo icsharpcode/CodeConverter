@@ -62,11 +62,11 @@ internal partial class TestClass
     }
     private void TestMethod(byte b1, byte b2, ushort us, sbyte sb)
     {
-        int i1 = (byte)~b1;
-        TakeInteger((byte)~b1);
-        string s1 = ""x"" + (byte)~b1;
-        long l1 = (byte)(b1 << 3);
-        int i2 = (ushort)~us;
+        int i1 = unchecked((byte)~b1);
+        TakeInteger(unchecked((byte)~b1));
+        string s1 = ""x"" + unchecked((byte)~b1);
+        long l1 = unchecked((byte)(b1 << 3));
+        int i2 = unchecked((ushort)~us);
         int i3 = (byte)(b1 + b2);
         int i4 = b1 & b2;
         TakeInteger(b1 | b2);
@@ -124,13 +124,13 @@ internal partial class TestClass
     {
         byte f1() => (byte)(b1 & b2);
         byte f2() => (byte)(b1 + b2);
-        byte f3() => (byte)~b1;
+        byte f3() => unchecked((byte)~b1);
     }
 }");
     }
 
     [Fact]
-    public async Task OnlyOutermostOfChainedOperatorsIsCastAsync()
+    public async Task EachOperatorThatMayLeaveTheRangeIsCastAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Class TestClass
     Private Sub TestMethod(b1 As Byte, b2 As Byte, s1 As Short)
@@ -143,6 +143,8 @@ internal partial class TestClass
         Dim g = (Not b1) > b2
         Dim h = (b1 + b2) \ b2
         Dim i = (b1 And b2) >> 1
+        Dim j = Not b1 And Not b2 ' Only one side needs to be in range
+        Dim k = CUShort(b1) << 8 Or b2
     End Sub
 End Class", @"
 internal partial class TestClass
@@ -152,12 +154,14 @@ internal partial class TestClass
         byte a = (byte)(b1 & b2 & b2);
         byte b = (byte)((b1 | b2) ^ b2);
         byte c = (byte)(~b1 & b2);
-        short d = (short)(-(s1 + s1) * s1);
+        short d = (short)((short)-(short)(s1 + s1) * s1);
         bool e = (b1 & b2) == b1;
         bool f = (b1 & b2) != 0;
-        bool g = (byte)~b1 > b2;
+        bool g = unchecked((byte)~b1) > b2;
         byte h = (byte)((byte)(b1 + b2) / b2);
         byte i = (byte)((b1 & b2) >> 1);
+        byte j = (byte)(unchecked((byte)~b1) & ~b2); // Only one side needs to be in range
+        ushort k = (ushort)(b1 << 8 | b2);
     }
 }");
     }
@@ -231,8 +235,8 @@ internal partial class TestClass
         var a = (byte?)(nb & nb);
         var b = (byte?)(nb | b1);
         var c = (short?)-ns;
-        var d = (short?)(ns << 1);
-        var e = (byte?)~nb;
+        var d = unchecked((short?)(ns << 1));
+        var e = unchecked((byte?)~nb);
         int? f = nb & b1;
     }
 }");
@@ -256,7 +260,7 @@ internal partial class TestClass
 {
     private void TestMethod(byte b1, byte b2, short s1, long l, int i)
     {
-        b1 <<= 1;
+        b1 = unchecked((byte)(b1 << 1));
         s1 >>= 2;
         l <<= i;
         i >>= 3;
@@ -292,19 +296,19 @@ internal partial class TestClass
 {
     private void TestMethod(byte b1, sbyte sb, short s1, ushort us, int i, long l, byte? nb, int n, int? nn)
     {
-        byte a = (byte)(b1 << (n & 7));
+        byte a = unchecked((byte)(b1 << (n & 7)));
         sbyte b = (sbyte)(sb >> (n & 7));
-        short c = (short)(s1 << (n & 15));
+        short c = unchecked((short)(s1 << (n & 15)));
         ushort d = (ushort)(us >> (n & 15));
-        byte e = (byte)(b1 << 1);
+        byte e = unchecked((byte)(b1 << 1));
         byte f = (byte)(b1 >> 7);
-        byte g = (byte)(b1 << 7);
-        short h = (short)(s1 << 15);
+        byte g = unchecked((byte)(b1 << 7));
+        short h = unchecked((short)(s1 << 15));
         int j = i << n;
         long k = l >> n;
-        var m = (byte?)(nb << (n & 7));
-        var o = (byte?)(b1 << (nn & 7));
-        b1 <<= n & 7;
+        var m = unchecked((byte?)(nb << (n & 7)));
+        var o = unchecked((byte?)(b1 << (nn & 7)));
+        b1 = unchecked((byte)(b1 << (n & 7)));
         us >>= 1;
     }
 }");
@@ -332,7 +336,7 @@ internal partial class TestClass
 {
     private void TestMethod(byte b1, byte b2, short s1, short s2, sbyte sb, ushort us)
     {
-        byte a = (byte)~b1;
+        byte a = unchecked((byte)~b1);
         byte b = (byte)(b1 ^ b2);
         short c = (short)(s1 | s2);
         short d = (short)(s1 & s2);
@@ -340,7 +344,7 @@ internal partial class TestClass
         short f = (short)~s1;
         sbyte g = (sbyte)(sb & sb);
         sbyte h = (sbyte)-sb;
-        ushort i = (ushort)~us;
+        ushort i = unchecked((ushort)~us);
         ushort j = (ushort)(us | us);
         byte k = (byte)+b1;
     }
@@ -482,13 +486,13 @@ internal partial class TestClass
         long f = ~sb;
         byte g = (byte)(s1 & s2);
         sbyte h = (sbyte)(b1 & b2);
-        byte i = (byte)~us;
-        int j = (byte)~b1;
+        byte i = (byte)unchecked((ushort)~us);
+        int j = unchecked((byte)~b1);
         short k = (short)(b1 & b2);
         int m = b1 % b2;
         int n = (sbyte)(sb / sb);
         int o = +b1;
-        double p = (byte)~b1;
+        double p = unchecked((byte)~b1);
         Func<short> q = () => (short)(b1 & b2);
     }
 }");
@@ -512,11 +516,11 @@ internal partial class TestClass
     private const byte Nine = 9;
     private void TestMethod(byte b1, int n)
     {
-        byte a = (byte)(b1 << 1);
-        byte b = (byte)(b1 << 1);
-        byte c = (byte)(b1 << (n & 3));
-        byte d = (byte)(b1 << (3 & n));
-        byte e = (byte)(b1 << (n & 8 & 7));
+        byte a = unchecked((byte)(b1 << 1));
+        byte b = unchecked((byte)(b1 << 1));
+        byte c = unchecked((byte)(b1 << (n & 3)));
+        byte d = unchecked((byte)(b1 << (3 & n)));
+        byte e = unchecked((byte)(b1 << (n & 8 & 7)));
     }
 }");
     }
@@ -546,10 +550,10 @@ internal partial class TestClass
 {
     private void TestMethod(E en, int n, short s, byte b1)
     {
-        byte q = (byte)((byte)en << (n & 7));
-        en = (E)((byte)en << 1);
+        byte q = unchecked((byte)((byte)en << (n & 7)));
+        en = (E)unchecked((byte)((byte)en << 1));
         en = (E)((byte)en >> (n & 7));
-        s += (short)(s << 1);
+        s += unchecked((short)(s << 1));
         b1 += (byte)(b1 + b1);
     }
 }");
@@ -573,11 +577,11 @@ internal partial class TestClass
     private void TestMethod(byte b1, byte b2, byte? nb1, byte? nb2, sbyte sb)
     {
         int a = nb1 & nb2 ?? 0;
-        int b = (byte?)~nb1 ?? 0;
+        int b = unchecked((byte?)~nb1) ?? 0;
         string c = $""{b1 & b2}"";
         string d = $""{b1 & b2,5}"";
         string e = $""{(sbyte)(sb & sb):X}"";
-        string f = $""{(byte)~b1}"";
+        string f = $""{unchecked((byte)~b1)}"";
     }
 }");
     }
@@ -632,11 +636,11 @@ internal partial class TestClass
         set_Q(1, (byte)(get_Q(1) + b));
         set_Q(1, (byte)(get_Q(1) - b));
         set_Q(1, (byte)(get_Q(1) / b));
-        set_Q(1, (byte)(get_Q(1) << (n & 7)));
+        set_Q(1, unchecked((byte)(get_Q(1) << (n & 7))));
         set_Q(1, (byte)(get_Q(1) >> 1));
         set_Q(1, (byte)(get_Q(1) & b));
         set_R(1, (short)(get_R(1) + s));
-        set_R(1, (short)(get_R(1) << 1));
+        set_R(1, unchecked((short)(get_R(1) << 1)));
     }
 }");
     }
@@ -669,7 +673,7 @@ internal partial class TestClass
         byte i2 = (byte)(CB1 << 2 | b);
         ushort i3 = 1;
         byte i4 = unchecked((byte)~(CB1 << 2));
-        ushort i5 = unchecked((ushort)~(ushort)~1);
+        ushort i5 = unchecked((ushort)~unchecked((ushort)~1));
     }
 }");
     }
@@ -700,10 +704,10 @@ internal partial class TestClass
 {
     private void TestMethod(byte b1, byte b2, byte? nb)
     {
-        byte a = (byte)(nb + nb);
+        byte a = (byte)(byte?)(nb + nb);
         EB b = (EB)(b1 & b2);
-        EB c = (EB)~b1;
-        DayOfWeek d = (DayOfWeek)(byte)~b1;
+        EB c = (EB)unchecked((byte)~b1);
+        DayOfWeek d = (DayOfWeek)unchecked((byte)~b1);
         byte? e = (byte)(b1 & b2);
     }
 }");
@@ -823,8 +827,8 @@ internal partial class TestClass
 {
     private void TestMethod(bool bo, double d, float f, decimal m, string s, double? nd, int n)
     {
-        bo = Conversions.ToBoolean(Conversions.ToShort(bo) << 1);
-        bo = Conversions.ToBoolean(Conversions.ToShort(bo) << (n & 15));
+        bo = Conversions.ToBoolean(unchecked((short)(Conversions.ToShort(bo) << 1)));
+        bo = Conversions.ToBoolean(unchecked((short)(Conversions.ToShort(bo) << (n & 15))));
         d = Convert.ToInt64(d) << 2;
         f = Convert.ToInt64(f) >> 1;
         m = Convert.ToInt64(m) << 1;
@@ -864,13 +868,13 @@ internal partial class TestClass
     private void TestMethod(byte b1, byte b2)
     {
         ES a = (ES)(b1 | b2);
-        ES b = (ES)(byte)~b1;
+        ES b = (ES)unchecked((byte)~b1);
         switch (b1 & b2)
         {
             case 1:
                 break;
         }
-        switch ((byte)~b1)
+        switch (unchecked((byte)~b1))
         {
             case 1:
                 break;
@@ -953,9 +957,9 @@ internal partial class TestClass
 {
     private void TestMethod(byte? nb, byte b, byte b2)
     {
-        Console.WriteLine((byte?)~nb ?? 0);
-        object o1 = (byte?)(nb << 2) ?? b;
-        string s1 = ((byte?)~nb ?? b).ToString();
+        Console.WriteLine(unchecked((byte?)~nb) ?? 0);
+        object o1 = unchecked((byte?)(nb << 2)) ?? b;
+        string s1 = (unchecked((byte?)~nb) ?? b).ToString();
         object o2 = (byte?)(nb & b2) ?? 0;
         byte v = (byte?)(nb & b2) ?? 0;
         int w = nb & b2 ?? 0;
@@ -977,9 +981,34 @@ internal partial class TestClass
 {
     private void TestMethod(byte b)
     {
-        b <<= 2;
-        byte x = (byte)(b << 2);
-        byte y = (byte)(b << 2);
+        b = unchecked((byte)(b << 2));
+        byte x = unchecked((byte)(b << 2));
+        byte y = unchecked((byte)(b << 2));
+    }
+}");
+    }
+
+    [Fact]
+    public async Task OperandThatMayOverflowIsNotWithinAnUncheckedContextAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Class TestClass
+    Private Sub TestMethod(b As Byte, i As Integer, l As Long, us As UShort, s As Short)
+        Dim a = Not (b + b)
+        Dim c = CByte(l) << (i + 1)
+        s = s << (i + 1)
+        b <<= CInt(l)
+        us = CUShort(b) << 9 ' Widening can't overflow
+    End Sub
+End Class", @"
+internal partial class TestClass
+{
+    private void TestMethod(byte b, int i, long l, ushort us, short s)
+    {
+        byte a = (byte)(~(byte)(b + b) & 255);
+        byte c = (byte)((byte)l << (i + 1 & 7) & 255);
+        s = (short)(s << (i + 1 & 15) << 16 >> 16);
+        b = (byte)(b << ((int)l & 7) & 255);
+        us = unchecked((ushort)(b << 9)); // Widening can't overflow
     }
 }");
     }

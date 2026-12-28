@@ -47,10 +47,31 @@ internal class TypeConversionAnalyzer
     public ExpressionSyntax CastPromotedOperatorResultIfNeeded(VBSyntax.ExpressionSyntax vbNode, ExpressionSyntax csNode)
     {
         if (!_smallIntegerOperatorPromotion.NeedsCastToVbType(vbNode)) return csNode;
-        var cast = CreateCast(csNode, _smallIntegerOperatorPromotion.GetPromotedTypeOrNull(vbNode));
-        return _smallIntegerOperatorPromotion.NeedsOwnUncheckedContext(vbNode)
-            ? SyntaxFactory.CheckedExpression(SyntaxKind.UncheckedExpression, cast)
-            : cast;
+        var vbType = _smallIntegerOperatorPromotion.GetPromotedTypeOrNull(vbNode);
+        return _smallIntegerOperatorPromotion.MayWrap(vbNode) ? CreateWrappingCast(csNode, vbType, vbNode) : CreateCast(csNode, vbType);
+    }
+
+    /// <summary>
+    /// Casts an int to a small integer type without throwing, even though the output is checked for overflow
+    /// </summary>
+    /// <remarks>
+    /// An unchecked context would also hide an overflow within the operands, which VB throws for (unless the build configuration removes the checks).
+    /// So where there may be one, the bits that don't fit are dropped before casting instead.
+    /// </remarks>
+    /// <param name="vbOperands">The expression the operands are in</param>
+    public ExpressionSyntax CreateWrappingCast(ExpressionSyntax csInt, ITypeSymbol smallType, VBSyntax.ExpressionSyntax vbOperands)
+    {
+        if (!_smallIntegerOperatorPromotion.MayOverflowWithin(vbOperands)) {
+            return SyntaxFactory.CheckedExpression(SyntaxKind.UncheckedExpression, CreateCast(csInt, smallType));
+        }
+        var bits = SmallIntegerOperatorPromotion.GetShiftCountMaskOrNull(smallType).Value + 1;
+        var isSigned = SmallIntegerOperatorPromotion.GetUnderlyingNumericType(smallType).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16;
+        ExpressionSyntax Apply(SyntaxKind kind, ExpressionSyntax left, int right) =>
+            SyntaxFactory.BinaryExpression(kind, left.AddParens(), LiteralConversions.GetLiteralExpression(right));
+        var inRange = isSigned
+            ? Apply(SyntaxKind.RightShiftExpression, Apply(SyntaxKind.LeftShiftExpression, csInt, 32 - bits), 32 - bits)
+            : Apply(SyntaxKind.BitwiseAndExpression, csInt, (1 << bits) - 1);
+        return CreateCast(inRange.AddParens(), smallType);
     }
 
     /// <inheritdoc cref="SmallIntegerOperatorPromotion.GetVbShiftedType"/>

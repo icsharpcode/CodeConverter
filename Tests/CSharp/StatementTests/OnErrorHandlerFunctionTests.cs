@@ -214,10 +214,21 @@ internal partial class TestClass
                     goto retry;
             }
         }
-        bool LoopCondition() { retry2: try { return items.Count > tries; } catch { if (FailedRetries()) goto retry2; return true; } }
+        bool LoopCondition() { retry3: try { return items.Count > tries; } catch { if (FailedRetries()) goto retry3; return true; } }
 
         while (LoopCondition())
-            tries += 1;
+        {
+        retry2:
+            try
+            {
+                tries += 1;
+            }
+            catch
+            {
+                if (FailedRetries())
+                    goto retry2;
+            }
+        }
         return;
     }
 }", incompatibleWithAutomatedCommentTesting: true);

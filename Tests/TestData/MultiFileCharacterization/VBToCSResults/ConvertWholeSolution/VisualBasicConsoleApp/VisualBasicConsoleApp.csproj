@@ -10,4 +10,7 @@
     <Reference Include="Microsoft.VisualBasic" />
     <ProjectReference Include="..\ConsoleApp2\CSharpConsoleApp.csproj" />
   </ItemGroup>
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
 </Project>
