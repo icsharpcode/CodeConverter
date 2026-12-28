@@ -68,18 +68,13 @@ internal sealed class ResumePoints
             VBSyntax.SingleLineIfStatementSyntax singleLine => CanThrow(singleLine.Condition) ? ResumePointKind.If : ResumePointKind.None,
             VBSyntax.WhileBlockSyntax whileBlock => CanThrow(whileBlock.WhileStatement.Condition) ? ResumePointKind.TopTestedLoop : ResumePointKind.None,
             VBSyntax.DoLoopBlockSyntax doLoop => KindOfDoLoop(doLoop),
-            VBSyntax.ForBlockSyntax forBlock => ThrowAnalysis.CanThrow(forBlock.ForStatement, _semanticModel) || GuardsStep(forBlock.ForStatement) ? ResumePointKind.Block : ResumePointKind.None,
+            VBSyntax.ForBlockSyntax forBlock => ThrowAnalysis.CanThrow(forBlock.ForStatement, _semanticModel) ? ResumePointKind.Block : ResumePointKind.None,
             VBSyntax.ForEachBlockSyntax or VBSyntax.UsingBlockSyntax or VBSyntax.SyncLockBlockSyntax => ResumePointKind.Block,
             VBSyntax.SelectBlockSyntax select => KindOfSelect(select),
             VBSyntax.WithBlockSyntax with => CanThrow(with.WithStatement.Expression) ? ResumePointKind.Block : ResumePointKind.None,
             _ => ThrowAnalysis.CanThrow(statement, _semanticModel) ? ResumePointKind.Statement : ResumePointKind.None
         };
     }
-
-    /// <summary>
-    /// Only where errors are ignored: a handler function can't guard both a loop and its body, so a loop that may well exit before its last value would get the fallback.
-    /// </summary>
-    private bool GuardsStep(VBSyntax.ForStatementSyntax header) => !_model.Handlers.Any() && ThrowAnalysis.StepsOutOfRange(header, _semanticModel);
 
     /// <summary>The conditions of an <c>If</c> and its <c>ElseIf</c>s in order, which is the order of the conditions in the converted <c>if</c>/<c>else if</c> chain.</summary>
     public static IEnumerable<VBSyntax.ExpressionSyntax> Conditions(VBSyntax.MultiLineIfBlockSyntax block) =>

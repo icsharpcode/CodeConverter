@@ -535,7 +535,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                && FitsIn(System.Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture), underlyingType.SpecialType);
     }
 
-    internal static bool FitsIn(decimal value, SpecialType integralType) => integralType switch {
+    private static bool FitsIn(decimal value, SpecialType integralType) => integralType switch {
         SpecialType.System_Byte => value is >= byte.MinValue and <= byte.MaxValue,
         SpecialType.System_SByte => value is >= sbyte.MinValue and <= sbyte.MaxValue,
         SpecialType.System_Int16 => value is >= short.MinValue and <= short.MaxValue,

@@ -1,4 +1,3 @@
-using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using Microsoft.CodeAnalysis.Operations;
 namespace ICSharpCode.CodeConverter.CSharp.OnError;
 
@@ -8,6 +7,7 @@ namespace ICSharpCode.CodeConverter.CSharp.OnError;
 /// </summary>
 /// <remarks>
 /// Only exits, jumps, labels, lambdas (creating one runs none of its body) and copies of constants, locals and parameters without a conversion are treated as safe.
+/// Integer <c>+</c>, <c>-</c> and <c>*</c> of locals and constants of the one type count as safe too, assigned or compound assigned: they can overflow, but too rarely to be worth guarding every sum.
 /// Conditions and loop bounds are safe when they only compare or combine constants, locals and parameters of primitive types.
 /// </remarks>
 internal static class ThrowAnalysis
@@ -17,7 +17,9 @@ internal static class ThrowAnalysis
             VBSyntax.ContinueStatementSyntax or VBSyntax.StopOrEndStatementSyntax => false,
         VBSyntax.ReturnStatementSyntax r => r.Expression != null && !IsSafeValue(r.Expression, semanticModel),
         VBSyntax.AssignmentStatementSyntax a when a.IsKind(VBasic.SyntaxKind.SimpleAssignmentStatement) =>
-            !IsLocal(a.Left, semanticModel) || !IsSafeValue(a.Right, semanticModel),
+            !IsLocal(a.Left, semanticModel) || !IsSafeValue(a.Right, semanticModel) && !IsSafeIntegerArithmetic(a.Right, LocalType(a.Left, semanticModel), semanticModel),
+        VBSyntax.AssignmentStatementSyntax a when a.Kind() is VBasic.SyntaxKind.AddAssignmentStatement or VBasic.SyntaxKind.SubtractAssignmentStatement or VBasic.SyntaxKind.MultiplyAssignmentStatement =>
+            !IsLocal(a.Left, semanticModel) || !IsSafeIntegerOperand(a.Right, LocalType(a.Left, semanticModel), semanticModel),
         VBSyntax.LocalDeclarationStatementSyntax d => d.Declarators.Any(v => CanThrow(v, semanticModel)),
         _ => true
     };
@@ -71,17 +73,38 @@ internal static class ThrowAnalysis
             !semanticModel.GetConstantValue(b).HasValue && !SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(b).Type, controlType));
     }
 
+    private static readonly HashSet<VBasic.SyntaxKind> IntegerArithmeticKinds = new() {
+        VBasic.SyntaxKind.AddExpression, VBasic.SyntaxKind.SubtractExpression, VBasic.SyntaxKind.MultiplyExpression
+    };
+
     /// <summary>
-    /// Whether stepping past a constant limit, as VB does to end a <c>For</c> loop, overflows the control variable, e.g. <c>For b As Byte = 0 To 255</c>.
+    /// <c>+</c>, <c>-</c> and <c>*</c> over integral locals, parameters and constants that are all of the one type, which is also the type assigned to, so there is no conversion.
+    /// An overflow does throw, but guarding every sum in case would swamp the output. Division, <c>\</c>, <c>Mod</c> and <c>^</c> can throw or go through helpers, and <c>Decimal</c> overflows.
     /// </summary>
-    public static bool StepsOutOfRange(VBSyntax.ForStatementSyntax header, SemanticModel semanticModel)
+    private static bool IsSafeIntegerArithmetic(VBSyntax.ExpressionSyntax expression, ITypeSymbol type, SemanticModel semanticModel) => expression switch {
+        VBSyntax.ParenthesizedExpressionSyntax p => IsSafeIntegerArithmetic(p.Expression, type, semanticModel),
+        VBSyntax.BinaryExpressionSyntax b when IntegerArithmeticKinds.Contains(VBasic.VisualBasicExtensions.Kind(b)) =>
+            IsIntegral(type) && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(b).Type, type) &&
+            IsSafeIntegerOperand(b.Left, type, semanticModel) && IsSafeIntegerOperand(b.Right, type, semanticModel),
+        _ => false
+    };
+
+    private static bool IsSafeIntegerOperand(VBSyntax.ExpressionSyntax operand, ITypeSymbol type, SemanticModel semanticModel)
     {
-        var controlType = semanticModel.GetTypeInfo(header.ToValue).ConvertedType;
-        var limit = semanticModel.GetConstantValue(header.ToValue);
-        var step = header.StepClause == null ? new Optional<object>(1) : semanticModel.GetConstantValue(header.StepClause.StepValue);
-        return controlType.IsIntegralType() && limit is { HasValue: true, Value: not string } && step is { HasValue: true, Value: not string } &&
-               !MethodBodyExecutableStatementVisitor.FitsIn(Convert.ToDecimal(limit.Value) + Convert.ToDecimal(step.Value), controlType.SpecialType);
+        if (!IsIntegral(type)) return false;
+        var typeInfo = semanticModel.GetTypeInfo(operand);
+        var isConstantOrVariable = semanticModel.GetConstantValue(operand).HasValue || semanticModel.GetSymbolInfo(operand).Symbol is ILocalSymbol or IParameterSymbol;
+        return isConstantOrVariable && SymbolEqualityComparer.Default.Equals(typeInfo.ConvertedType, type) &&
+               (semanticModel.GetConstantValue(operand).HasValue || SymbolEqualityComparer.Default.Equals(typeInfo.Type, type)) ||
+               IsSafeIntegerArithmetic(operand, type, semanticModel);
     }
+
+    private static ITypeSymbol LocalType(VBSyntax.ExpressionSyntax expression, SemanticModel semanticModel) =>
+        (semanticModel.GetSymbolInfo(expression).Symbol as ILocalSymbol)?.Type;
+
+    private static bool IsIntegral(ITypeSymbol type) =>
+        type?.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or
+            SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
 
     private static bool IsLocal(VBSyntax.ExpressionSyntax expression, SemanticModel semanticModel) =>
         semanticModel.GetSymbolInfo(expression).Symbol is ILocalSymbol;
