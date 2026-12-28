@@ -276,4 +276,29 @@ Friend Class TestClass
     End Sub
 End Class");
     }
+
+    [Fact]
+    public async Task XmlDocAttributesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class TestClass
+{
+    /// <summary>See <see cref=""System.Collections.Generic.Dictionary{TKey, TValue}""/> and <see href=""https://example.com"" langword=""x"" /></summary>
+    /// <typeparam name=""T"">My type</typeparam>
+    /// <param name=""variable"">My variable</param>
+    /// <exception cref=""System.ArgumentException"">My exception occurs on <paramref name=""variable""/></exception>
+    /// <seealso cref=""string.Substring(int, int)""/>
+    public void TestMethod<T>(T variable)
+    {
+    }
+}", @"Friend Class TestClass
+    ''' <summary>See <see cref=""System.Collections.Generic.Dictionary(Of TKey, TValue)""/> and <see href=""https://example.com"" langword=""x""/></summary>
+    ''' <typeparam name=""T"">My type</typeparam>
+    ''' <param name=""variable"">My variable</param>
+    ''' <exception cref=""System.ArgumentException"">My exception occurs on <paramref name=""variable""/></exception>
+    ''' <seealso cref=""String.Substring(Integer, Integer)""/>
+    Public Sub TestMethod(Of T)(variable As T)
+    End Sub
+End Class");
+    }
 }
