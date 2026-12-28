@@ -328,17 +328,14 @@ internal class CommonConversions
     /// </summary>
     private static TypeSyntax WithDeclarationNameCasing(TypeSyntax syntax, ITypeSymbol typeSymbol)
     {
-        var vbType = SyntaxFactory.ParseTypeName(typeSymbol.ToDisplayString());
-        var originalNames = GetNames(vbType).Select(i => i.ValueText).ToList();
+        // The rest of the generated names are placeholders, e.g. var for an anonymous type, or the whole dotted name of an unresolved type
+        var originalNames = typeSymbol.ToDisplayParts().Where(p => p.Symbol != null).Select(p => p.ToString().Trim('[', ']')).Where(CS.SyntaxFacts.IsValidIdentifier).ToList();
 
-        return syntax.ReplaceTokens(GetNames(syntax), (oldName, _) => {
+        return syntax.ReplaceTokens(syntax.DescendantTokens().Where(t => t.IsKind(CSSyntaxKind.IdentifierToken)), (oldName, _) => {
             var originalName = originalNames.FirstOrDefault(on => string.Equals(on, oldName.ValueText, StringComparison.Ordinal)) ??
                                originalNames.FirstOrDefault(on => string.Equals(on, oldName.ValueText, StringComparison.OrdinalIgnoreCase));
-            return CsEscapedIdentifier(originalName ?? oldName.ValueText).WithTriviaFrom(oldName);
+            return originalName != null ? CsEscapedIdentifier(originalName).WithTriviaFrom(oldName) : oldName;
         });
-
-        static IEnumerable<SyntaxToken> GetNames(TypeSyntax type) =>
-            type.DescendantTokens().Where(t => t.IsKind(CSSyntaxKind.IdentifierToken));
     }
 
     public static VBSyntax.ExpressionSyntax GetInitializerToConvert(VBSyntax.AsClauseSyntax asClause, VBSyntax.EqualsValueSyntax initializer) =>
