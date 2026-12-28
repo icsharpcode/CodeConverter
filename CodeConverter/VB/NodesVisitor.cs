@@ -54,6 +54,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private readonly CommonConversions _commonConversions;
     private readonly NativeIntegerOperators _nativeIntegerOperators;
     private readonly VbMemberNames _vbMemberNames;
+    private readonly InheritedParameterDefaults _inheritedParameterDefaults;
 
     private int _placeholder = 1;
     private readonly bool _outputWillBeOverflowChecked;
@@ -78,6 +79,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         _commonConversions = new CommonConversions(semanticModel, vbSyntaxGenerator, TriviaConvertingVisitor, _outputWillBeOverflowChecked);
         _nativeIntegerOperators = new NativeIntegerOperators(semanticModel, _commonConversions);
         _cSharpHelperMethodDefinition = new CSharpHelperMethodDefinition();
+        _inheritedParameterDefaults = new InheritedParameterDefaults(_commonConversions);
     }
 
     public override VisualBasicSyntaxNode DefaultVisit(SyntaxNode node)
@@ -1023,6 +1025,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         EqualsValueSyntax @default = null;
         if (node.Default != null) {
             @default = SyntaxFactory.EqualsValue((ExpressionSyntax)node.Default?.Value.Accept(TriviaConvertingVisitor));
+        } else if (_inheritedParameterDefaults.InheritedDefaultOrNull(_semanticModel.GetDeclaredSymbol(node) as IParameterSymbol) is { } inheritedDefault) {
+            @default = SyntaxFactory.EqualsValue(inheritedDefault);
         }
         AttributeListSyntax[] newAttributes;
         // VB marks an extension method with <Extension> on the method (see VisitMethodDeclaration), not on its first parameter

@@ -534,6 +534,96 @@ BC30603: Statement cannot appear within an interface body.");
     }
 
     [Fact]
+    public async Task ImplementingAndOverridingMembersRepeatOptionalParameterDefaultsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+public enum Mode { Fast = 1, Safe = 2, Error = 3 }
+public interface IDocument {
+    void Close(bool force = true, Mode mode = Mode.Safe, string reason = null, int? timeout = 5);
+    void Limits(decimal d = 1.5m, ulong u = ulong.MaxValue, double nan = double.NaN, Mode? nullableMode = Mode.Error);
+    int this[int i, Mode m = Mode.Fast] { get; }
+}
+public class Base {
+    public virtual void Size(double width = 1.5, Mode mode = (Mode)4) { }
+    public virtual void When([Optional, DateTimeConstant(630822816000000000)] System.DateTime d) { }
+}
+public class Document : Base, IDocument {
+    public void Close(bool force, Mode mode, string reason, int? timeout) { }
+    public void Limits(decimal d, ulong u, double nan, Mode? nullableMode) { }
+    public int this[int i, Mode m] { get { return i; } }
+    public override void Size(double width, Mode mode) { }
+    public override void When(System.DateTime d) { }
+}
+public class Sealed : Document {
+    public sealed override void Size(double width, Mode mode) { }
+}
+public class ExplicitDocument : IDocument {
+    void IDocument.Close(bool force, Mode mode, string reason, int? timeout) { }
+    void IDocument.Limits(decimal d, ulong u, double nan, Mode? nullableMode) { }
+    int IDocument.this[int i, Mode m] { get { return i; } }
+}", @"Imports System.Runtime.CompilerServices
+Imports System.Runtime.InteropServices
+
+Public Enum Mode
+    Fast = 1
+    Safe = 2
+    [Error] = 3
+End Enum
+
+Public Interface IDocument
+    Sub Close(Optional force As Boolean = True, Optional mode As Mode = Mode.Safe, Optional reason As String = Nothing, Optional timeout As Integer? = 5)
+    Sub Limits(Optional d As Decimal = 1.5D, Optional u As ULong = ULong.MaxValue, Optional nan As Double = Double.NaN, Optional nullableMode As Mode? = Mode.Error)
+    Default ReadOnly Property Item(i As Integer, Optional m As Mode = Mode.Fast) As Integer
+End Interface
+
+Public Class Base
+    Public Overridable Sub Size(Optional width As Double = 1.5, Optional mode As Mode = 4)
+    End Sub
+    Public Overridable Sub [When](
+<[Optional], DateTimeConstant(630822816000000000)> d As Date)
+    End Sub
+End Class
+
+Public Class Document
+    Inherits Base
+    Implements IDocument
+    Public Sub Close(Optional force As Boolean = True, Optional mode As Mode = Mode.Safe, Optional reason As String = Nothing, Optional timeout As Integer? = 5) Implements IDocument.Close
+    End Sub
+    Public Sub Limits(Optional d As Decimal = 1.5D, Optional u As ULong = ULong.MaxValue, Optional nan As Double = Double.NaN, Optional nullableMode As Mode? = Mode.Error) Implements IDocument.Limits
+    End Sub
+    Default Public ReadOnly Property Item(i As Integer, Optional m As Mode = Mode.Fast) As Integer Implements IDocument.Item
+        Get
+            Return i
+        End Get
+    End Property
+    Public Overrides Sub Size(Optional width As Double = 1.5R, Optional mode As Mode = 4)
+    End Sub
+    Public Overrides Sub [When](d As Date)
+    End Sub
+End Class
+
+Public Class Sealed
+    Inherits Document
+    Public NotOverridable Overrides Sub Size(Optional width As Double = 1.5R, Optional mode As Mode = 4)
+    End Sub
+End Class
+
+Public Class ExplicitDocument
+    Implements IDocument
+    Private Sub Close(Optional force As Boolean = True, Optional mode As Mode = Mode.Safe, Optional reason As String = Nothing, Optional timeout As Integer? = 5) Implements IDocument.Close
+    End Sub
+    Private Sub Limits(Optional d As Decimal = 1.5D, Optional u As ULong = ULong.MaxValue, Optional nan As Double = Double.NaN, Optional nullableMode As Mode? = Mode.Error) Implements IDocument.Limits
+    End Sub
+    Private ReadOnly Property Item(i As Integer, Optional m As Mode = Mode.Fast) As Integer Implements IDocument.Item
+        Get
+            Return i
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
     public async Task TestAbstractMethodAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
