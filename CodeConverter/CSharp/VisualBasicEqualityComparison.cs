@@ -188,13 +188,10 @@ internal class VisualBasicEqualityComparison
     public static (ExpressionSyntax csLeft, ExpressionSyntax csRight) AdjustForVbCharAndStringComparison(
         VBSyntax.BinaryExpressionSyntax node, ExpressionSyntax csLeft, TypeInfo lhsTypeInfo, ExpressionSyntax csRight, TypeInfo rhsTypeInfo)
     {
-        if (GetSingleCharacterLiteralOrNull(node.Right) is { } rightChar) return (csLeft, rightChar.WithTriviaFrom(csRight));
-        if (GetSingleCharacterLiteralOrNull(node.Left) is { } leftChar) return (leftChar.WithTriviaFrom(csLeft), csRight);
+        if (TypeConversionAnalyzer.ConvertStringToCharLiteral(node.Right, lhsTypeInfo.Type, out var rightChar)) return (csLeft, LiteralConversions.GetLiteralExpression(rightChar).WithTriviaFrom(csRight));
+        if (TypeConversionAnalyzer.ConvertStringToCharLiteral(node.Left, rhsTypeInfo.Type, out var leftChar)) return (LiteralConversions.GetLiteralExpression(leftChar).WithTriviaFrom(csLeft), csRight);
         return (VbCoerceToString(csLeft, lhsTypeInfo), VbCoerceToString(csRight, rhsTypeInfo));
     }
-
-    private static ExpressionSyntax? GetSingleCharacterLiteralOrNull(VBSyntax.ExpressionSyntax vbExpr) =>
-        vbExpr.SkipIntoParens() is VBSyntax.LiteralExpressionSyntax { Token.Value: string { Length: 1 } text } ? LiteralConversions.GetLiteralExpression(text[0]) : null;
 
     public bool TryConvertToNullOrEmptyCheck(VBSyntax.BinaryExpressionSyntax node, ExpressionSyntax lhs,
         ExpressionSyntax rhs, TypeInfo lhsTypeInfo, TypeInfo rhsTypeInfo, out CSharpSyntaxNode? visitBinaryExpression)

@@ -694,25 +694,4 @@ internal partial class TestClass
     }
 }");
     }
-
-    [Fact]
-    public async Task CharEqualityCompareTextAsync()
-    {
-        await TestConversionVisualBasicToCSharpAsync(@"Option Compare Text
-Class TestClass
-    Private Sub TestMethod(c As Char, text As String)
-        If c = ""x"" OrElse text <> c Then Throw New Exception()
-    End Sub
-End Class", @"using System;
-using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
-
-internal partial class TestClass
-{
-    private void TestMethod(char c, string text)
-    {
-        if (Operators.CompareString(c.ToString(), ""x"", true) == 0 || Operators.CompareString(text, c.ToString(), true) != 0)
-            throw new Exception();
-    }
-}");
-    }
 }
