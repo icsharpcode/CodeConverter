@@ -64,7 +64,7 @@ internal class ArgumentConverter
 
         async Task<CSSyntax.ArgumentSyntax> ConvertArg(VBSyntax.ArgumentSyntax arg, int argIndex)
         {
-            var argName = arg is VBSyntax.SimpleArgumentSyntax { IsNamed: true } namedArg ? namedArg.NameColonEquals.Name.Identifier.Text : null;
+            var argName = arg is VBSyntax.SimpleArgumentSyntax { IsNamed: true } namedArg ? namedArg.NameColonEquals.Name.Identifier.ValueText : null;
             var parameterSymbol = invocationSymbol?.GetParameters().GetArgument(argName, argIndex);
             var convertedArg = await ConvertArgForParameter(arg, parameterSymbol);
 

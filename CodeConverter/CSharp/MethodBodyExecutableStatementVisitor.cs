@@ -163,7 +163,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
             initializers.AddRange(methods.Cast<LocalFunctionStatementSyntax>());
             foreach (var (declaration, _, variables) in declarations) {
                 foreach (var (csVariable, vbVariable) in variables) {
-                    var name = csVariable.Identifier.Text;
+                    var name = csVariable.Identifier.ValueText;
                     var value = csVariable.Initializer?.Value;
                     if (value == null || CommonConversions.GetInitializers(declarator, vbVariable).All(_semanticModel.IsSameWheneverEvaluated)) {
                         HoistField(name, value, declaration.Type);
