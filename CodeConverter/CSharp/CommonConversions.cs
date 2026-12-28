@@ -202,7 +202,7 @@ internal class CommonConversions
         }
 
         var needsMethod = _typeContext.Initializers.HasInstanceConstructorsOutsideThisPart ||
-            value.DescendantNodesAndSelf().OfType<CSSyntax.IdentifierNameSyntax>().Any(id => IsConstructorParameter(member.ContainingType, id.Identifier.ValueText.TrimStart('@')));
+            value.DescendantNodesAndSelf().OfType<CSSyntax.IdentifierNameSyntax>().Any(id => IsConstructorParameter(member.ContainingType, id.Identifier.ValueText));
         value = await WithHoistedNodesInMethodAsync(vbNode, vbName, value, type, isStatic: false, needsMethod ? GetInitialValueFunctionName(member) : null);
         _typeContext.Initializers.MovedValuesInThisPart.Add(member, value.WithoutSourceMapping());
         return null;
@@ -377,8 +377,7 @@ internal class CommonConversions
 
     public static ExpressionSyntax Literal(object o, string textForUser = null, ITypeSymbol convertedType = null) => LiteralConversions.GetLiteralExpression(o, textForUser, convertedType);
 
-    /// <remarks>ValueText of an escaped identifier we've created still has its @</remarks>
-    public static SyntaxToken GetMyClassIdentifier(SyntaxToken csIdentifier) => SyntaxFactory.Identifier("MyClass" + csIdentifier.ValueText.TrimStart('@'));
+    public static SyntaxToken GetMyClassIdentifier(SyntaxToken csIdentifier) => SyntaxFactory.Identifier("MyClass" + csIdentifier.ValueText);
 
     public bool IsAccessedThroughMyClass(ISymbol symbol)
     {
@@ -483,7 +482,9 @@ internal class CommonConversions
             text = new string(text.Where(CS.SyntaxFacts.IsIdentifierPartCharacter).ToArray());
             if (!CS.SyntaxFacts.IsIdentifierStartCharacter(text[0])) text = "a" + text;
         }
-        if (SyntaxFacts.GetKeywordKind(text) != CSSyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(text) != CSSyntaxKind.None) text = "@" + text;
+        if (SyntaxFacts.GetKeywordKind(text) != CSSyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(text) != CSSyntaxKind.None) {
+            return SyntaxFactory.VerbatimIdentifier(default, text, text, default); // Text has the @, ValueText doesn't
+        }
         return SyntaxFactory.Identifier(text);
     }
 
@@ -703,7 +704,7 @@ internal class CommonConversions
     public static CSSyntax.VariableDeclaratorSyntax CreateVariableDeclarator(string variableName, ExpressionSyntax initValue)
     {
         var variableDeclaratorSyntax = SyntaxFactory.VariableDeclarator(
-            SyntaxFactory.Identifier(variableName), null,
+            CsEscapedIdentifier(variableName), null,
             initValue is not null ? SyntaxFactory.EqualsValueClause(initValue) : null);
         return variableDeclaratorSyntax;
     }
@@ -867,7 +868,7 @@ internal class CommonConversions
     public static CSSyntax.ParameterListSyntax CreateThrowawayParameterList(int paramCount)
     {
         var names = Enumerable.Range(1, paramCount).Select(i => new string('_', i));
-        return CreateParameterList(names.Select(n => SyntaxFactory.Parameter(SyntaxFactory.Identifier(n))));
+        return CreateParameterList(names.Select(n => SyntaxFactory.Parameter(CsEscapedIdentifier(n))));
     }
 
     public static CSSyntax.ParameterListSyntax CreateParameterList(IEnumerable<SyntaxNode> ps)
@@ -995,7 +996,7 @@ internal class CommonConversions
     public SemanticModelExtensions.RefConversion GetRefConversionType(VBSyntax.ArgumentSyntax node, VBSyntax.ArgumentListSyntax argList, ImmutableArray<IParameterSymbol> parameters, out string argName, out RefKind refKind)
     {
         var parameter = node.IsNamed && node is VBSyntax.SimpleArgumentSyntax sas
-            ? parameters.FirstOrDefault(p => p.Name.Equals(sas.NameColonEquals.Name.Identifier.Text, StringComparison.OrdinalIgnoreCase))
+            ? parameters.FirstOrDefault(p => p.Name.Equals(sas.NameColonEquals.Name.Identifier.ValueText, StringComparison.OrdinalIgnoreCase))
             : parameters.ElementAtOrDefault(argList.Arguments.IndexOf(node));
         if (parameter != null) {
             refKind = GetCsRefKind(parameter);

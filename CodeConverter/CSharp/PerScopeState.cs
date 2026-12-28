@@ -225,7 +225,7 @@ internal class PerScopeState
     {
         return csNode.ReplaceNodes(csNode.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>(), (_, idns) => {
             if (TryGetValue(newNames, idns, out var newName)) {
-                return idns.WithoutAnnotations(AdditionalLocalAnnotation).WithIdentifier(CS.SyntaxFactory.Identifier(newName));
+                return idns.WithoutAnnotations(AdditionalLocalAnnotation).WithIdentifier(CommonConversions.CsEscapedIdentifier(newName));
             }
             return idns;
         });

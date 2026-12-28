@@ -103,7 +103,7 @@ internal sealed class StatementGuards
         return SyntaxFactory.List(declarations.Where(d => !Declares(d, topNames.Contains) && !Declares(d, pulledNames.Contains)).Concat(DefaultInitializers.Add(inPlace)));
 
         static bool Declares(StatementSyntax statement, Func<string, bool> isName) =>
-            statement is LocalDeclarationStatementSyntax l && isName(l.Declaration.Variables[0].Identifier.ValueText.TrimStart('@'));
+            statement is LocalDeclarationStatementSyntax l && isName(l.Declaration.Variables[0].Identifier.ValueText);
 
         static StatementSyntax AssignTo(string name, StatementSyntax assignment) =>
             assignment.ReplaceNode(((AssignmentExpressionSyntax)((ExpressionStatementSyntax)assignment).Expression).Left, SyntaxFactory.IdentifierName(name));

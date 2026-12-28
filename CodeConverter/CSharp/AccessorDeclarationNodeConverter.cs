@@ -85,11 +85,11 @@ internal class AccessorDeclarationNodeConverter
             var methodDeclarationSyntaxs = new List<CSSyntax.MemberDeclarationSyntax>();
 
             if (propSymbol.GetMethod != null) {
-                methodDeclarationSyntaxs.Add(await CreateMethodDeclarationSyntaxAsync(node.ParameterList, GetMethodId(node.Identifier.Text), false));
+                methodDeclarationSyntaxs.Add(await CreateMethodDeclarationSyntaxAsync(node.ParameterList, GetMethodId(node.Identifier.ValueText), false));
             }
 
             if (propSymbol.SetMethod != null) {
-                var setMethod = await CreateMethodDeclarationSyntaxAsync(node.ParameterList, SetMethodId(node.Identifier.Text), true);
+                var setMethod = await CreateMethodDeclarationSyntaxAsync(node.ParameterList, SetMethodId(node.Identifier.ValueText), true);
                 setMethod = AddValueSetParameter(propSymbol, setMethod, rawType, hasExplicitInterfaceImplementation);
                 methodDeclarationSyntaxs.Add(setMethod);
             }
@@ -236,7 +236,7 @@ internal class AccessorDeclarationNodeConverter
         switch (node.Kind()) {
             case VBasic.SyntaxKind.GetAccessorBlock:
                 blockKind = CS.SyntaxKind.GetAccessorDeclaration;
-                potentialMethodId = GetMethodId(containingPropertyStmt.Identifier.Text);
+                potentialMethodId = GetMethodId(containingPropertyStmt.Identifier.ValueText);
 
                 if (ShouldConvertAsParameterizedProperty(containingPropertyStmt)) {
                     var method = await CreateMethodDeclarationSyntax(containingPropertyStmt.ParameterList, false);
@@ -245,7 +245,7 @@ internal class AccessorDeclarationNodeConverter
                 break;
             case VBasic.SyntaxKind.SetAccessorBlock:
                 blockKind = CS.SyntaxKind.SetAccessorDeclaration;
-                potentialMethodId = SetMethodId(containingPropertyStmt.Identifier.Text);
+                potentialMethodId = SetMethodId(containingPropertyStmt.Identifier.ValueText);
 
                 if (ShouldConvertAsParameterizedProperty(containingPropertyStmt)) {
                     var setMethod = await CreateMethodDeclarationSyntax(containingPropertyStmt.ParameterList, true);
@@ -473,7 +473,7 @@ internal class AccessorDeclarationNodeConverter
         var explicitInterfaceName = CommonConversions.GetFullyQualifiedNameSyntax(interfaceImplement.ContainingType);
         var newExplicitInterfaceSpecifier = CS.SyntaxFactory.ExplicitInterfaceSpecifier(explicitInterfaceName);
         var interfaceImplIdentifier = identifier == default
-            ? CS.SyntaxFactory.Identifier(interfaceImplement.Name)
+            ? CommonConversions.CsEscapedIdentifier(interfaceImplement.Name)
             : identifier;
 
         var declaration = declDelegate.Invoke(newExplicitInterfaceSpecifier, interfaceImplIdentifier);

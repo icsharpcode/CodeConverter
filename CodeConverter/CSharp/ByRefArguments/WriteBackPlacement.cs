@@ -67,7 +67,7 @@ internal class WriteBackPlacement
         return SyntaxFactory.InvocationExpression(localFunc.TempIdentifier, SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments)));
 
         static ParameterSyntax RefParameter(string name, TypeSyntax type) =>
-            SyntaxFactory.Parameter(SyntaxFactory.Identifier(name))
+            SyntaxFactory.Parameter(CommonConversions.CsEscapedIdentifier(name))
                 .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.RefKeyword)))
                 .WithType(type);
 
@@ -99,7 +99,7 @@ internal class WriteBackPlacement
             .Distinct<IParameterSymbol>(SymbolEqualityComparer.Default).ToList();
         if (candidates.Count == 0) return candidates;
         var namesUsed = new HashSet<string>(block.DescendantNodes().OfType<IdentifierNameSyntax>().Where(IsNotAMemberName).Select(n => n.Identifier.ValueText), StringComparer.Ordinal);
-        return candidates.Where(p => namesUsed.Contains(CommonConversions.CsEscapedIdentifier(p.Name).ValueText)).ToList();
+        return candidates.Where(p => namesUsed.Contains(p.Name)).ToList();
 
         static bool IsNotAMemberName(IdentifierNameSyntax name) =>
             name.Parent switch {

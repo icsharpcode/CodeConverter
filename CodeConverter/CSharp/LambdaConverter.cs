@@ -237,7 +237,7 @@ internal class LambdaConverter
     {
         MethodDeclarationSyntax methodDecl =
             ((MethodDeclarationSyntax)CommonConversions.CsSyntaxGenerator.MethodDeclaration(operation.Symbol))
-            .WithIdentifier(SyntaxFactory.Identifier(fieldSymbol.Name))
+            .WithIdentifier(CommonConversions.CsEscapedIdentifier(fieldSymbol.Name))
             .WithBody(block).WithExpressionBody(arrow);
 
         if (operation.Symbol.IsAsync) methodDecl = methodDecl.AddModifiers(SyntaxFactory.Token(SyntaxKind.AsyncKeyword));
@@ -256,7 +256,7 @@ internal class LambdaConverter
         LocalFunctionStatementSyntax localFunc = SyntaxFactory.LocalFunctionStatement(
             SyntaxFactory.TokenList(),
             CommonConversions.GetTypeSyntax(operation.Symbol.ReturnType),
-            SyntaxFactory.Identifier(symbolName), null, param,
+            CommonConversions.CsEscapedIdentifier(symbolName), null, param,
             SyntaxFactory.List<TypeParameterConstraintClauseSyntax>(), block, arrow,
             SyntaxFactory.Token(SyntaxKind.SemicolonToken));
 
