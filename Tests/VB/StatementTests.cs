@@ -1239,8 +1239,10 @@ End Class");
     {
         set
         {
+            // VALUE must get another name than Value
+            int VALUE = 1;
             foreach (var Value in values) total += Value;
-            total += value;
+            total += value + VALUE;
         }
     }
 }", @"Friend Class C
@@ -1248,10 +1250,12 @@ End Class");
     Private values As Integer() = New Integer(-1) {}
     Public WriteOnly Property P As Integer
         Set(value As Integer)
+            ' VALUE must get another name than Value
+            Dim lVALUE1 = 1
             For Each lValue In values
                 total += lValue
             Next
-            total += value
+            total += value + lVALUE1
         End Set
     End Property
 End Class");
