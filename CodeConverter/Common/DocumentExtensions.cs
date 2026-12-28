@@ -56,7 +56,8 @@ internal static class DocumentExtensions
         return n is VBSyntax.InvocationExpressionSyntax ies && (ies.ArgumentList?.Arguments.Any() != true || ies.Expression == null)
                || n is VBSyntax.TryCastExpressionSyntax
                // Roslyn bug: unescapes MyBase.[New](i), a property named New, to MyBase.New(i), a constructor call (BC30282)
-               || n is VBSyntax.MemberAccessExpressionSyntax { Name.Identifier: var name } && VBasic.VisualBasicExtensions.IsBracketed(name) && CaseInsensitiveComparison.Equals(name.ValueText, "New")
+               || n is VBSyntax.InvocationExpressionSyntax { Expression: VBSyntax.MemberAccessExpressionSyntax { Expression: VBSyntax.MyBaseExpressionSyntax, Name.Identifier: var name } }
+                   && VBasic.VisualBasicExtensions.IsBracketed(name) && CaseInsensitiveComparison.Equals(name.ValueText, "New")
                // Roslyn bug: Tries to simplify to "InferredFieldInitializerSyntax" which cannot be placed within an ObjectCreationExpression https://github.com/icsharpcode/CodeConverter/issues/484
                || n is VBSyntax.ObjectCreationExpressionSyntax
                || ImplicitVariableTypeBinding.WouldBindDifferentlyWithoutAsClause(n, semanticModel)

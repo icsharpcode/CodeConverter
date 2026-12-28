@@ -3179,8 +3179,12 @@ class DerivedGrid : TestGrid
     public override int this[string name] => base[name];
 }
 
+enum Status { New }
+
 class NewList
 {
+    // Status.New needs no brackets, so its type is still inferred
+    public void Reset() { var next = Status.New; }
     [IndexerName(""New"")]
     public virtual int this[int index] => index;
 }
@@ -3242,7 +3246,15 @@ Friend Class DerivedGrid
     End Property
 End Class
 
+Friend Enum Status
+    [New]
+End Enum
+
 Friend Class NewList
+    ' Status.New needs no brackets, so its type is still inferred
+    Public Sub Reset()
+        Dim [next] = Status.New
+    End Sub
     <IndexerName(""New"")>
     Default Public Overridable ReadOnly Property [New](index As Integer) As Integer
         Get
