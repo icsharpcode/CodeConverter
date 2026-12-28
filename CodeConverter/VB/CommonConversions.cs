@@ -324,6 +324,14 @@ internal class CommonConversions
 
     }
 
+    /// <summary>
+    /// The body of an async method returning Task or ValueTask returns no value, like a void method's
+    /// (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/jump-statements#the-return-statement).
+    /// </summary>
+    public static bool ReturnsNoValue(IMethodSymbol method) =>
+        method.ReturnsVoid
+        || method.IsAsync && method.ReturnType.GetFullMetadataName() is "System.Threading.Tasks.Task" or "System.Threading.Tasks.ValueTask";
+
     public bool ReturnsVoid(CSSyntax.AnonymousFunctionExpressionSyntax node) {
         var symbol = (IMethodSymbol)_semanticModel.GetSymbolInfo(node).Symbol;
         return symbol.ReturnsVoid;
