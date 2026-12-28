@@ -14,6 +14,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 * Linq query conversion drastically changed in [#1395](https://github.com/icsharpcode/CodeConverter/pull/1305). Please report any bugs - especially regressions!
 * Use an explicit array type unless every initializer item already has the element type, so user-defined conversions apply - [#1211](https://github.com/icsharpcode/CodeConverter/issues/1211)
+* Keep the sign of hex and binary literals converted to a wider type, `Dim l As Long = &HFFFFFFFF` became 4294967295 rather than -1, and convert negative Short and binary ones - [#754](https://github.com/icsharpcode/CodeConverter/issues/754)
+* Decode entities in XML literals, `<x>&lt;</x>` contained `&lt;` instead of `<` - [#961](https://github.com/icsharpcode/CodeConverter/issues/961)
+* Compare strings with VB's `Operators.CompareString` under `Option Compare Text`, so Nothing doesn't equal a string of invisible characters - [#1089](https://github.com/icsharpcode/CodeConverter/issues/1089)
+* Implement an interface explicitly when one of the property's accessors isn't public, and don't copy modifiers such as `async` onto explicit implementations - [#828](https://github.com/icsharpcode/CodeConverter/issues/828)
+* Skip virtual dispatch for `MyClass.X` and `_X` in overriding members too, and omit the private setter of an Overridable ReadOnly auto-property so that it can be overridden - [#685](https://github.com/icsharpcode/CodeConverter/issues/685)
+* Convert a fractional number to an integral type with `Convert.ToInt32(d)` etc. instead of `(int)Math.Round(d)`, so it throws on overflow as VB does, except in an expression tree - [#1082](https://github.com/icsharpcode/CodeConverter/issues/1082), [#1020](https://github.com/icsharpcode/CodeConverter/issues/1020)
+* Convert to and from the types of a user-defined CType as VB does, e.g. an enum to a type convertible from Integer - [#1212](https://github.com/icsharpcode/CodeConverter/issues/1212)
+* Convert the arguments of a lambda or `AddressOf` whose parameter types differ from its delegate type's - [#781](https://github.com/icsharpcode/CodeConverter/issues/781)
+* Remove StartupObject from converted projects where C# doesn't allow it - [#672](https://github.com/icsharpcode/CodeConverter/issues/672)
+* Remove the VB-only MyApplicationCodeGenerator from converted projects - [#666](https://github.com/icsharpcode/CodeConverter/issues/666)
+* Leave an empty DocumentationFile in a project file empty, instead of making it the output path, which failed to build (CS2021) - [#801](https://github.com/icsharpcode/CodeConverter/issues/801)
+* Convert class names, access modifiers and code-behind paths in XAML and ASP.NET markup, and keep WPF event handlers and InitializeComponent calls - [#995](https://github.com/icsharpcode/CodeConverter/issues/995), [#1088](https://github.com/icsharpcode/CodeConverter/issues/1088), [#1141](https://github.com/icsharpcode/CodeConverter/issues/1141)
+* Keep the value of a local declared without an initializer when a loop or GoTo reaches its declaration again, and don't share it with same-named locals - [#910](https://github.com/icsharpcode/CodeConverter/issues/910), [#916](https://github.com/icsharpcode/CodeConverter/issues/916)
+* Convert `CDate(Nothing)` and `DirectCast(Nothing, T)`, for a type parameter or a type such as Integer, to the default value, and throw for `CDate` of an empty `Date?` as VB does - [#668](https://github.com/icsharpcode/CodeConverter/issues/668)
+* Compare a Boolean `Case` with the `Select Case` value unless that is `True`, instead of ignoring the value, and convert a `Case` to the value's type - [#951](https://github.com/icsharpcode/CodeConverter/issues/951)
+* Move auto-property initializers that use the instance to the constructor, with the same type conversions as fields - [#281](https://github.com/icsharpcode/CodeConverter/issues/281)
+* Keep the value a constructor or initializer gives a ReadOnly auto-property by passing it `ByRef`
+* Convert `Case Is = x`, `Case Is <> x` and Date cases, and compare Char variables with Strings - [#951](https://github.com/icsharpcode/CodeConverter/issues/951), [#1368](https://github.com/icsharpcode/CodeConverter/issues/1368)
+* Initialize `Static` locals when their declaration is first reached, rather than when the object is created - [#868](https://github.com/icsharpcode/CodeConverter/issues/868)
+* Integer overflow throws in converted projects as it does in VB, unless `RemoveIntegerChecks` is set - [#777](https://github.com/icsharpcode/CodeConverter/issues/777)
+* Fix compile errors for names that are C# keywords, or are in brackets in VB, and keep the event handlers of such a `WithEvents` variable
 * Cast Byte/SByte/Short/UShort operator results back to their VB type where C#'s int promotion would be visible, and mask shift counts by the shifted type
 * Evaluate a split compound assignment's receiver, indices and operands once, in VB's order; use the late-bound Operators call wherever VB binds late; lift `^`/`^=` over Nullable
 * Convert parameter defaults, enum member values and attribute arguments to their declared type as C# constants, including Decimal and Object defaults
