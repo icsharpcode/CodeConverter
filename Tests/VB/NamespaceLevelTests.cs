@@ -276,6 +276,56 @@ BC30149: Structure 'MyType' must implement 'Function CompareTo(other As MyType) 
     }
 
     [Fact]
+    public async Task DelegateParamsParameterIsPassedAsAnArrayAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public delegate int Sum(string name, params int[] values);
+public delegate void Log(string name, params object[] values);
+public class C {
+    public event Log Logged;
+    public int Run(Sum sum, int[] arr) {
+        Logged?.Invoke(""g"", 4, ""five"");
+        Logged(""h"");
+        return sum(""a"", 1, 2) + sum(""b"", arr) + sum(""c"") + sum.Invoke(""d"", 3) + sum(""e"", null) + sum(name: ""f"", values: arr) + sum?.Invoke(""i"", 6, 7) ?? 0;
+    }
+}",
+            @"Public Delegate Function Sum(name As String, values As Integer()) As Integer
+Public Delegate Sub Log(name As String, values As Object())
+
+Public Class C
+    Public Event Logged As Log
+    Public Function Run(sum As Sum, arr As Integer()) As Integer
+        RaiseEvent Logged(""g"", New Object() {4, ""five""})
+        RaiseEvent Logged(""h"", New Object() {})
+        Return If(sum(""a"", New Integer() {1, 2}) + sum(""b"", arr) + sum(""c"", New Integer() {}) + sum.Invoke(""d"", New Integer() {3}) + sum(""e"", Nothing) + sum(name:=""f"", values:=arr) + sum?.Invoke(""i"", New Integer() {6, 7}), 0)
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task DelegateParamsArgumentsInEdgeFormsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public delegate int Sum(string name, params int[] values);
+public delegate void Named(int a, string b, params int[] c);
+public class C {
+    public int Run(Sum sum, Named named) {
+        named(b: ""x"", a: 1);
+        return sum(""a"", new[] { 1, 2 }) + sum(""b"", new int[] { }) + sum(""c"", (1), 2) + sum(""d"", (3));
+    }
+}",
+            @"Public Delegate Function Sum(name As String, values As Integer()) As Integer
+Public Delegate Sub Named(a As Integer, b As String, c As Integer())
+
+Public Class C
+    Public Function Run(sum As Sum, named As Named) As Integer
+        named(b:=""x"", a:=1, c:=New Integer() {})
+        Return sum(""a"", {1, 2}) + sum(""b"", New Integer() {}) + sum(""c"", New Integer() {1, 2}) + sum(""d"", New Integer() {3})
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task GlobalImportsStatementAsync()
     {
         await AssertConvertedCodeResultEqualsAsync<CSToVBWithoutSimplifierConversion>(@"using MyAlias = global::System.Data.SqlClient;
