@@ -1199,6 +1199,107 @@ End Class");
     }
 
     [Fact]
+    public async Task ForLoopVariableNamedLikeTypeInItsBoundsKeepsTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"enum Month { January, December }
+class C
+{
+    int F()
+    {
+        int n = 0;
+        for (var month = Month.January; month <= Month.December; month++) n++;
+        for (Month month = Month.January; month <= Month.December; month++) n++;
+        return n;
+    }
+}", @"Friend Enum Month
+    January
+    December
+End Enum
+
+Friend Class C
+    Private Function F() As Integer
+        Dim n = 0
+        For month As Month = Month.January To Month.December
+            n += 1
+        Next
+        For month As Month = Month.January To Month.December
+            n += 1
+        Next
+        Return n
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ForLoopVariableReusingHoistedLocalNamedLikeTypeInItsBoundsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"enum Month { January, December }
+class C
+{
+    int F()
+    {
+        int n = 0;
+        for (var month = Month.January; month != Month.December; month++) n++;
+        for (Month month = Month.January; month <= Month.December; month++) n++;
+        return n;
+    }
+}", @"Friend Enum Month
+    January
+    December
+End Enum
+
+Friend Class C
+    Private Function F() As Integer
+        Dim n = 0
+        Dim month As Month = Month.January
+
+        While month <> Month.December
+            n += 1
+            month += 1
+        End While
+        For month = Month.January To Month.December
+            n += 1
+        Next
+        Return n
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ForLoopVariableNamedLikeTypeInItsBoundsBesideLocalOfOtherBranchKeepsTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"enum Month { January, December }
+class C
+{
+    int F(bool c)
+    {
+        int n = 0;
+        if (c) { var month = Month.January; n += (int)month; }
+        else { for (Month month = Month.January; month <= Month.December; month++) n++; }
+        return n;
+    }
+}", @"Friend Enum Month
+    January
+    December
+End Enum
+
+Friend Class C
+    Private Function F(c As Boolean) As Integer
+        Dim n = 0
+        If c Then
+            Dim month As Month = Month.January
+            n += month
+        Else
+            For month As Month = Month.January To Month.December
+                n += 1
+            Next
+        End If
+        Return n
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task LoopVariableNamedLikeNamespaceKeepsTypeAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"namespace Entity
