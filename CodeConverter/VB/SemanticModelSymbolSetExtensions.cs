@@ -6,8 +6,31 @@ internal static class SemanticModelSymbolSetExtensions
 
     public static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsPerScope(this SemanticModel semanticModel, ISymbol symbol)
     {
-        return GetCsLocalSymbolsPerScope(semanticModel, symbol).Select(y => y.Distinct(SymbolEqualityComparer.IncludeNullability));
+        return GetCsLocalSymbolsPerScope(semanticModel, symbol).Select(y => y.Distinct(SymbolEqualityComparer.IncludeNullability))
+            .Concat(GetCsSymbolsClashingWithValueParameter(semanticModel, symbol));
     }
+
+    /// <remarks>
+    /// In VB the "value" parameter of a Set, AddHandler or RemoveHandler is in scope in its body like any other parameter,
+    /// so a variable there can't share its name (BC30734, BC36641), and a loop variable without "As" reuses it.
+    /// C# declares the parameter implicitly, so the variables are renamed. These sets leave out the property or event,
+    /// which can share its name with "value".
+    /// </remarks>
+    private static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsClashingWithValueParameter(SemanticModel semanticModel, ISymbol symbol)
+    {
+        var accessors = symbol switch {
+            IPropertySymbol p => new[] { p.SetMethod },
+            IEventSymbol e => new[] { e.AddMethod, e.RemoveMethod },
+            _ => Array.Empty<IMethodSymbol>()
+        };
+        var kinds = new[] { SymbolKind.Local, SymbolKind.Parameter };
+        return accessors.Where(a => a != null)
+            .SelectMany(a => DeclarationWhereNotNull<CSSyntax.AccessorDeclarationSyntax, CS.CSharpSyntaxNode>(a, GetAccessorBody).Where(x => x.SyntaxTree == semanticModel.SyntaxTree))
+            .SelectMany(GetDeepestScopes)
+            .Select(scope => semanticModel.LookupSymbols(scope.SpanStart).Where(x => x.MatchesKind(kinds)));
+    }
+
+    private static CS.CSharpSyntaxNode GetAccessorBody(CSSyntax.AccessorDeclarationSyntax accessor) => (CS.CSharpSyntaxNode)accessor.ExpressionBody ?? accessor.Body;
 
     private static IEnumerable<IEnumerable<ISymbol>> GetCsLocalSymbolsPerScope(SemanticModel semanticModel, ISymbol symbol)
     {
