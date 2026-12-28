@@ -316,7 +316,7 @@ internal class CommonConversions
                 SyntaxFactory.SingletonList<StatementSyntax>(vbThrowStatement), endBlock);
         } else {
             var stmt = GetStatementSyntax(body.Accept(_nodesVisitor),
-                expression => isSub ? SyntaxFactory.ExpressionStatement(expression) : SyntaxFactory.ReturnStatement(expression));
+                expression => isSub ? MethodBodyExecutableStatementVisitor.WrapRootExpression(expression) : SyntaxFactory.ReturnStatement(expression));
             statements = InsertRequiredDeclarations(SyntaxFactory.SingletonList(stmt), body);
         }
 
