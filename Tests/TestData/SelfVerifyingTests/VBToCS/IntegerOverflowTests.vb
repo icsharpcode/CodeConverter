@@ -76,6 +76,9 @@ Public Class IntegerOverflowTests
         Assert.Equal(CByte(144), b << 1)
         Assert.Equal(CByte(144), c << 1)
         Assert.Equal(-5536S, s << 1)
+        Assert.Equal(CByte(16), b << 1 And CByte(48))
+        Assert.Equal(CByte(48), Not b And Not CByte(7))
+        Assert.Equal(51400US, CUShort(b) << 8 Or b)
         b <<= 1
         Assert.Equal(CByte(144), b)
     End Sub

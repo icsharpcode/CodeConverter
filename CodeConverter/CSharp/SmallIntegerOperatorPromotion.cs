@@ -38,7 +38,7 @@ internal class SmallIntegerOperatorPromotion
     /// Whether the C# conversion of <paramref name="vbNode"/> is a promoted int that must be cast back to its VB type
     /// </summary>
     public bool NeedsCastToVbType(VBSyntax.ExpressionSyntax vbNode) =>
-        GetPromotedTypeOrNull(vbNode) is { } vbType &&
+        GetPromotedTypeOrNull(vbNode) is { } vbType && !IsWrappedByAnd(vbNode, vbType) &&
         !(IsResultInRange(vbNode.SkipIntoParens()) && AcceptsPromotedValue(vbNode.OutermostParenthesizedOrSelf(), vbType));
 
     /// <summary>
@@ -46,6 +46,17 @@ internal class SmallIntegerOperatorPromotion
     /// </summary>
     public bool MayWrap(VBSyntax.ExpressionSyntax vbNode) =>
         vbNode.IsKind(VBasic.SyntaxKind.NotExpression, VBasic.SyntaxKind.LeftShiftExpression) && GetPromotedTypeOrNull(vbNode) != null && !IsResultInRange(vbNode);
+
+    /// <summary>
+    /// The bits VB's Not or &lt;&lt; would drop are all cleared by an And with an unsigned value that's in range, e.g. <c>flags &amp; ~mask</c>
+    /// </summary>
+    private bool IsWrappedByAnd(VBSyntax.ExpressionSyntax vbNode, ITypeSymbol vbType)
+    {
+        var outermost = vbNode.OutermostParenthesizedOrSelf();
+        return outermost.Parent is VBSyntax.BinaryExpressionSyntax and && and.IsKind(VBasic.SyntaxKind.AndExpression) &&
+               GetPromotedTypeOrNull(and) != null && IsSameUnderlyingType(and, vbNode) && !IsSigned(vbType) && MayWrap(vbNode.SkipIntoParens()) &&
+               (and.Right == outermost || !MayWrap(and.Right.SkipIntoParens())); // If both may wrap, the left is cast
+    }
 
     /// <summary>
     /// Whether VB may throw for an overflow anywhere within the expression
@@ -166,7 +177,7 @@ internal class SmallIntegerOperatorPromotion
     /// </summary>
     private bool IsResultInRange(VBSyntax.ExpressionSyntax node)
     {
-        var isSigned = GetUnderlyingType(_semanticModel.GetTypeInfo(node).Type).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16;
+        var isSigned = IsSigned(_semanticModel.GetTypeInfo(node).Type);
         // VB rejects any other constant that's out of range
         var isConstant = _semanticModel.GetConstantValue(node).HasValue;
         return VBasic.VisualBasicExtensions.Kind(node) switch {
@@ -174,7 +185,7 @@ internal class SmallIntegerOperatorPromotion
                 VBasic.SyntaxKind.RightShiftExpression or VBasic.SyntaxKind.UnaryPlusExpression => true,
             // Not maps the signed range onto itself (~x == -x - 1)
             VBasic.SyntaxKind.NotExpression => isSigned,
-            VBasic.SyntaxKind.LeftShiftExpression => isConstant && IsConstantShiftExact((VBSyntax.BinaryExpressionSyntax)node),
+            VBasic.SyntaxKind.LeftShiftExpression => isConstant ? IsConstantShiftExact((VBSyntax.BinaryExpressionSyntax)node) : IsByteShiftedWithinUShort((VBSyntax.BinaryExpressionSyntax)node),
             // The most negative value divided by -1 is out of range
             VBasic.SyntaxKind.IntegerDivideExpression => isConstant || !isSigned,
             // VB negates an operand of another type (e.g. Byte or Boolean) in the result type, which is wide enough for every negated value
@@ -194,6 +205,16 @@ internal class SmallIntegerOperatorPromotion
         var count = Convert.ToInt32(_semanticModel.GetConstantValue(shift.Right).Value) & mask;
         return left << count == Convert.ToInt64(_semanticModel.GetConstantValue(shift).Value);
     }
+
+    /// <summary>
+    /// e.g. <c>CUShort(high) &lt;&lt; 8 Or low</c>
+    /// </summary>
+    private bool IsByteShiftedWithinUShort(VBSyntax.BinaryExpressionSyntax shift) =>
+        _semanticModel.GetTypeInfo(shift).Type.SpecialType == SpecialType.System_UInt16 &&
+        shift.Left.SkipIntoParens() is VBSyntax.PredefinedCastExpressionSyntax cast && _semanticModel.GetTypeInfo(cast.Expression).Type?.SpecialType == SpecialType.System_Byte &&
+        _semanticModel.GetConstantValue(shift.Right).Value is int and >= 0 and <= 8;
+
+    private static bool IsSigned(ITypeSymbol smallType) => GetUnderlyingType(smallType).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16;
 
     private bool IsSameUnderlyingType(VBSyntax.ExpressionSyntax a, VBSyntax.ExpressionSyntax b) =>
         GetUnderlyingType(_semanticModel.GetTypeInfo(a).Type)?.SpecialType == GetUnderlyingType(_semanticModel.GetTypeInfo(b).Type)?.SpecialType;

@@ -143,6 +143,8 @@ internal partial class TestClass
         Dim g = (Not b1) > b2
         Dim h = (b1 + b2) \ b2
         Dim i = (b1 And b2) >> 1
+        Dim j = Not b1 And Not b2 ' Only one side needs to be in range
+        Dim k = CUShort(b1) << 8 Or b2
     End Sub
 End Class", @"
 internal partial class TestClass
@@ -151,13 +153,15 @@ internal partial class TestClass
     {
         byte a = (byte)(b1 & b2 & b2);
         byte b = (byte)((b1 | b2) ^ b2);
-        byte c = (byte)(unchecked((byte)~b1) & b2);
+        byte c = (byte)(~b1 & b2);
         short d = (short)((short)-(short)(s1 + s1) * s1);
         bool e = (b1 & b2) == b1;
         bool f = (b1 & b2) != 0;
         bool g = unchecked((byte)~b1) > b2;
         byte h = (byte)((byte)(b1 + b2) / b2);
         byte i = (byte)((b1 & b2) >> 1);
+        byte j = (byte)(unchecked((byte)~b1) & ~b2); // Only one side needs to be in range
+        ushort k = (ushort)(b1 << 8 | b2);
     }
 }");
     }
@@ -993,7 +997,7 @@ internal partial class TestClass
         Dim c = CByte(l) << (i + 1)
         s = s << (i + 1)
         b <<= CInt(l)
-        us = CUShort(b) << 8 ' Widening can't overflow
+        us = CUShort(b) << 9 ' Widening can't overflow
     End Sub
 End Class", @"
 internal partial class TestClass
@@ -1004,7 +1008,7 @@ internal partial class TestClass
         byte c = (byte)((byte)l << (i + 1 & 7) & 255);
         s = (short)(s << (i + 1 & 15) << 16 >> 16);
         b = (byte)(b << ((int)l & 7) & 255);
-        us = unchecked((ushort)(b << 8)); // Widening can't overflow
+        us = unchecked((ushort)(b << 9)); // Widening can't overflow
     }
 }");
     }
