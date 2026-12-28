@@ -170,7 +170,7 @@ End Module");
     }
 }",
             @"Friend Class TestClass
-    Friend Class InnerClass
+    Private Class InnerClass
         Private _Text As String
         Public Property Text As String
             Get
@@ -409,6 +409,39 @@ End Structure");
     }
 
     [Fact]
+    public async Task TestPrivateNestedTypeOfEntryPointIsAccessibleAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class Program
+{
+    private class Nested
+    {
+        struct Inner
+        {
+            public static void Main() { }
+        }
+    }
+
+    class NoEntryPoint
+    {
+        static void Main(int notAnEntryPoint) { }
+    }
+}", @"Friend Class Program
+    Friend Class Nested
+        Friend Structure Inner
+            Public Shared Sub Main()
+            End Sub
+        End Structure
+    End Class
+
+    Private Class NoEntryPoint
+        Private Shared Sub Main(notAnEntryPoint As Integer)
+        End Sub
+    End Class
+End Class");
+    }
+
+    [Fact]
     public async Task TestMainMethodsThatAreNotPrivateEntryPointsKeepTheirAccessibilityAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
@@ -582,6 +615,131 @@ Friend Class TestSubclass
         System.Console.WriteLine(""Shadowed implementation"")
     End Sub
 End Class", conversionOptions: EmptyNamespaceOptionStrictOff);
+    }
+
+    [Fact]
+    public async Task NewModifierBecomesShadowsWhereOverloadsIsInvalidAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+public class B {
+    public int Field;
+    public const int Constant = 1;
+    public class Nested { }
+    public delegate void Handler();
+    public enum Kind { A }
+    public event EventHandler Changed;
+    public event EventHandler Custom { add { } remove { } }
+    public interface INested { }
+    public struct S { }
+    public void M() { }
+    public int P { get { return 0; } }
+    public int this[int i] { get { return i; } }
+}
+public class D : B {
+    public new int Field;
+    public new const int Constant = 2;
+    public new class Nested { }
+    public new delegate void Handler();
+    public new enum Kind { B }
+    public new event EventHandler Changed;
+    public new event EventHandler Custom { add { } remove { } }
+    public new interface INested { }
+    public new struct S { }
+    public new void M() { }
+    public new int P { get { return 1; } }
+    public new int this[int i] { get { return -i; } }
+}",
+            @"Imports System
+
+Public Class B
+    Public Field As Integer
+    Public Const Constant As Integer = 1
+    Public Class Nested
+    End Class
+    Public Delegate Sub Handler()
+    Public Enum Kind
+        A
+    End Enum
+    Public Event Changed As EventHandler
+    Public Custom Event Custom As EventHandler
+        AddHandler(value As EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Interface INested
+    End Interface
+    Public Structure S
+    End Structure
+    Public Sub M()
+    End Sub
+    Public ReadOnly Property P As Integer
+        Get
+            Return 0
+        End Get
+    End Property
+    Default Public ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return i
+        End Get
+    End Property
+End Class
+
+Public Class D
+    Inherits B
+    Public Shadows Field As Integer
+    Public Shadows Const Constant As Integer = 2
+    Public Shadows Class Nested
+    End Class
+    Public Shadows Delegate Sub Handler()
+    Public Shadows Enum Kind
+        B
+    End Enum
+    Public Shadows Event Changed As EventHandler
+    Public Shadows Custom Event Custom As EventHandler
+        AddHandler(value As EventHandler)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+        End RaiseEvent
+    End Event
+    Public Shadows Interface INested
+    End Interface
+    Public Shadows Structure S
+    End Structure
+    Public Overloads Sub M()
+    End Sub
+    Public Overloads ReadOnly Property P As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+    Default Public Overloads ReadOnly Property Item(i As Integer) As Integer
+        Get
+            Return -i
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task NewModifierInModuleIsDroppedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public static class C {
+    public static new string ToString = """";
+    public static new bool Equals(object a, object b) { return false; }
+}",
+            @"Public Module C
+    Public ToString As String = """"
+    Public Function Equals(a As Object, b As Object) As Boolean
+        Return False
+    End Function
+End Module");
     }
 
     [Fact]
@@ -2537,6 +2695,405 @@ Friend Class TestClass
 End Class");
     }
     [Fact]
+    public async Task TestOverrideOfOneAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; set; }
+    public virtual string Q { get; set; }
+    protected virtual int R { get; set; }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+    public override string Q { set { } }
+    protected override int R => 2;
+}", @"Public Class A
+    Public Overridable Property P As Integer
+    Public Overridable Property Q As String
+    Protected Overridable Property R As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+    Public Overrides Property Q As String
+        Get
+            Return MyBase.Q
+        End Get
+        Set(value As String)
+        End Set
+    End Property
+    Protected Overrides Property R As Integer
+        Get
+            Return 2
+        End Get
+        Set(value As Integer)
+            MyBase.R = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfReadOnlyMetadataPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Net;
+
+public class Response : HttpWebResponse {
+    [Obsolete]
+    public Response() : base() { }
+    public override string ContentType { get { return ""text/plain""; } }
+}", @"Imports System
+Imports System.Net
+
+Public Class Response
+    Inherits HttpWebResponse
+    <Obsolete>
+    Public Sub New()
+        MyBase.New()
+    End Sub
+    Public Overrides ReadOnly Property ContentType As String
+        Get
+            Return ""text/plain""
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfRestrictedAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int Protected { get { return 0; } protected set { } }
+    public virtual int ProtectedInternal { get { return 0; } protected internal set { } }
+    public virtual int this[int index] { get { return index; } internal set { } }
+}
+public class B : A {
+    public override int Protected { get { return 1; } }
+    public override int ProtectedInternal { get { return 2; } }
+    public override int this[int index] { get { return 3; } }
+}", @"Public Class A
+    Public Overridable Property [Protected] As Integer
+        Get
+            Return 0
+        End Get
+        Protected Set(value As Integer)
+        End Set
+    End Property
+    Public Overridable Property ProtectedInternal As Integer
+        Get
+            Return 0
+        End Get
+        Protected Friend Set(value As Integer)
+        End Set
+    End Property
+    Default Public Overridable Property Item(index As Integer) As Integer
+        Get
+            Return index
+        End Get
+        Friend Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property [Protected] As Integer
+        Get
+            Return 1
+        End Get
+        Protected Set(value As Integer)
+            MyBase.Protected = value
+        End Set
+    End Property
+    Public Overrides Property ProtectedInternal As Integer
+        Get
+            Return 2
+        End Get
+        Protected Friend Set(value As Integer)
+            MyBase.ProtectedInternal = value
+        End Set
+    End Property
+    Default Public Overrides Property Item(index As Integer) As Integer
+        Get
+            Return 3
+        End Get
+        Friend Set(value As Integer)
+            MyBase.Item(index) = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfOverrideWithOneAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; set; }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+}
+public class C : B {
+    public override int P { set { } }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+End Class
+
+Public Class C
+    Inherits B
+    Public Overrides Property P As Integer
+        Get
+            Return MyBase.P
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfPrivateAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get { return 0; } private set { } }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+        Get
+            Return 0
+        End Get
+        Private Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+2 target compilation errors:
+BC31108: Property cannot be declared 'Overridable' because it contains a 'Private' accessor.
+BC30124: Property without a 'ReadOnly' or 'WriteOnly' specifier must provide both a 'Get' and a 'Set'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
+    public async Task TestOverrideOfMustOverrideAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public abstract class A {
+    public abstract int P { get; set; }
+}
+public abstract class B : A {
+    public override int P { get { return 1; } }
+}
+public class D {
+    public virtual int Q { get; set; }
+}
+public abstract class E : D {
+    public abstract override int Q { get; }
+}
+public class F : E {
+    public override int Q { get { return 1; } }
+}", @"Public MustInherit Class A
+    Public MustOverride Property P As Integer
+End Class
+
+Public MustInherit Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+Public Class D
+    Public Overridable Property Q As Integer
+End Class
+
+Public MustInherit Class E
+    Inherits D
+    Public MustOverride Overrides Property Q As Integer
+End Class
+
+Public Class F
+    Inherits E
+    Public Overrides Property Q As Integer
+        Get
+            Return 1
+        End Get
+    End Property
+End Class
+
+1 target compilation errors:
+BC30124: Property without a 'ReadOnly' or 'WriteOnly' specifier must provide both a 'Get' and a 'Set'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
+    public async Task TestAbstractOverrideOfReadOnlyMetadataPropertyAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Net;
+
+public abstract class Response : HttpWebResponse {
+    [Obsolete]
+    protected Response() : base() { }
+    public abstract override string ContentType { get; }
+}
+
+public class TextResponse : Response {
+    [Obsolete]
+    public TextResponse() : base() { }
+    public override string ContentType => ""text/plain"";
+}", @"Imports System
+Imports System.Net
+
+Public MustInherit Class Response
+    Inherits HttpWebResponse
+    <Obsolete>
+    Protected Sub New()
+        MyBase.New()
+    End Sub
+    Public MustOverride Overrides ReadOnly Property ContentType As String
+End Class
+
+Public Class TextResponse
+    Inherits Response
+    <Obsolete>
+    Public Sub New()
+        MyBase.New()
+    End Sub
+    Public Overrides ReadOnly Property ContentType As String
+        Get
+            Return ""text/plain""
+        End Get
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfOneAccessorKeepsCommentAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; set; }
+}
+public class B : A {
+    public override int P // note
+    {
+        get { return 1; }
+    }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer ' note
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideOfInitAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class A {
+    public virtual int P { get; init; }
+}
+public class B : A {
+    public override int P { get { return 1; } }
+}", @"Public Class A
+    Public Overridable Property P As Integer
+End Class
+
+Public Class B
+    Inherits A
+    Public Overrides Property P As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+            MyBase.P = value
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task TestOverrideInNestedTypeOfPrivateAccessorAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"public class Outer {
+    public virtual int P { get; private set; }
+    public class Inner : Outer {
+        public override int P { get { return 1; } }
+    }
+}", @"Public Class Outer
+    Private _P As Integer
+    Public Overridable Property P As Integer
+        Get
+            Return _P
+        End Get
+        Private Set(value As Integer)
+            _P = value
+        End Set
+    End Property
+    Public Class Inner
+        Inherits Outer
+        Public Overrides Property P As Integer
+            Get
+                Return 1
+            End Get
+        End Property
+    End Class
+End Class
+
+2 target compilation errors:
+BC31108: Property cannot be declared 'Overridable' because it contains a 'Private' accessor.
+BC30124: Property without a 'ReadOnly' or 'WriteOnly' specifier must provide both a 'Get' and a 'Set'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
     public async Task SubscribeEventInPropertySetterAsync() {
         await TestConversionCSharpToVisualBasicAsync(
             @"using System.ComponentModel;
@@ -3127,6 +3684,47 @@ End Class
 CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)
 1 target compilation errors:
 BC33101: Type 'Missing' must be a value type or a type argument constrained to 'Structure' in order to be used with 'Nullable' or nullable modifier '?'.", expectCompilationErrors: true);
+    }
+
+    [Fact]
+    public async Task OverridesAndExplicitImplementationsRepeatTypeParameterConstraintsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+public interface IFactory {
+    T Create<T>() where T : struct;
+}
+public abstract class Factory {
+    public abstract TItem Make<TItem, TKey>() where TItem : class, IComparable<TKey>, new() where TKey : TItem;
+    public virtual void Use<T>(T? value) where T : struct { }
+}
+public class Derived : Factory, IFactory {
+    public override TValue Make<TValue, TOther>() { return new TValue(); }
+    public override void Use<T>(T? value) where T : struct { }
+    T IFactory.Create<T>() { return default; }
+}", @"Imports System
+
+Public Interface IFactory
+    Function Create(Of T As Structure)() As T
+End Interface
+
+Public MustInherit Class Factory
+    Public MustOverride Function Make(Of TItem As {Class, IComparable(Of TKey), New}, TKey As TItem)() As TItem
+    Public Overridable Sub Use(Of T As Structure)(value As T?)
+    End Sub
+End Class
+
+Public Class Derived
+    Inherits Factory
+    Implements IFactory
+    Public Overrides Function Make(Of TValue As {Class, IComparable(Of TOther), New}, TOther As TValue)() As TValue
+        Return New TValue()
+    End Function
+    Public Overrides Sub Use(Of T As Structure)(value As T?)
+    End Sub
+    Private Function Create(Of T As Structure)() As T Implements IFactory.Create
+        Return Nothing
+    End Function
+End Class");
     }
 
     [Fact]
