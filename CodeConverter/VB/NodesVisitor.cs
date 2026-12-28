@@ -1799,15 +1799,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     public override VisualBasicSyntaxNode VisitAnonymousObjectMemberDeclarator(CSSyntax.AnonymousObjectMemberDeclaratorSyntax node)
     {
         var expression = (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor);
-        if (node.NameEquals == null) {
-            return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
-        }
-
-        if (expression is IdentifierNameSyntax or MemberAccessExpressionSyntax && expression.TryGetInferredMemberName() == node.NameEquals.Name.Identifier.ValueText) {
-            return SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression);
-        }
-
-        return NamedKeyField(((IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor)).Identifier, expression);
+        var name = node.NameEquals?.Name.Identifier.ValueText ?? CS.SyntaxFacts.TryGetInferredMemberName(node.Expression);
+        return expression is IdentifierNameSyntax or MemberAccessExpressionSyntax && (node.NameEquals == null || expression.TryGetInferredMemberName() == name)
+            ? SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression)
+            : NamedKeyField(CommonConversions.IdentifierEscapedIfKeyword(name), expression);
     }
 
     private static NamedFieldInitializerSyntax NamedKeyField(SyntaxToken name, ExpressionSyntax value)

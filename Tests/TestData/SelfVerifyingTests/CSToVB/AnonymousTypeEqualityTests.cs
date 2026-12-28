@@ -93,7 +93,9 @@ public class AnonymousTypeEqualityTests
         var movies = new[] { new Movie { Title = "A" }, new Movie { Title = "A" }, null };
 
         var distinct = movies.Select(m => new { Title = m?.Title }).Distinct().Count();
+        var inferred = movies.Select(m => new { m?.Title }).Distinct().Count();
 
         Assert.Equal(2, distinct);
+        Assert.Equal(2, inferred);
     }
 }
