@@ -141,8 +141,8 @@ internal class SwitchExpressionStatement
 
     private ExpressionSyntax NoArmMatchedException()
     {
-        var exceptionType = _semanticModel.Compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.SwitchExpressionException")
-            ?? _semanticModel.Compilation.GetTypeByMetadataName("System.InvalidOperationException");
+        // The base class of the SwitchExpressionException C# throws, whose namespace VB projects don't import by default
+        var exceptionType = _semanticModel.Compilation.GetTypeByMetadataName("System.InvalidOperationException");
         return SyntaxFactory.ObjectCreationExpression(SyntaxFactory.List<AttributeListSyntax>(),
             _commonConversions.GetFullyQualifiedNameSyntax(exceptionType), SyntaxFactory.ArgumentList(), null);
     }

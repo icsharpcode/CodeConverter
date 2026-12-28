@@ -726,13 +726,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             if (isIterator) modifiers = modifiers.Add(SyntaxFactory.Token(SyntaxKind.IteratorKeyword));
         }
         else {
-            StatementSyntax expressionStatementSyntax =
-                SyntaxFactory.ReturnStatement(
-                    (ExpressionSyntax) arrowExpressionClauseSyntax.Expression.Accept(TriviaConvertingVisitor));
             var accessorStatementSyntax = SyntaxFactory.AccessorStatement(SyntaxKind.GetAccessorStatement,
                 SyntaxFactory.Token(SyntaxKind.GetKeyword));
             accessors.Add(SyntaxFactory.GetAccessorBlock(accessorStatementSyntax,
-                SyntaxFactory.SingletonList(expressionStatementSyntax), SyntaxFactory.EndGetStatement()));
+                _commonConversions.ConvertBody(null, arrowExpressionClauseSyntax, true), SyntaxFactory.EndGetStatement()));
         }
         return SyntaxFactory.PropertyBlock(getStatementSyntax(), SyntaxFactory.List(accessors));
     }

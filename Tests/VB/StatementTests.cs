@@ -2199,6 +2199,8 @@ public class TestClass
         return exact switch { true => 1, _ => 2.5 };
     }
 
+    public int Length => _label switch { ""S"" => 1, _ => 2 };
+
     public int Weight(Size size)
     {
         var weight = size switch {
@@ -2268,6 +2270,18 @@ Public Class TestClass
         End Select
     End Function
 
+    Public ReadOnly Property Length As Integer
+        Get
+
+            Select Case _label
+                Case ""S""
+                    Return 1
+                Case Else
+                    Return 2
+            End Select
+        End Get
+    End Property
+
     Public Function Weight(size As Size) As Integer
         Dim lWeight As Integer
 
@@ -2279,7 +2293,7 @@ Public Class TestClass
             Case Size.Large
                 lWeight = 3
             Case Else
-                Throw New SwitchExpressionException()
+                Throw New InvalidOperationException()
         End Select
         Select Case size
             Case Size.Small
