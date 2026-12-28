@@ -157,9 +157,8 @@ internal static class VbOperatorConversion
         private async Task<ExpressionSyntax> ConvertToStringComparisonOperatorAsync(VBSyntax.BinaryExpressionSyntax node, SyntaxKind expressionKind)
         {
             var (lhs, rhs) = await AcceptSidesAsync(node);
-            lhs = VisualBasicEqualityComparison.VbCoerceToString(lhs, _semanticModel.GetTypeInfo(node.Left));
-            rhs = VisualBasicEqualityComparison.VbCoerceToString(rhs, _semanticModel.GetTypeInfo(node.Right));
-            return _visualBasicEqualityComparison.GetStringComparison(expressionKind, lhs, rhs);
+            var comparedLhs = _visualBasicEqualityComparison.CompareString(lhs, _semanticModel.GetTypeInfo(node.Left), rhs, _semanticModel.GetTypeInfo(node.Right));
+            return SyntaxFactory.BinaryExpression(expressionKind, comparedLhs, LiteralConversions.GetLiteralExpression(0));
         }
 
         private async Task<ExpressionSyntax> ConvertToMethodAsync(VBSyntax.BinaryExpressionSyntax node, KnownMethod member)

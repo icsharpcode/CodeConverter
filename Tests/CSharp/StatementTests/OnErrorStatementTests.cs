@@ -28,7 +28,7 @@ internal partial class TestClass
         ProjectData.ClearProjectError();
         try
         {
-            int i = (int)Math.Round(x / (double)x);
+            int i = Convert.ToInt32(x / (double)x);
             return true;
         }
         catch (Exception ex)
@@ -67,7 +67,7 @@ internal partial class TestClass
         int i = default;
         try
         {
-            i = (int)Math.Round(x / (double)x);
+            i = Convert.ToInt32(x / (double)x);
         }
         catch
         {

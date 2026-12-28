@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ICSharpCode.CodeConverter.CommandLine.Util;
@@ -50,7 +51,7 @@ public static class ConversionResultWriter
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(targetFilePath, conversionResult.ConvertedCode);
+            File.WriteAllText(targetFilePath, conversionResult.ConvertedCode, conversionResult.EncodingOrNull ?? new UTF8Encoding(false));
         }
 
         if (!sourceAndTargetSame) {

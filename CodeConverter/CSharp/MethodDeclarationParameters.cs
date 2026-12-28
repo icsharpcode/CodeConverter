@@ -9,11 +9,11 @@ public class MethodDeclarationParameters : DeclarationParameters
     public SyntaxList<TypeParameterConstraintClauseSyntax> Constraints { get; }
     public ArrowExpressionClauseSyntax ArrowClause { get; }
 
-    public MethodDeclarationParameters(SyntaxList<AttributeListSyntax> attributes, SyntaxTokenList modifiers,
+    public MethodDeclarationParameters(SyntaxList<AttributeListSyntax> attributes,
         TypeSyntax returnType, TypeParameterListSyntax typeParameters, ParameterListSyntax parameterList,
         SyntaxList<TypeParameterConstraintClauseSyntax> constraints,
         ArrowExpressionClauseSyntax arrowClause, SyntaxToken identifier)
-        : base(attributes, modifiers, returnType, identifier)
+        : base(attributes, returnType, identifier)
     {
         TypeParameters = typeParameters;
         ParameterList = parameterList;
@@ -21,10 +21,10 @@ public class MethodDeclarationParameters : DeclarationParameters
         ArrowClause = arrowClause;
     }
 
-    public MethodDeclarationParameters(SyntaxList<AttributeListSyntax> attributes, SyntaxTokenList modifiers,
+    public MethodDeclarationParameters(SyntaxList<AttributeListSyntax> attributes,
         TypeSyntax returnType, TypeParameterListSyntax typeParameters, ParameterListSyntax parameterList,
         SyntaxList<TypeParameterConstraintClauseSyntax> constraints,
-        ArrowExpressionClauseSyntax arrowClause) : base(attributes, modifiers, returnType)
+        ArrowExpressionClauseSyntax arrowClause) : base(attributes, returnType)
     {
         TypeParameters = typeParameters;
         ParameterList = parameterList;

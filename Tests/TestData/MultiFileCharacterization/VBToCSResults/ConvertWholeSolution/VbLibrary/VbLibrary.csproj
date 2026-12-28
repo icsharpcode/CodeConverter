@@ -10,4 +10,7 @@
     <ProjectReference Include="..\VbNetStandardLib\VbNetStandardLib.csproj" />
   </ItemGroup>
   <Target Name="GenerateResource" />
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
 </Project>

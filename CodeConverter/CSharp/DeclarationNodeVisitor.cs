@@ -41,8 +41,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
     private CommonConversions CommonConversions { get; }
     private Func<VisualBasicSyntaxNode, IReadOnlyCollection<VBSyntax.StatementSyntax>, bool, IdentifierNameSyntax, Task<IReadOnlyCollection<StatementSyntax>>> _convertMethodBodyStatementsAsync { get; }
 
-    internal PerScopeState AdditionalLocals => _typeContext.PerScopeState;
-
     public DeclarationNodeVisitor(Document document, Compilation compilation, SemanticModel semanticModel,
         CSharpCompilation csCompilation, SyntaxGenerator csSyntaxGenerator, ILookup<ITypeSymbol, ITypeSymbol> typeToInheritors,
         IFieldMutationOracle fieldMutations, ErrUsage errUsage)
@@ -236,11 +234,13 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         try {
             var membersFromBase = additionalInitializers.IsBestPartToAddTypeInit ? methodsWithHandles.GetDeclarationsForHandlingBaseMembers() : Array.Empty<MemberDeclarationSyntax>();
             var convertedMembers = await members.SelectManyAsync(async member => {
-                _typeContext.PerScopeState.PushScope();
+                _typeContext.PerScopeState.PushScope(isTypeMember: true);
                 try {
                     var convertedMember = (await ConvertMemberAsync(member)).Yield().Concat(GetAdditionalDeclarations(member));
+                    // Callers reference these by their final name, so it's the prefix rather than a placeholder
+                    var initializerMethods = _typeContext.PerScopeState.GetParameterlessFunctions().Select(f => f.AsInstanceMethod(f.Prefix));
                     IEnumerable<MemberDeclarationSyntax> convertedPlusAdditional = (await _typeContext.PerScopeState.CreateVbStaticFieldsAsync(
-                            parentType, namedTypeSymbol, convertedMember, _generatedNames, _semanticModel)
+                            parentType, namedTypeSymbol, initializerMethods.Concat(convertedMember), _generatedNames, _semanticModel)
                         );
                     return convertedPlusAdditional;
                 }
@@ -249,23 +249,21 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
                     _typeContext.PerScopeState.PopScope();
                 }
             });
-            return WithAdditionalMembers(membersFromBase.Concat(convertedMembers)).ToArray();//Ensure evaluated before popping type context
+            return PerScopeState.WithStaticLocalFieldsBeforeUse(WithAdditionalMembers(membersFromBase.Concat(convertedMembers)).ToArray()).ToArray();//Ensure evaluated before popping type context
         } finally {
             _typeContext.Pop();
         }
 
         IEnumerable<MemberDeclarationSyntax> WithAdditionalMembers(IEnumerable<MemberDeclarationSyntax> convertedMembers)
         {
-            var otherPartsOfType = GetAllPartsOfType(namedTypeSymbol).ToArray();
-            var constructorFieldInitializersFromOtherParts = otherPartsOfType
-                .Where(t => (!Equals(t.Type.SyntaxTree.FilePath, _semanticModel.SyntaxTree.FilePath) ||
-                             !t.Type.Span.Equals(parentType.Span)))
-                .SelectMany(r => GetFieldsIdentifiersWithInitializer(r.Type, r.SemanticModel));
-            additionalInitializers.AdditionalInstanceInitializers.AddRange(constructorFieldInitializersFromOtherParts);
+            // A lambda converted to a method has no value to assign
+            additionalInitializers.AdditionalInstanceInitializers.AddRange(additionalInitializers.MovedMembers
+                .Where(m => additionalInitializers.MovedValuesInThisPart.ContainsKey(m) || !m.DeclaringSyntaxReferences.Any(parentType.OverlapsWith))
+                .Select(CommonConversions.CreateMovedInitializer));
             if (additionalInitializers.DesignerGeneratedInitializeComponentOrNull is {}) {
                 // Constructor event handlers not required since they'll be inside InitializeComponent - see other use of IsDesignerGeneratedTypeWithInitializeComponent
                 if (additionalInitializers.IsBestPartToAddTypeInit) convertedMembers = convertedMembers.Concat(methodsWithHandles.CreateDelegatingMethodsRequiredByInitializeComponent());
-                additionalInitializers.AdditionalInstanceInitializers.AddRange(CommonConversions.WinformsConversions.GetConstructorReassignments(otherPartsOfType));
+                additionalInitializers.AdditionalInstanceInitializers.AddRange(CommonConversions.WinformsConversions.GetConstructorReassignments(additionalInitializers.PartsOfType));
             } else {
                 var (staticHandlers, instanceHandlers) = methodsWithHandles.GetConstructorEventHandlersWhereNoInitializeComponent();
                 additionalInitializers.AdditionalStaticInitializers.AddRange(staticHandlers);
@@ -275,30 +273,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
             return additionalInitializers.WithAdditionalInitializers(convertedMembers.ToList(),
                 CommonConversions.ConvertIdentifier(parentType.BlockStatement.Identifier, sourceTriviaMapKind: SourceTriviaMapKind.None));
         }
-    }
-
-    private IEnumerable<(VBSyntax.TypeBlockSyntax Type, SemanticModel SemanticModel)> GetAllPartsOfType(ITypeSymbol parentType)
-    {
-        return parentType.DeclaringSyntaxReferences
-            .Select(t => t.GetSyntax().Parent as VBSyntax.TypeBlockSyntax)
-            .Where(t => t != null)
-            .Select(t => (Type: t, SemanticModel: _vbCompilation.GetSemanticModel(t.SyntaxTree)));
-    }
-
-    private IEnumerable<Assignment> GetFieldsIdentifiersWithInitializer(VBSyntax.TypeBlockSyntax tbs, SemanticModel semanticModel)
-    {
-        return tbs.Members.OfType<VBSyntax.FieldDeclarationSyntax>()
-            .SelectMany(f => f.Declarators.SelectMany(d => d.Names.Select(n => (n, d.Initializer))))
-            .Where(f => !semanticModel.IsDefinitelyStatic(f.n, f.Initializer?.Value))
-            .Select(CreateInitializer);
-    }
-
-    private Assignment CreateInitializer((VBSyntax.ModifiedIdentifierSyntax n, VBSyntax.EqualsValueSyntax Initializer) f)
-    {
-        var csId = CommonConversions.ConvertIdentifier(f.n.Identifier);
-        string initializerFunctionName = CommonConversions.GetInitialValueFunctionName(f.n);
-        var invocation = CS.SyntaxFactory.InvocationExpression(ValidSyntaxFactory.IdentifierName((initializerFunctionName)), CS.SyntaxFactory.ArgumentList());
-        return new Assignment(ValidSyntaxFactory.IdentifierName(csId), CS.SyntaxKind.SimpleAssignmentExpression, invocation);
     }
 
     private MemberDeclarationSyntax[] GetAdditionalDeclarations(VBSyntax.StatementSyntax member)
@@ -340,7 +314,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
 
     public override async Task<CSharpSyntaxNode> VisitClassBlock(VBSyntax.ClassBlockSyntax node)
     {
-        _accessorDeclarationNodeConverter.AccessedThroughMyClass = GetMyClassAccessedNames(node);
         var classStatement = node.ClassStatement;
         var attributes = await CommonConversions.ConvertAttributesAsync(classStatement.AttributeLists);
         var (parameters, constraints) = await SplitTypeParametersAsync(classStatement.TypeParameterList);
@@ -506,13 +479,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
 
     public override async Task<CSharpSyntaxNode> VisitFieldDeclaration(VBSyntax.FieldDeclarationSyntax node)
     {
-        AdditionalLocals.PushScope();
-        List<MemberDeclarationSyntax> declarations;
-        try {
-            declarations = await GetMemberDeclarationsAsync(node);
-        } finally {
-            AdditionalLocals.PopScope();
-        }
+        var declarations = await GetMemberDeclarationsAsync(node);
         _additionalDeclarations.Add(node, declarations.Skip(1).ToArray());
         return declarations.First();
     }
@@ -551,7 +518,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
                 }
             }
 
-            foreach (var method in CreateExtraMethodMembers()) yield return method;
             if (isWithEvents) {
                 var fieldDecls = CreateWithEventsMembers(thisFieldModifiers, attributes, variablesDecl.Decl);
                 foreach (var f in fieldDecls) yield return f;
@@ -568,25 +534,13 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
             .Where(a => a.Initializer != null)
             .ToDictionary(v => v.Identifier.Text, v => v.Initializer);
         var fieldDecl = decl.RemoveNodes(initializers.Values, SyntaxRemoveOptions.KeepNoTrivia);
-        var initializerState = _typeContext.Initializers;
-        var initializerCollection = convertedModifiers.Any(m => m.IsKind(CS.SyntaxKind.StaticKeyword))
-            ? initializerState.AdditionalStaticInitializers
-            : initializerState.AdditionalInstanceInitializers;
         foreach (var initializer in initializers) {
-            initializerCollection.Add(new Assignment(ValidSyntaxFactory.IdentifierName(initializer.Key), CS.SyntaxKind.SimpleAssignmentExpression, initializer.Value.Value));
+            _typeContext.Initializers.AdditionalStaticInitializers.Add(new Assignment(ValidSyntaxFactory.IdentifierName(initializer.Key), CS.SyntaxKind.SimpleAssignmentExpression, initializer.Value.Value));
         }
 
         var fieldDecls = _typeContext.HandledEventsAnalysis.GetDeclarationsForFieldBackedProperty(fieldDecl,
             convertedModifiers, CS.SyntaxFactory.List(attributes));
         return fieldDecls;
-    }
-
-    private IReadOnlyCollection<MemberDeclarationSyntax> CreateExtraMethodMembers()
-    {
-        // Callers reference these by their final name, so it's the prefix rather than a placeholder
-        return AdditionalLocals.TakeParameterlessFunctions()
-            .Select(al => al.AsInstanceMethod(al.Prefix))
-            .ToArray();
     }
 
     private async Task<HandledEventsAnalysis> GetMethodWithHandlesAsync(VBSyntax.TypeBlockSyntax parentType, IMethodSymbol designerGeneratedInitializeComponentOrNull)
@@ -675,28 +629,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         return CS.SyntaxFactory.Block(await statements.SelectManyAsync(async s => (IEnumerable<StatementSyntax>) await s.Accept(methodBodyVisitor)));
     }
 
-    private HashSet<string> GetMyClassAccessedNames(VBSyntax.ClassBlockSyntax classBlock)
-    {
-        var memberAccesses = classBlock.DescendantNodes().OfType<VBSyntax.MemberAccessExpressionSyntax>();
-        var accessedTextNames = new HashSet<string>(memberAccesses
-            .Where(mae => mae.Expression is VBSyntax.MyClassExpressionSyntax)
-            .Select(mae => mae.Name.Identifier.Text), StringComparer.OrdinalIgnoreCase);
-
-        // Also treat direct backing field access (_Prop) as MyClass access for virtual auto-properties.
-        // In VB, writing _Prop directly accesses the backing field, bypassing virtual dispatch -
-        // the same semantics as MyClass.Prop. In C#, these virtual properties get a MyClassProp
-        // backing property, so _Prop must map to MyClassProp.
-        var backingFieldIdentifiers = classBlock.DescendantNodes().OfType<VBSyntax.IdentifierNameSyntax>()
-            .Where(id => id.Identifier.ValueText.StartsWith("_", StringComparison.OrdinalIgnoreCase));
-        foreach (var id in backingFieldIdentifiers) {
-            if (_semanticModel.GetSymbolInfo(id).Symbol is IFieldSymbol { IsImplicitlyDeclared: true, AssociatedSymbol: IPropertySymbol { IsVirtual: true, IsAbstract: false } associatedProp }) {
-                accessedTextNames.Add(associatedProp.Name);
-            }
-        }
-
-        return accessedTextNames;
-    }
-
     public override async Task<CSharpSyntaxNode> VisitMethodStatement(VBSyntax.MethodStatementSyntax node)
     {
         var attributes = await CommonConversions.ConvertAttributesAsync(node.AttributeLists);
@@ -716,7 +648,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         var extraCsModifierKinds = declaredSymbol?.IsExtern == true ? new[] { CS.SyntaxKind.ExternKeyword } : Array.Empty<CS.SyntaxKind>();
         var convertedModifiers = CommonConversions.ConvertModifiers(node, node.Modifiers, tokenContext, extraCsModifierKinds: extraCsModifierKinds);
 
-        bool accessedThroughMyClass = _accessorDeclarationNodeConverter.IsAccessedThroughMyClass(node, node.Identifier, declaredSymbol);
+        bool accessedThroughMyClass = CommonConversions.IsAccessedThroughMyClass(declaredSymbol);
 
         if (declaredSymbol.IsPartialMethodImplementation() || declaredSymbol.IsPartialMethodDefinition()) 
         {
@@ -733,26 +665,23 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         var returnType = (declaredSymbol != null ? CommonConversions.GetTypeSyntax(declaredSymbol.ReturnType) :
             await (node.AsClause?.Type).AcceptAsync<TypeSyntax>(_triviaConvertingExpressionVisitor) ?? CS.SyntaxFactory.PredefinedType(CS.SyntaxFactory.Token(CS.SyntaxKind.VoidKeyword)));
 
-        var directlyConvertedCsIdentifier = CommonConversions.CsEscapedIdentifier(node.Identifier.Value as string);
         var parameterList = await node.ParameterList.AcceptParameterListAsync(_triviaConvertingExpressionVisitor);
         var additionalDeclarations = new List<MemberDeclarationSyntax>();
 
-        var hasExplicitInterfaceImplementation = declaredSymbol.IsNonPublicInterfaceImplementation() || declaredSymbol.IsRenamedInterfaceMember(directlyConvertedCsIdentifier, declaredSymbol.ExplicitInterfaceImplementations);
-        directlyConvertedCsIdentifier = hasExplicitInterfaceImplementation ? directlyConvertedCsIdentifier : CommonConversions.ConvertIdentifier(node.Identifier);
+        var hasExplicitInterfaceImplementation = declaredSymbol.NeedsExplicitInterfaceImplementation();
+        var directlyConvertedCsIdentifier = CommonConversions.ConvertIdentifier(node.Identifier);
 
         if (hasExplicitInterfaceImplementation) {
             var delegatingClause = ExpressionSyntaxExtensions.GetDelegatingClause(parameterList, directlyConvertedCsIdentifier, false);
-            var explicitInterfaceModifiers = convertedModifiers.RemoveWhere(m => m.IsCsMemberVisibility() || m.IsKind(CS.SyntaxKind.VirtualKeyword, CS.SyntaxKind.AbstractKeyword) || m.IsKind(CS.SyntaxKind.OverrideKeyword, CS.SyntaxKind.NewKeyword));
-
-            var interfaceDeclParams = new MethodDeclarationParameters(attributes, explicitInterfaceModifiers, returnType, typeParameters, parameterList, constraints, delegatingClause);
+            var interfaceDeclParams = new MethodDeclarationParameters(attributes, returnType, typeParameters, parameterList, constraints, delegatingClause);
             _accessorDeclarationNodeConverter.AddInterfaceMemberDeclarations(declaredSymbol.ExplicitInterfaceImplementations, additionalDeclarations, interfaceDeclParams);
         }
 
-        // If the method is virtual, and there is a MyClass.SomeMethod() call,
+        // If the method has virtual dispatch, and there is a MyClass.SomeMethod() call,
         // we need to emit a non-virtual method for it to call
         if (accessedThroughMyClass) {
-            var identifierName = "MyClass" + directlyConvertedCsIdentifier.ValueText;
-            var arrowClause = CS.SyntaxFactory.ArrowExpressionClause(CS.SyntaxFactory.InvocationExpression(ValidSyntaxFactory.IdentifierName(identifierName), parameterList.CreateDelegatingArgList()));
+            var myClassIdentifier = CommonConversions.GetMyClassIdentifier(directlyConvertedCsIdentifier);
+            var arrowClause = CS.SyntaxFactory.ArrowExpressionClause(CS.SyntaxFactory.InvocationExpression(ValidSyntaxFactory.IdentifierName(myClassIdentifier), parameterList.CreateDelegatingArgList()));
             var declModifiers = convertedModifiers;
 
             var originalNameDecl = CS.SyntaxFactory.MethodDeclaration(
@@ -769,9 +698,9 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
                 CS.SyntaxFactory.Token(CS.SyntaxKind.SemicolonToken)
             );
 
-            additionalDeclarations.Add(originalNameDecl);
-            convertedModifiers = convertedModifiers.Remove(convertedModifiers.Single(m => m.IsKind(CS.SyntaxKind.VirtualKeyword)));
-            directlyConvertedCsIdentifier = CS.SyntaxFactory.Identifier(identifierName);
+            additionalDeclarations.Add(WithoutAsyncModifier(originalNameDecl));
+            convertedModifiers = convertedModifiers.RemoveWhere(m => m.IsKind(CS.SyntaxKind.VirtualKeyword, CS.SyntaxKind.OverrideKeyword, CS.SyntaxKind.SealedKeyword));
+            directlyConvertedCsIdentifier = myClassIdentifier;
         }
 
         if (additionalDeclarations.Any()) {
@@ -877,7 +806,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         var attributeList = CS.SyntaxFactory.List(attributes);
         var returnType = await (node.AsClause?.Type).AcceptAsync<TypeSyntax>(_triviaConvertingExpressionVisitor) ?? CS.SyntaxFactory.PredefinedType(CS.SyntaxFactory.Token(CS.SyntaxKind.VoidKeyword));
         var parameterList = await node.ParameterList.AcceptParameterListAsync(_triviaConvertingExpressionVisitor);
-        var methodBodyVisitor = await ConvertMethodBodyStatementsAsync(node, containingBlock.Statements);
+        var methodBodyVisitor = await ConvertMethodBodyStatementsAsync(containingBlock, containingBlock.Statements);
         var body = CS.SyntaxFactory.Block(methodBodyVisitor);
         var modifiers = CommonConversions.ConvertModifiers(node, node.Modifiers, node.GetMemberContext());
 
@@ -1044,7 +973,7 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
     public override async Task<CSharpSyntaxNode> VisitXmlNamespaceImportsClause(VBSyntax.XmlNamespaceImportsClauseSyntax node)
     {
         var identifierName = await node.XmlNamespace.Name.AcceptAsync<IdentifierNameSyntax>(TriviaConvertingDeclarationVisitor);
-        var valueLiteral = await node.XmlNamespace.Value.AcceptAsync<ExpressionSyntax>(TriviaConvertingDeclarationVisitor);
+        var valueLiteral = await node.XmlNamespace.Value.AcceptAsync<ExpressionSyntax>(_triviaConvertingExpressionVisitor);
         var declarator = CS.SyntaxFactory.VariableDeclarator(identifierName.Identifier, null, CS.SyntaxFactory.EqualsValueClause(valueLiteral));
         return CS.SyntaxFactory.FieldDeclaration(
             CS.SyntaxFactory.List<AttributeListSyntax>(),
@@ -1067,7 +996,4 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
             throw new NotImplementedException($"Cannot convert non-xmlns attribute in XML namespace import").WithNodeInformation(node);
         }
     }
-
-    public override async Task<CSharpSyntaxNode> VisitXmlString(VBSyntax.XmlStringSyntax node) =>
-        CommonConversions.Literal(node.TextTokens.Aggregate("", (a, b) => a + LiteralConversions.EscapeVerbatimQuotes(b.Text)));
 }

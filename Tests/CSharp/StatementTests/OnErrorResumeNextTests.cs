@@ -122,7 +122,13 @@ internal partial class TestClass
         count = 1;
         if (flag)
             goto Done;
-        count = count + 1;
+        try
+        {
+            count = count + 1;
+        }
+        catch
+        {
+        }
         try
         {
             Console.WriteLine(count);
@@ -367,27 +373,75 @@ internal partial class TestClass
         bool LoopCondition() { try { return items.Count > n; } catch { return true; } }
 
         while (LoopCondition())
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         bool LoopCondition1() { try { return items.Count > n; } catch { return true; } }
 
         while (LoopCondition1())
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         bool LoopCondition2() { try { return items.Count != n; } catch { return true; } }
 
         while (LoopCondition2())
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         bool LoopCondition3() { try { return items.Count > n; } catch { return false; } }
 
         do
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         while (LoopCondition3());
         bool LoopCondition4() { try { return items.Count != n; } catch { return false; } }
 
         do
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
         while (LoopCondition4());
         while (n < 5)
-            n += 1;
+        {
+            try
+            {
+                n += 1;
+            }
+            catch
+            {
+            }
+        }
     }
 }");
     }
@@ -555,15 +609,21 @@ internal partial class TestClass
         catch
         {
         }
-        for (int i = 1, loopTo = n; i <= loopTo; i++)
+        try
         {
-            try
+            for (int i = 1, loopTo = n; i <= loopTo; i++)
             {
-                Console.WriteLine(i);
+                try
+                {
+                    Console.WriteLine(i);
+                }
+                catch
+                {
+                }
             }
-            catch
-            {
-            }
+        }
+        catch
+        {
         }
         try
         {
@@ -679,7 +739,14 @@ internal partial class TestClass
         catch
         {
         }
-        ComputeRet += 1;
+        try
+        {
+            ComputeRet += 1;
+        }
+        catch
+        {
+        }
+
         return ComputeRet;
     }
 }");
@@ -785,7 +852,16 @@ internal partial class TestClass
         bool LoopCondition() { try { return n > int.Parse(""2""); } catch (Exception ex) when (resumeNext) { ProjectData.SetProjectError(ex); return true; } }
 
         while (LoopCondition())
-            n -= 1;
+        {
+            try
+            {
+                n -= 1;
+            }
+            catch (Exception ex) when (resumeNext)
+            {
+                ProjectData.SetProjectError(ex);
+            }
+        }
         return n;
     }
 }");
@@ -817,7 +893,7 @@ internal partial class TestClass
 
     public void Run()
     {
-        int q = default;
+        var q = default(int);
         for (int i = 1; i <= 3; i++)
         {
             try
@@ -867,7 +943,7 @@ internal partial class TestClass
 
     public void Run()
     {
-        int q = default;
+        var q = default(int);
         for (int i = 1; i <= 3; i++)
         {
             for (int j = 1; j <= 3; j++)
@@ -1249,7 +1325,15 @@ internal partial struct S
         bool LoopCondition() { try { return x < int.Parse(""a""); } catch { return true; } }
 
         while (LoopCondition())
-            x += 1;
+        {
+            try
+            {
+                x += 1;
+            }
+            catch
+            {
+            }
+        }
     }
 }----- Exception 1 of 3 -----
 
@@ -1263,62 +1347,87 @@ CONVERSION ERROR: Conversion for ResumeNextStatement not implemented, please rep
 CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 321", incompatibleWithAutomatedCommentTesting: true);
     }
 
-    /// <summary>
-    /// A guarded declaration in a loop is declared before the loop, where its name would clash with a local of the same name in an earlier block (CS0136), so that method keeps the fallback.
-    /// </summary>
     [Fact]
-    public async Task HoistingAGuardedDeclarationOutOfALoopKeepsTheFallbackWhenAnotherLocalHasTheSameNameAsync()
+    public async Task GuardedDeclarationNamedAsAKeywordInALoopAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"On Error Resume Next
+For i = 0 To 1
+    Dim [int] = 1 \ i
+    Dim [by] = 1 \ i
+Next", @"{
+    var @int = default(int);
+    var @by = default(int);
+    for (int i = 0; i <= 1; i++)
+    {
+        try
+        {
+            @int = 1 / i;
+        }
+        catch
+        {
+        }
+        try
+        {
+            @by = 1 / i;
+        }
+        catch
+        {
+        }
+    }
+}");
+    }
+
+    [Fact]
+    public async Task GuardedDeclarationInALoopIsRenamedWhenAnotherLocalHasTheSameNameAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Class TestClass
-    Function Foo() As Integer
-        Return 1
+    Function Foo() As String
+        Return """"
     End Function
 
     Sub Run(a As Boolean)
         On Error Resume Next
         If a Then
-            Dim b = Foo()
+            Dim Length = Foo().Length
         End If
         For i = 1 To 2
-            Dim b = Foo()
-            Foo()
+            Dim Length = Foo().Length
         Next
     End Sub
 End Class", @"
 internal partial class TestClass
 {
-    public int Foo()
+    public string Foo()
     {
-        return 1;
+        return """";
     }
 
     public void Run(bool a)
     {
-        ;
-#error Cannot convert OnErrorResumeNextStatementSyntax - see comment for details
-        /* Cannot convert OnErrorResumeNextStatementSyntax, CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 121
-
-
-                Input:
-                        On Error Resume Next
-
-                 */
         if (a)
         {
-            int b = Foo();
+            int Length = default;
+            try
+            {
+                Length = Foo().Length;
+            }
+            catch
+            {
+            }
         }
+        var Length1 = default(int);
         for (int i = 1; i <= 2; i++)
         {
-            int b = Foo();
-            Foo();
+            try
+            {
+                Length1 = Foo().Length;
+            }
+            catch
+            {
+            }
         }
     }
-}----- Exception 1 of 2 -----
-
-1 target compilation errors:
-CS1029: #error: 'Cannot convert OnErrorResumeNextStatementSyntax - see comment for details'
------ Exception 2 of 2 -----
-CONVERSION ERROR: Conversion for OnErrorResumeNextStatement not implemented, please report this issue in 'On Error Resume Next' at character 121", incompatibleWithAutomatedCommentTesting: true);
+}");
     }
 
     /// <summary>

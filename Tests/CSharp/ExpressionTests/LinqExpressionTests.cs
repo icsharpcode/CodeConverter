@@ -851,15 +851,15 @@ Public Class C
         Return From w In words Where w = ""a""
     End Function
 End Class", @"using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
+using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
 
 public partial class C
 {
     public IEnumerable<string> M(string[] words)
     {
         return from w in words
-               where CultureInfo.CurrentCulture.CompareInfo.Compare(w, ""a"", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0
+               where Operators.CompareString(w, ""a"", true) == 0
                select w;
     }
 }", incompatibleWithAutomatedCommentTesting: true); // Option statement comments are lost

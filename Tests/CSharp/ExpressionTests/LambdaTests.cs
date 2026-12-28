@@ -135,8 +135,8 @@ internal partial class TestClass
                  group x by (byte)(x & b1) into Group
                  select new { k = Group.Key, Group };
         var q4 = bytes.AsQueryable().Select(x => (byte)(x & b1));
-        var q5 = bytes.AsQueryable().Select(x => (byte)~x);
-        var an = new { A = (byte)(b1 & b2), B = (byte)~b1 };
+        var q5 = bytes.AsQueryable().Select(x => unchecked((byte)~x));
+        var an = new { A = (byte)(b1 & b2), B = unchecked((byte)~b1) };
     }
 }");
     }

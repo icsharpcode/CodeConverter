@@ -76,7 +76,7 @@ internal class HandledEventsAnalysis
     public IEnumerable<MemberDeclarationSyntax> GetDeclarationsForHandlingBaseMembers()
     {
         return _handlingMethodsByPropertyName.Values
-            .Where(m => m.EventContainer.Kind == EventContainerKind.Property && !_type.Equals(m.PropertyDetails.Property?.ContainingType, SymbolEqualityComparer.IncludeNullability) && m.PropertyDetails.Property is not null)
+            .Where(m => m.EventContainer.Kind == EventContainerKind.Property && !_type.Equals(m.PropertyDetails.Property?.ContainingType, SymbolEqualityComparer.IncludeNullability) && m.PropertyDetails is { Property: not null, IsNeverWrittenOrOverridden: false })
             .Select(x => GetDeclarationsForHandlingBaseMembers(x));
     }
 
@@ -113,8 +113,8 @@ internal class HandledEventsAnalysis
     {
         // It should be safe to use the underscore name since in VB the compiler generates a backing field with that name, and errors if you try to clash with it
         var (nonRenamedEvents, renamedEvents) = decl.Variables
-            .SplitOn(v => ShouldGeneratePropertyFor(v.Identifier.Text),
-                v => (Variable: v, NewId: SyntaxFactory.Identifier("_" + v.Identifier.Text))
+            .SplitOn(v => ShouldGeneratePropertyFor(v.Identifier.ValueText),
+                v => (Variable: v, NewId: SyntaxFactory.Identifier("_" + v.Identifier.ValueText))
             );
 
         if (nonRenamedEvents.Any()) {
@@ -128,7 +128,7 @@ internal class HandledEventsAnalysis
         }
 
         foreach (var (variable, newId) in renamedEvents) {
-            var toHandle = _handlingMethodsByPropertyName[variable.Identifier.Text];
+            var toHandle = _handlingMethodsByPropertyName[variable.Identifier.ValueText];
             var propertySymbol = toHandle.PropertyDetails.Property;
 
             // This is overridden when a inheriting class handles the event - see other use of GetDeclarationsForFieldBackedProperty

@@ -25,9 +25,10 @@ internal static class LiteralConversions
 
         // The value is passed as an int from VB expression: "3"
         // Important to use value text, otherwise "10.0" gets coerced to and integer literal of 10 which can change semantics
+        var vbLiteralValue = value;
         value = ConvertLiteralNumericValueOrNull(value, convertedType) ?? value;
 
-        var (maybeTextForUser, maybeFullExpression) = ConvertNumericLiteralValueText(textForUser ?? value.ToString(), value);
+        var (maybeTextForUser, maybeFullExpression) = ConvertNumericLiteralValueText(textForUser ?? value.ToString(), value, vbLiteralValue);
         if (maybeFullExpression != null) return maybeFullExpression;
         textForUser = maybeTextForUser;
 
@@ -134,7 +135,7 @@ internal static class LiteralConversions
     ///  https://docs.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/data-types/type-characters
     ///  https://stackoverflow.com/a/166762/1128762
     /// </summary>
-    private static (string textForUser, ExpressionSyntax MaybeFullExpression) ConvertNumericLiteralValueText(string textForUser, object value)
+    private static (string textForUser, ExpressionSyntax MaybeFullExpression) ConvertNumericLiteralValueText(string textForUser, object value, object vbLiteralValue)
     {
         bool canBeBinaryOrHex = value switch {
             double _ => false,
@@ -145,44 +146,24 @@ internal static class LiteralConversions
 
         textForUser = textForUser.TrimEnd(_vbTypeLiteralNonHexSpecifierCharacters);
 
-        if (canBeBinaryOrHex && textForUser.StartsWith("&H", StringComparison.OrdinalIgnoreCase)) {
-            string hexValue = textForUser.Substring(2);
-            textForUser = "0x" + hexValue;
+        var negativeType = vbLiteralValue switch {
+            long and < 0 => CSSyntaxKind.LongKeyword,
+            int and < 0 => CSSyntaxKind.IntKeyword,
+            short and < 0 => CSSyntaxKind.ShortKeyword,
+            _ => CSSyntaxKind.None
+        };
+        if (negativeType != CSSyntaxKind.None && textForUser.StartsWith("&O", StringComparison.OrdinalIgnoreCase)) textForUser = $"&H{vbLiteralValue:X}"; // C# has no octal literals
 
-            bool replaceWithUncheckedExpr = false;
-            LiteralExpressionSyntax hexValueExpr = default;
-            CSSyntaxKind csSyntaxKind = CSSyntaxKind.None;
+        if (canBeBinaryOrHex && (textForUser.StartsWith("&H", StringComparison.OrdinalIgnoreCase) || textForUser.StartsWith("&B", StringComparison.OrdinalIgnoreCase))) {
+            textForUser = (textForUser[1] is 'H' or 'h' ? "0x" : "0b") + textForUser.Substring(2);
 
-            if (value is long) {
-                long parsedHexValue = long.Parse(hexValue, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                if (parsedHexValue < 0L) {
-                    hexValueExpr = NumericLiteral(SyntaxFactory.Literal(textForUser, parsedHexValue));
-                    csSyntaxKind = CSSyntaxKind.LongKeyword;
-                    replaceWithUncheckedExpr = true;
-                }
-            } else if (value is int) {
-                int parsedHexValue = int.Parse(hexValue, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                if (parsedHexValue < 0) {
-                    hexValueExpr = NumericLiteral(SyntaxFactory.Literal(textForUser, parsedHexValue));
-                    csSyntaxKind = CSSyntaxKind.IntKeyword;
-                    replaceWithUncheckedExpr = true;
-                }
-            }
-
-            // This is a very special case where for 8 digit hex strings, C# interprets them as unsigned ints, but VB interprets them as ints
-            // This can lead to a compile error if assigned to an int in VB. So in a case like 0x91234567, we generate `unchecked((int)0x91234567)`
+            // VB reads the digits as a signed value, but C# as an unsigned one if they don't fit the signed type. So for 0x91234567 we generate `unchecked((int)0x91234567)`
             // This way the value looks pretty close to before and remains a compile time constant
-            // The same applies to 16 digit hex strings that are converted to long
-            if (replaceWithUncheckedExpr) {
-                var checkedExpr = SyntaxFactory.CheckedExpression(
-                    CSSyntaxKind.UncheckedExpression,
-                    SyntaxFactory.CastExpression(
-                        SyntaxFactory.PredefinedType(SyntaxFactory.Token(csSyntaxKind)),
-                        hexValueExpr));
-                return (null, checkedExpr);
+            if (negativeType != CSSyntaxKind.None) {
+                var digits = NumericLiteral(SyntaxFactory.Literal(textForUser, Convert.ToInt64(vbLiteralValue, CultureInfo.InvariantCulture)));
+                return (null, SyntaxFactory.CheckedExpression(CSSyntaxKind.UncheckedExpression,
+                    SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(negativeType)), digits)));
             }
-        } else if (canBeBinaryOrHex && textForUser.StartsWith("&B", StringComparison.OrdinalIgnoreCase)) {
-            textForUser = "0b" + textForUser.Substring(2);
         } else if (textForUser.StartsWith("&", StringComparison.OrdinalIgnoreCase)) {
             textForUser = value.ToString();
         } else {

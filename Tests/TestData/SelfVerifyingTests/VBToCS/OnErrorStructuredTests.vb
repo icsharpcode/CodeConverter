@@ -519,4 +519,28 @@ EH:
         Assert.True(propagated)
         Assert.Equal("open, work, work, work, gave up", Logged())
     End Sub
+
+    <Fact>
+    Sub HandlerUsesLocalDeclaredAfterALabelJumpedBackTo()
+        On Error GoTo Failed
+Again:
+        Dim attempts As Integer ' Not declared before Again, where the handler couldn't use it
+        attempts += 1
+        If attempts < 3 Then GoTo Again
+        Throw New Exception()
+Failed:
+        Assert.Equal(3, attempts)
+    End Sub
+
+    <Fact>
+    Sub LocalKeepsItsValueWhenJumpingBackWithoutAHandler()
+        Dim jumps = 0
+        On Error GoTo 0 ' Has no handler that could use attempts
+Again:
+        Dim attempts As Integer
+        attempts += 1
+        jumps += 1
+        If jumps < 3 Then GoTo Again
+        Assert.Equal(3, attempts)
+    End Sub
 End Class

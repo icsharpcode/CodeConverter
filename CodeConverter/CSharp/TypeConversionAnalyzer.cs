@@ -26,6 +26,8 @@ internal class TypeConversionAnalyzer
     private readonly ExpressionEvaluator _expressionEvaluator;
     private readonly VisualBasicNullableExpressionsConverter _vbNullableExpressionsConverter;
 
+    public VisualBasicNullableExpressionsConverter NullableExpressionsConverter => _vbNullableExpressionsConverter;
+
     private readonly SmallIntegerOperatorPromotion _smallIntegerOperatorPromotion;
 
     public TypeConversionAnalyzer(SemanticModel semanticModel, CSharpCompilation csCompilation,
@@ -45,10 +47,31 @@ internal class TypeConversionAnalyzer
     public ExpressionSyntax CastPromotedOperatorResultIfNeeded(VBSyntax.ExpressionSyntax vbNode, ExpressionSyntax csNode)
     {
         if (!_smallIntegerOperatorPromotion.NeedsCastToVbType(vbNode)) return csNode;
-        var cast = CreateCast(csNode, _smallIntegerOperatorPromotion.GetPromotedTypeOrNull(vbNode));
-        return _smallIntegerOperatorPromotion.NeedsOwnUncheckedContext(vbNode)
-            ? SyntaxFactory.CheckedExpression(SyntaxKind.UncheckedExpression, cast)
-            : cast;
+        var vbType = _smallIntegerOperatorPromotion.GetPromotedTypeOrNull(vbNode);
+        return _smallIntegerOperatorPromotion.MayWrap(vbNode) ? CreateWrappingCast(csNode, vbType, vbNode) : CreateCast(csNode, vbType);
+    }
+
+    /// <summary>
+    /// Casts an int to a small integer type without throwing, even though the output is checked for overflow
+    /// </summary>
+    /// <remarks>
+    /// An unchecked context would also hide an overflow within the operands, which VB throws for (unless the build configuration removes the checks).
+    /// So where there may be one, the bits that don't fit are dropped before casting instead.
+    /// </remarks>
+    /// <param name="vbOperands">The expression the operands are in</param>
+    public ExpressionSyntax CreateWrappingCast(ExpressionSyntax csInt, ITypeSymbol smallType, VBSyntax.ExpressionSyntax vbOperands)
+    {
+        if (!_smallIntegerOperatorPromotion.MayOverflowWithin(vbOperands)) {
+            return SyntaxFactory.CheckedExpression(SyntaxKind.UncheckedExpression, CreateCast(csInt, smallType));
+        }
+        var bits = SmallIntegerOperatorPromotion.GetShiftCountMaskOrNull(smallType).Value + 1;
+        var isSigned = SmallIntegerOperatorPromotion.GetUnderlyingNumericType(smallType).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16;
+        ExpressionSyntax Apply(SyntaxKind kind, ExpressionSyntax left, int right) =>
+            SyntaxFactory.BinaryExpression(kind, left.AddParens(), LiteralConversions.GetLiteralExpression(right));
+        var inRange = isSigned
+            ? Apply(SyntaxKind.RightShiftExpression, Apply(SyntaxKind.LeftShiftExpression, csInt, 32 - bits), 32 - bits)
+            : Apply(SyntaxKind.BitwiseAndExpression, csInt, (1 << bits) - 1);
+        return CreateCast(inRange.AddParens(), smallType);
     }
 
     /// <inheritdoc cref="SmallIntegerOperatorPromotion.GetVbShiftedType"/>
@@ -196,10 +219,11 @@ internal class TypeConversionAnalyzer
         switch (conversionKind) {
             case TypeConversionKind.FractionalNumberRoundThenCast:
                 if (GetRoundedConstantOrNull(vbNode, csNode, vbConvertedType) is { } roundedConstant) return roundedConstant;
-                csNode = vbType.IsNullable() && vbConvertedType.IsNullable() 
-                    ? _vbNullableExpressionsConverter.InvokeConversionWhenNotNull(vbNode, csNode, GetMathRoundMemberAccess(), GetTypeSyntax(vbConvertedType)) 
-                    : AddRoundInvocation(vbType.IsNullable() ? csNode.NullableGetValueExpression() : csNode);
-
+                var roundMethod = GetRoundMethod(vbNode, vbConvertedType);
+                if (vbType.IsNullable() && vbConvertedType.IsNullable()) {
+                    return _vbNullableExpressionsConverter.InvokeConversionWhenNotNull(vbNode, csNode, roundMethod, GetTypeSyntax(vbConvertedType));
+                }
+                csNode = SyntaxFactory.InvocationExpression(roundMethod, ExpressionSyntaxExtensions.CreateArgList(vbType.IsNullable() ? csNode.NullableGetValueExpression() : csNode));
                 return AddTypeConversion(vbNode, csNode, TypeConversionKind.NonDestructiveCast, addParenthesisIfNeeded, vbType, vbConvertedType);
             case TypeConversionKind.EnumConversionThenCast:
                 vbConvertedType.IsNullable(out var convertedNullableType);
@@ -213,11 +237,17 @@ internal class TypeConversionAnalyzer
                 var enumUnderlyingType = ((INamedTypeSymbol) vbType).EnumUnderlyingType;
                 csNode = AddTypeConversion(vbNode, csNode, TypeConversionKind.NonDestructiveCast, addParenthesisIfNeeded, vbType, enumUnderlyingType);
                 return AddTypeConversion(vbNode, csNode, TypeConversionKind.Conversion, addParenthesisIfNeeded, enumUnderlyingType, vbConvertedType);
+            case TypeConversionKind.UserDefinedConversion:
+                var conversionOperator = ClassifyVbConversion(vbType, vbConvertedType).MethodSymbol;
+                var operand = AddExplicitConversion(vbNode, csNode, forceSourceType: vbType, forceTargetType: conversionOperator.Parameters.Single().Type);
+                var result = CreateCast(operand, conversionOperator.ReturnType);
+                return AddExplicitConversion(vbNode, result, forceSourceType: conversionOperator.ReturnType, forceTargetType: vbConvertedType);
             case TypeConversionKind.LiteralSuffix:
                 if (csNode is CSSyntax.LiteralExpressionSyntax && vbNode is VBSyntax.LiteralExpressionSyntax { Token: { Value: { } val, Text: { } text } } && LiteralConversions.GetLiteralExpression(val, text, vbConvertedType) is { } csLiteral) {
                     return csLiteral;
                 }
-                return csNode;
+                // A negative hex or binary literal has a type of its own rather than a suffix, e.g. unchecked((int)0xFFFFFFFF)
+                return csNode is CSSyntax.CheckedExpressionSyntax ? CreateCast(csNode, vbConvertedType) : csNode;
             case TypeConversionKind.Unknown:
             case TypeConversionKind.Identity:
                 return addParenthesisIfNeeded ? vbNode.ParenthesizeIfPrecedenceCouldChange(csNode) : csNode;
@@ -229,7 +259,7 @@ internal class TypeConversionAnalyzer
             case TypeConversionKind.NullableBool:
                 return csNode.EqualsTrue();
             case TypeConversionKind.StringToCharArray:
-                var memberAccessExpressionSyntax = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, csNode, ValidSyntaxFactory.IdentifierName(nameof(string.ToCharArray)));
+                var memberAccessExpressionSyntax = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, csNode.AddParensUnlessPrimary(), ValidSyntaxFactory.IdentifierName(nameof(string.ToCharArray)));
                 return SyntaxFactory.InvocationExpression(memberAccessExpressionSyntax,
                     SyntaxFactory.ArgumentList());
             case TypeConversionKind.DelegateConstructor:
@@ -240,7 +270,7 @@ internal class TypeConversionAnalyzer
     }
 
     /// <summary>
-    /// VB converts a fractional constant at compile time, rounding to even, so the result is still a constant (e.g. for a Const or a Case), whereas Math.Round isn't.
+    /// VB converts a fractional constant at compile time, rounding to even, so the result is still a constant (e.g. for a Const or a Case), whereas a call isn't.
     /// Only a literal or a named constant is folded, so a calculation stays visible.
     /// A caller may convert a larger C# expression than <paramref name="vbNode"/> (e.g. the whole of a compound assignment), which mustn't be replaced by its constant.
     /// </summary>
@@ -297,6 +327,13 @@ internal class TypeConversionAnalyzer
             return GetCommonDelegateTypeOrNull(vbNode, vbConvertedType) is {} ? TypeConversionKind.DelegateConstructor : TypeConversionKind.Unknown;
         }
 
+        var vbConversion = ClassifyVbConversion(vbType, vbConvertedType);
+        if (vbConversion.MethodSymbol is { } conversionOperator && !vbType.IsNullable()) { // Otherwise VB may lift the conversion, giving Nothing for Nothing
+            return IsStandardConversionInCSharp(vbType, conversionOperator.Parameters.Single().Type) && IsStandardConversionInCSharp(conversionOperator.ReturnType, vbConvertedType)
+                ? AnalyzeVbConversion(alwaysExplicit, vbType, vbConvertedType, vbConversion)
+                : TypeConversionKind.UserDefinedConversion;
+        }
+
         if (vbType.IsEnumType()) {
             if (vbConvertedType.IsNumericType()) {
                 return TypeConversionKind.NonDestructiveCast;
@@ -320,18 +357,27 @@ internal class TypeConversionAnalyzer
             return TypeConversionKind.EnumConversionThenCast;
         }
 
-        var vbCompilation = (VBasic.VisualBasicCompilation) _semanticModel.Compilation;
-        var vbConversion = vbCompilation.ClassifyConversion(vbType, vbConvertedType);
         var csType = GetCSType(vbType, vbNode);
         var csConvertedType = GetCSType(vbConvertedType);
 
         if (csType != null && csConvertedType != null &&
-            TryAnalyzeCsConversion(vbCompilation, vbNode, csType, csConvertedType, vbConversion, vbConvertedType, vbType, isConst, forceSourceType != null, out TypeConversionKind analyzeConversion)) {
+            TryAnalyzeCsConversion(vbNode, csType, csConvertedType, vbConversion, vbConvertedType, vbType, isConst, forceSourceType != null, out TypeConversionKind analyzeConversion)) {
             return analyzeConversion;
         }
 
         return AnalyzeVbConversion(alwaysExplicit, vbType, vbConvertedType, vbConversion);
     }
+
+    private Conversion ClassifyVbConversion(ITypeSymbol from, ITypeSymbol to) => ((VBasic.VisualBasicCompilation)_semanticModel.Compilation).ClassifyConversion(from, to);
+
+    /// <summary>
+    /// VB converts to the operand type of a user-defined CType, and from its result type, with any conversion between the types (e.g. enum to Integer, or Integer to String),
+    /// whereas C# only does so with a standard conversion.
+    /// </summary>
+    private bool IsStandardConversionInCSharp(ITypeSymbol from, ITypeSymbol to) =>
+        GetCSType(from) is { } csFrom && GetCSType(to) is { } csTo
+            ? _csCompilation.ClassifyConversion(csFrom, csTo).IsImplicit
+            : ClassifyVbConversion(from, to).IsWidening;
 
     /// <remarks>
     /// An operator C# promotes to int is still an int here unless <see cref="CastPromotedOperatorResultIfNeeded"/> cast it back
@@ -357,7 +403,7 @@ internal class TypeConversionAnalyzer
             (vbConvertedType.TypeKind == TypeKind.Delegate || vbConvertedType.Name == nameof(Delegate) || vbConvertedType.SpecialType == SpecialType.System_Object) &&
             _semanticModel.GetSymbolInfo(vbLambda).Symbol is IMethodSymbol lambdaSymbol)
         {
-            return CreateCommonDelegateTypeSyntax(lambdaSymbol);
+            return vbConvertedType.IsDelegateReferencableByName() ? (CSSyntax.NameSyntax) GetTypeSyntax(vbConvertedType) : CreateCommonDelegateTypeSyntax(lambdaSymbol);
         }
 
         return null;
@@ -385,8 +431,8 @@ internal class TypeConversionAnalyzer
 
     private ITypeSymbol GetCSType(ITypeSymbol vbType, VBSyntax.ExpressionSyntax vbNode = null)
     {
-        // C# does not have literals for short/ushort, so the actual type here is integer
-        if (vbNode is VBSyntax.LiteralExpressionSyntax literal &&
+        // C# does not have literals for short/ushort, so the actual type here is integer, except that a negative one (in hex or binary) is cast already
+        if (vbNode is VBSyntax.LiteralExpressionSyntax { Token.Value: not (short and < 0) } literal &&
             literal.IsKind(VBasic.SyntaxKind.NumericLiteralExpression) &&
             literal.Token.Text.EndsWith("S", StringComparison.InvariantCulture)) {
             return _csCompilation.GetSpecialType(SpecialType.System_Int32);
@@ -397,7 +443,7 @@ internal class TypeConversionAnalyzer
         return csType;
     }
 
-    private bool TryAnalyzeCsConversion(VBasic.VisualBasicCompilation vbCompilation, VBSyntax.ExpressionSyntax vbNode, ITypeSymbol csType,
+    private bool TryAnalyzeCsConversion(VBSyntax.ExpressionSyntax vbNode, ITypeSymbol csType,
         ITypeSymbol csConvertedType, Conversion vbConversion, ITypeSymbol vbConvertedType, ITypeSymbol vbType, bool isConst, bool sourceForced,
         out TypeConversionKind typeConversionKind)
     {
@@ -407,7 +453,7 @@ internal class TypeConversionAnalyzer
         vbConvertedType.IsNullable(out var underlyingVbConvertedType);
         underlyingVbType ??= vbType;
         underlyingVbConvertedType ??= vbConvertedType;
-        var vbUnderlyingConversion = vbCompilation.ClassifyConversion(underlyingVbType, underlyingVbConvertedType);
+        var vbUnderlyingConversion = ClassifyVbConversion(underlyingVbType, underlyingVbConvertedType);
 
         csType.IsNullable(out var underlyingCsType);
         csConvertedType.IsNullable(out var underlyingCsConvertedType);
@@ -532,11 +578,20 @@ internal class TypeConversionAnalyzer
         return TypeConversionKind.Unknown;
     }
 
-    private MemberAccessExpressionSyntax GetMathRoundMemberAccess()
+    /// <summary>
+    /// Convert rounds half to even and throws on overflow like VB, whereas casting the result of Math.Round gives an arbitrary value.
+    /// The cast is kept if the project has VB's overflow checks turned off, and in an expression tree, since EF6 and EF Core's Sqlite provider can't translate Convert.
+    /// </summary>
+    private MemberAccessExpressionSyntax GetRoundMethod(VBSyntax.ExpressionSyntax vbNode, ITypeSymbol targetType)
     {
-        _extraUsingDirectives.Add("System");
-        return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
-            ValidSyntaxFactory.IdentifierName("Math"),  ValidSyntaxFactory.IdentifierName("Round"));
+        _extraUsingDirectives.Add(nameof(System));
+        if (!_semanticModel.Compilation.Options.CheckOverflow || _vbNullableExpressionsConverter.IsWithinExpressionTree) return (MemberAccessExpressionSyntax)ValidSyntaxFactory.MemberAccess(nameof(Math), nameof(Math.Round));
+        var convertMethodName = $"To{SmallIntegerOperatorPromotion.GetUnderlyingNumericType(targetType).Name}";
+        // e.g. by an implementation of IValueConverter.Convert
+        var isConvertHidden = _semanticModel.LookupSymbols(vbNode.SpanStart, name: nameof(Convert)).Any(s => s.ToDisplayString() != typeof(Convert).FullName);
+        return (MemberAccessExpressionSyntax)(isConvertHidden
+            ? ValidSyntaxFactory.MemberAccess(nameof(System), nameof(Convert), convertMethodName)
+            : ValidSyntaxFactory.MemberAccess(nameof(Convert), convertMethodName));
     }
 
     private MemberAccessExpressionSyntax GetConversionsMemberAccess(ITypeSymbol type)
@@ -562,13 +617,6 @@ internal class TypeConversionAnalyzer
             ValidSyntaxFactory.IdentifierName("Conversions"), 
             SyntaxFactory.GenericName(SyntaxFactory.Identifier("ToGenericParameter"), 
                 SyntaxFactory.TypeArgumentList(SyntaxFactory.SingletonSeparatedList<TypeSyntax>(ValidSyntaxFactory.IdentifierName(typeParameter.Name)))));
-    }
-
-    private ExpressionSyntax AddRoundInvocation(ExpressionSyntax csNode)
-    {
-        var memberAccess = GetMathRoundMemberAccess();
-        var arguments = SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(csNode)));
-        return SyntaxFactory.InvocationExpression(memberAccess, arguments);
     }
 
     /// <summary>
@@ -682,6 +730,7 @@ internal class TypeConversionAnalyzer
         Conversion,
         EnumConversionThenCast,
         EnumCastThenConversion,
+        UserDefinedConversion,
         NullableBool,
         StringToCharArray,
         DelegateConstructor,

@@ -2342,6 +2342,31 @@ Public Class CastTests
     End Sub
 
     <Fact>
+    Sub TestConversionsAroundUserDefinedCType()
+        Dim money As Money = 0.6 ' Rounds to an Integer before converting to Money
+        Assert.Equal(1, money.Amount)
+
+        Dim amount As Decimal = 2.5D
+        Dim complex As System.Numerics.Complex = amount ' C# has no implicit Decimal to Double conversion
+        Assert.Equal(2.5, complex.Real)
+
+        Dim enumValue As TestEnum = money
+        Assert.Equal(TestEnum.Second, enumValue)
+    End Sub
+
+    Private Structure Money
+        Public Amount As Integer
+
+        Public Shared Widening Operator CType(amount As Integer) As Money
+            Return New Money With {.Amount = amount}
+        End Operator
+
+        Public Shared Widening Operator CType(money As Money) As Integer
+            Return money.Amount
+        End Operator
+    End Structure
+
+    <Fact>
     Sub TestCTypeThenImplicitCast()
         Dim castedToDoubleThenDecimal = Sub() CTypeToDouble(Decimal.MaxValue)
         Assert.Throws(Of InvalidCastException)(castedToDoubleThenDecimal)
@@ -2349,6 +2374,12 @@ Public Class CastTests
 
         Dim enumString = EnumTypeToString(CType("1", TestEnum))
         Assert.Equal("Second", enumString)
+    End Sub
+
+    <Fact>
+    Sub FractionalToIntegralOverflowThrows()
+        Dim tooLarge = 3000000000.0
+        Assert.Throws(Of OverflowException)(Function() CObj(CInt(tooLarge)))
     End Sub
 
     Private Function CTypeToDouble(input As Object) As Decimal?

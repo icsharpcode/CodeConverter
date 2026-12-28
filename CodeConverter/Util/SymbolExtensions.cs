@@ -372,33 +372,23 @@ internal static class SymbolExtensions
         return symbol as ITypeSymbol;
     }
 
+    /// <remarks>Leaves out an overriding property with parameters, since MyClass access to those isn't implemented</remarks>
+    public static bool HasVirtualDispatch(this ISymbol symbol) =>
+        !symbol.IsAbstract && (symbol.IsVirtual || symbol.IsOverride && symbol is not IPropertySymbol { Parameters.Length: > 0 });
+
+    /// <summary>The property that <paramref name="symbol"/> is the backing field of, where using the field skips virtual dispatch</summary>
+    public static IPropertySymbol GetVirtualAutoPropertyOrNull(this ISymbol symbol) =>
+        symbol is IFieldSymbol { IsImplicitlyDeclared: true, AssociatedSymbol: IPropertySymbol property } && property.HasVirtualDispatch() ? property : null;
+
     public static bool IsGenericMethod(this ISymbol symbol)
     {
         return symbol is IMethodSymbol ms && (ms.IsGenericMethod || ms.IsReducedTypeParameterMethod());
     }
-    public static bool IsNonPublicInterfaceImplementation(this ISymbol declaredSymbol)
-    {
-        return declaredSymbol switch {
-            IMethodSymbol methodSymbol => methodSymbol.DeclaredAccessibility != Accessibility.Public &&
-                                          methodSymbol.ExplicitInterfaceImplementations.Any(),
-            IPropertySymbol propertySymbol => propertySymbol.DeclaredAccessibility != Accessibility.Public &&
-                                              propertySymbol.ExplicitInterfaceImplementations.Any(),
-            _ => throw new ArgumentOutOfRangeException(nameof(declaredSymbol))
-        };
-    }
-
-    public static bool IsRenamedInterfaceMember(this ISymbol declaredSymbol,
-        SyntaxToken directlyConvertedCsIdentifier, IEnumerable<ISymbol> explicitInterfaceImplementations)
-    {
-        bool IsRenamed(ISymbol csIdentifier) =>
-            declaredSymbol switch {
-                IMethodSymbol methodSymbol => !StringComparer.OrdinalIgnoreCase.Equals(directlyConvertedCsIdentifier.Value, csIdentifier.Name) && methodSymbol.ExplicitInterfaceImplementations.Any(),
-                IPropertySymbol propertySymbol => !StringComparer.OrdinalIgnoreCase.Equals(directlyConvertedCsIdentifier.Value, csIdentifier.Name) && propertySymbol.ExplicitInterfaceImplementations.Any(),
-                _ => throw new ArgumentOutOfRangeException(nameof(declaredSymbol))
-            };
-
-        return explicitInterfaceImplementations.Any(IsRenamed);
-    }
+    /// <remarks>C# only implements an interface implicitly with the same name, and when the member (including each accessor the interface needs) is public</remarks>
+    public static bool NeedsExplicitInterfaceImplementation(this ISymbol symbol) =>
+        symbol.ExplicitInterfaceImplementations().Any(i => !StringComparer.OrdinalIgnoreCase.Equals(symbol.Name, i.Name)) ||
+        new[] { symbol, (symbol as IPropertySymbol)?.GetMethod, (symbol as IPropertySymbol)?.SetMethod }
+            .Any(s => s is { DeclaredAccessibility: not Accessibility.Public } && s.ExplicitInterfaceImplementations().Any());
 }
 
 public enum SymbolVisibility

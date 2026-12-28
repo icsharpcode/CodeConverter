@@ -1106,7 +1106,7 @@ internal partial class TestClass
     }
 
     [Fact]
-    public async Task SelectCaseComparesOriginalStringAsync()
+    public async Task SelectCaseOrdersStringsAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Public Class TestClass
     Shared Function Shelf(name As String, last As String, letter As Char, limit As Object) As String
@@ -1129,17 +1129,17 @@ public partial class TestClass
 {
     public static string Shelf(string name, string last, char letter, object limit)
     {
-        switch (name)
+        switch (name ?? """")
         {
             case ""A1"":
             case ""B"":
             case ""3"":
                 return ""fixed"";
             case var @case when Operators.CompareString(""A"", @case, false) <= 0 && Operators.CompareString(@case, ""K"", false) <= 0:
-            case var case1 when Operators.CompareString(case1, last, false) == 0:
+            case var case1 when case1 == (last ?? """"):
                 return ""left"";
-            case var case2 when Operators.CompareString(case2, Conversions.ToString(letter), false) == 0:
-            case var case3 when Operators.CompareString(case3, """", false) == 0:
+            case var case2 when case2 == letter.ToString():
+            case var case3 when case3 == """":
             case var case4 when Operators.ConditionalCompareObjectGreater(case4, limit, false):
                 return ""other"";
             case var case5 when Operators.CompareString(case5, ""S"", false) < 0:
@@ -1408,17 +1408,17 @@ Private Function Test(astr_Temp As String) As Nullable(Of Boolean)
             Return Nothing
     End Select
 End Function
-End Class", @"using System.Globalization;
+End Class", @"using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
 
 internal partial class Issue579SelectCaseWithCaseInsensitiveTextCompare
 {
     private bool? Test(string astr_Temp)
     {
-        switch (astr_Temp ?? """")
+        switch (astr_Temp)
         {
-            case var @case when CultureInfo.CurrentCulture.CompareInfo.Compare(@case, ""Test"", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0:
+            case var @case when Operators.CompareString(@case, ""Test"", true) == 0:
                 return true;
-            case var case1 when CultureInfo.CurrentCulture.CompareInfo.Compare(case1, astr_Temp ?? """", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0:
+            case var case1 when Operators.CompareString(case1, astr_Temp, true) == 0:
                 return false;
             default:
                 return default;
@@ -1970,8 +1970,8 @@ public partial class TestClass
     {
         set_Item(0, get_Item(0) + 2);
         set_Item(0, get_Item(0) * 2);
-        set_Item(0, (int)Math.Round(Math.Pow(get_Item(0), 2d)));
-        set_Item(0, (int)Math.Round(get_Item(0) / 2d));
+        set_Item(0, Convert.ToInt32(Math.Pow(get_Item(0), 2d)));
+        set_Item(0, Convert.ToInt32(get_Item(0) / 2d));
         set_Item(0, get_Item(0) - 2);
         set_Item(0, get_Item(0) / 2);
         set_Item(0, get_Item(0) << 2);

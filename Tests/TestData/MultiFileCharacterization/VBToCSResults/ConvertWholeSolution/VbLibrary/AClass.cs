@@ -21,6 +21,11 @@ namespace VbLibrary
             anArrayWithNonStaticInitializerReferencingOtherPart = initialAnArrayWithNonStaticInitializerReferencingOtherPart();
         }
 
+        private void SetBackingFieldFromOtherPart()
+        {
+            MyClassBackingFieldSetInOtherPart = 1;
+        }
+
         private void UseOutParameterInClass()
         {
             var x = default(object);

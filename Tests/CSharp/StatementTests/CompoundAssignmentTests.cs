@@ -176,14 +176,14 @@ internal partial class C
         receiver[index1] = Operators.AddObject(receiver[index1], o);
         var receiver1 = _ints;
         var index2 = Idx();
-        receiver1[index2] = (int)Math.Round(receiver1[index2] + 2.5d);
+        receiver1[index2] = Convert.ToInt32(receiver1[index2] + 2.5d);
         var receiver2 = _points;
         var index3 = Idx();
         receiver2[index3].X = Conversions.ToInteger(Operators.AddObject(receiver2[index3].X, o));
         var receiver3 = GetH();
         receiver3.F = Conversions.ToInteger(Operators.AddObject(receiver3.F, o));
         var receiver4 = GetH();
-        receiver4.P = (int)Math.Round(receiver4.P + 2.5d);
+        receiver4.P = Convert.ToInt32(receiver4.P + 2.5d);
         var receiver5 = GetH();
         var index4 = Idx();
         receiver5.set_Q(index4, (byte)(receiver5.get_Q(index4) + 1));
@@ -279,8 +279,8 @@ internal partial class C
     private int _i;
     public void M(byte b, double d)
     {
-        _i = (int)Math.Round(Math.Pow(_i, 2d));
-        b = (byte)Math.Round(Math.Pow(b, 2d));
+        _i = Convert.ToInt32(Math.Pow(_i, 2d));
+        b = Convert.ToByte(Math.Pow(b, 2d));
         d = Math.Pow(d, 2d);
     }
 }");
@@ -384,12 +384,12 @@ internal partial class C
     public void M(decimal m, int? n, string s, bool b, float sg, double d)
     {
         m = (decimal)Math.Pow((double)m, 2d);
-        n = n.HasValue ? (int)Math.Round(Math.Pow(n.Value, 2d)) : null;
+        n = n.HasValue ? Convert.ToInt32(Math.Pow(n.Value, 2d)) : null;
         s = Math.Pow(Conversions.ToDouble(s), 2d).ToString();
         b = Conversions.ToBoolean(Math.Pow(Conversions.ToDouble(b), 2d));
-        sg = (long)Math.Round(sg) / 2L;
-        d = (long)Math.Round(d) / 2L;
-        m = (long)Math.Round(m) / 2L;
+        sg = Convert.ToInt64(sg) / 2L;
+        d = Convert.ToInt64(d) / 2L;
+        m = Convert.ToInt64(m) / 2L;
     }
 }");
     }
@@ -484,7 +484,7 @@ internal partial class C
         s = (S)((int)s - 200);
         i = (I)((long)i + 1L);
         i = (I)((long)i + 1L);
-        u = (U)Math.Round((decimal)u + 1m);
+        u = (U)Convert.ToUInt64((decimal)u + 1m);
     }
 }");
     }
@@ -528,8 +528,8 @@ internal partial class C
 {
     public void M(int x, double d, DateTime t)
     {
-        x = (int)Math.Round(x / default(double));
-        x = (int)Math.Round(x / (double)default);
+        x = Convert.ToInt32(x / default(double));
+        x = Convert.ToInt32(x / (double)default);
         d += default(double);
         t = Conversions.ToDate(Conversions.ToString(t) + null);
     }

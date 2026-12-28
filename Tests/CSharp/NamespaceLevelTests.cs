@@ -968,6 +968,44 @@ BC30614: 'MustOverride' method 'Public MustOverride Function F2() As Integer' ca
     }
 
     [Fact]
+    public async Task MyClassCallToOverridingOrInheritedMethodAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Class A
+    Public Overrides Function ToString() As String ' Comment ends up out of order, but attached to correct method
+        Return ""A""
+    End Function
+    Sub Test()
+        MyClass.ToString()
+        MyClass.GetHashCode() ' No version to call in this class: it's only inherited
+    End Sub
+    Overridable Async Function lock() As Task ' Comment ends up out of order, but attached to correct method
+        Await MyClass.lock()
+    End Function
+End Class", @"using System.Threading.Tasks;
+
+internal partial class A
+{
+    public string MyClassToString()
+    {
+        return ""A"";
+    }
+
+    public override string ToString() => MyClassToString(); // Comment ends up out of order, but attached to correct method
+    public void Test()
+    {
+        MyClassToString();
+        base.GetHashCode(); // No version to call in this class: it's only inherited
+    }
+    public async Task MyClasslock()
+    {
+        await MyClasslock();
+    }
+
+    public virtual Task @lock() => MyClasslock(); // Comment ends up out of order, but attached to correct method
+}");
+    }
+
+    [Fact]
     public async Task MyClassVirtualCallPropertyAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Public MustInherit Class A
@@ -984,19 +1022,7 @@ End Class",
 public abstract partial class A
 {
     public int MyClassP1 { get; set; } = 1;
-
-    public virtual int P1
-    {
-        get
-        {
-            return MyClassP1;
-        }
-
-        set
-        {
-            MyClassP1 = value;
-        }
-    }
+    public virtual int P1 { get => MyClassP1; set => MyClassP1 = value; }
     public abstract int P2 { get; set; }
     public void TestMethod()
     {

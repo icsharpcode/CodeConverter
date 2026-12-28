@@ -26,7 +26,7 @@ public partial class C
     public void M()
     {
         var data = from d in new[] { 1.2d, 2.2d, 3.4d, 5.6d }
-                   let i = (int)Math.Round(Math.Floor(d))
+                   let i = Convert.ToInt32(Math.Floor(d))
                    where i % 2 == 1
                    select i;
     }

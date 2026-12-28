@@ -130,7 +130,7 @@ public static class ValidSyntaxFactory
     }
 
     private static string GetInferredMemberName(ExpressionSyntax expression) => expression switch {
-        IdentifierNameSyntax id => id.Identifier.ValueText,
+        IdentifierNameSyntax id when !id.HasAnnotations(AnnotationConstants.ParentPropertyAccessorKindAnnotation) => id.Identifier.ValueText, // Otherwise it's renamed later
         MemberAccessExpressionSyntax { Name: var name } => name.Identifier.ValueText,
         _ => null
     };

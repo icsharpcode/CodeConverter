@@ -30,6 +30,14 @@ internal partial class TestClass
     }
 
     [Fact]
+    public async Task XmlEntitiesAreDecodedAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Dim x = <x a=""&quot;"">&lt;&#65;<%= ""&lt; isn't decoded in a string"" %></x>", @"{
+    var x = new XElement(""x"", new XAttribute(""a"", ""\""""), ""<A"", ""&lt; isn't decoded in a string"");
+}");
+    }
+
+    [Fact]
     public async Task TwoLayerNestedXmlWithExpressionsAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Class TestClass
@@ -258,7 +266,7 @@ internal partial class TestClass
     {
         await TestConversionVisualBasicToCSharpAsync(@"' Place Imports statements at the top of your program.  
 Imports <xmlns=""http://DefaultNamespace"">
-Imports <xmlns:ns=""http://NewNamespace"">
+Imports <xmlns:ns=""http://NewNamespace?a&amp;b"">
 
 Module Module1
 
@@ -281,7 +289,7 @@ internal static class XmlImportsCodeToConvert
 {
     // Place Imports statements at the top of your program.  
     internal static readonly XNamespace Default = ""http://DefaultNamespace"";
-    internal static readonly XNamespace ns = ""http://NewNamespace"";
+    internal static readonly XNamespace ns = ""http://NewNamespace?a&b"";
     private static readonly XAttribute[] namespaceAttributes = {
         new XAttribute(""xmlns"", Default.NamespaceName),
         new XAttribute(XNamespace.Xmlns + ""ns"", ns.NamespaceName)
