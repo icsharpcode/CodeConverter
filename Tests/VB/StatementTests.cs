@@ -1790,6 +1790,141 @@ End Class");
         
 
     [Fact]
+    public async Task ObjectCreationExpressionNotAsStatementAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.IO;
+
+class Item {
+    public void Use() { }
+}
+
+class TestClass {
+    void TestMethod(bool condition) {
+        new Item().Use();
+        var item = new Item();
+        using (new MemoryStream()) { }
+        Func<Item> create = () => new Item();
+        if (condition) item.Use();
+    }
+    Item Create() => new Item();
+}",
+            @"Imports System
+Imports System.IO
+
+Friend Class Item
+    Public Sub Use()
+    End Sub
+End Class
+
+Friend Class TestClass
+    Private Sub TestMethod(condition As Boolean)
+        Call New Item().Use()
+        Dim item = New Item()
+        Using New MemoryStream()
+        End Using
+        Dim create As Func(Of Item) = Function() New Item()
+        If condition Then item.Use()
+    End Sub
+    Private Function Create() As Item
+        Return New Item()
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ObjectCreationExpressionAsStatementAsync() {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"using System;
+using System.Collections.Generic;
+
+class Registered {
+    public int Value { get; set; }
+    public Registered(List<Registered> owner) {
+        owner.Add(this);
+    }
+}
+
+struct Point {
+    public Point(int x) { }
+}
+
+class TestClass {
+    void TestMethod(List<Registered> owner, bool condition) {
+        new Registered(owner);
+        new Registered(owner) { Value = 1 };
+        new List<int> { 1 };
+        new Point(1);
+        if (condition) new Registered(owner);
+        for (new Registered(owner); condition; new Registered(owner)) { }
+        Action register = () => new Registered(owner);
+        Action registerInBlock = () => { new Registered(owner); };
+    }
+    void Register(List<Registered> owner) => new Registered(owner);
+    TestClass(List<Registered> owner) => new Registered(owner);
+}",
+            @"Imports System
+Imports System.Collections.Generic
+
+Friend Class Registered
+    Public Property Value As Integer
+    Public Sub New(owner As List(Of Registered))
+        owner.Add(Me)
+    End Sub
+End Class
+
+Friend Structure Point
+    Public Sub New(x As Integer)
+    End Sub
+End Structure
+
+Friend Class TestClass
+    Private Sub TestMethod(owner As List(Of Registered), condition As Boolean)
+        With New Registered(owner)
+        End With
+        With New Registered(owner) With {
+            .Value = 1
+        }
+        End With
+        With New List(Of Integer) From {
+            1
+        }
+        End With
+        With New Point(1)
+        End With
+        If condition Then
+            With New Registered(owner)
+            End With
+        End If
+        With New Registered(owner)
+        End With
+
+        While condition
+
+            With New Registered(owner)
+            End With
+        End While
+        Dim register As Action = Sub()
+                                     With New Registered(owner)
+                                     End With
+                                 End Sub
+        Dim registerInBlock As Action = Sub()
+                                            With New Registered(owner)
+                                            End With
+                                        End Sub
+    End Sub
+    Private Sub Register(owner As List(Of Registered))
+        With New Registered(owner)
+        End With
+    End Sub
+    Private Sub New(owner As List(Of Registered))
+        With New Registered(owner)
+        End With
+    End Sub
+End Class");
+    }
+
+    [Fact]
     public async Task SelectCase1Async()
     {
         await TestConversionCSharpToVisualBasicAsync(@"class TestClass

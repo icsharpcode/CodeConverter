@@ -48,25 +48,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Don't emit Me on the first parameter of an extension method - [#1118](https://github.com/icsharpcode/CodeConverter/issues/1118)
 * Truncate towards zero when converting a fractional number to an integer, instead of inheriting VB's rounding - [#1021](https://github.com/icsharpcode/CodeConverter/issues/1021)
 * Convert nint/nuint to IntPtr/UIntPtr instead of the undefined nint/System.nint
+* Convert the null-coalescing assignment `??=`, as a statement and as a value, instead of failing to convert it or assigning unconditionally
 * Keep a variable name from binding to another symbol with the same name: keep `As T` on a local, `Using`, `For` or `For Each` variable (also for `var`) where needed, e.g. `For month As Integer` vs the `Month` function or a field, and qualify a generic type named like a variable (`Global.Item(Of Integer)`)
 * Rename a `for`, `foreach`, `using` or `fixed` variable that differs only by case from a parameter, local or the member when the statement's body isn't a block, and a local declared directly in a `switch` section
 * Add Overloads to methods, properties and indexers when an inherited member has the same name
+* Convert C#'s `new` on a field, constant, event, nested type, delegate or enum to Shadows, as Overloads isn't valid there, and drop it on a module member
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
+* Give an override of one property accessor the accessors of the property it overrides: ReadOnly/WriteOnly, or the inherited accessor calling MyBase (BC30124, BC30362)
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
 * Repeat the default values of optional parameters on a member that implements or overrides another and leaves them out, as VB requires
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
+* Repeat the inherited type parameter constraints on an override or explicit interface implementation, as VB requires, instead of a method that overrides or implements nothing (BC32077, BC32078)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
+* Keep the element names of tuple types and tuple literals, instead of dropping them so access by name didn't compile (BC30456)
 * Convert a custom event whose accessors are expression-bodied, or whose accessor assigns a name that doesn't bind, instead of failing
 * Leave the RaiseEvent accessor of a custom event empty when it forwards to an inherited event, which VB can't raise (BC30029)
 * Raise only a member holding the event's delegate from the RaiseEvent accessor of a custom event, not e.g. a counter its accessors also assign
 * Add to and remove from a delegate variable with `Delegate.Combine` and `Delegate.Remove` outside an event accessor too (`callback += handler` failed with BC30452), and not for a plain assignment in an accessor, which added its handler twice
 * Escape the name of an event that is a VB keyword (BC30183)
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
+* Convert an object creation used as a statement, `new X();`, to a `With New X()` block, VB has no such statement (BC30035)
 * Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`, unless it's protected and VB could bind it to another member
 * Rename an explicit interface implementation whose name would hide an inherited member, e.g. `Equals1` for `IEquatable(Of T).Equals`, numbering such names per type
+* Convert a nested type without an access modifier to Private (Public in an interface) as in C#, instead of Friend, which expanded the access of a protected base type (BC30509) and is not allowed in an interface (BC31070)
 * Drop blank lines within a statement, e.g. after an attribute or between initializer items, which ended the VB logical line (BC32035, BC30201)
 * Keep the trivia before an auto-property with a private setter (`#endif`, `#region`, comments, blank lines) with the property instead of moving it to the backing field at the top of the type
 * Make a private `Main` entry point `Friend`, VB does not run a `Private Sub Main` (BC30737)
