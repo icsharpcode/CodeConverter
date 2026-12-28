@@ -170,7 +170,7 @@ End Module");
     }
 }",
             @"Friend Class TestClass
-    Friend Class InnerClass
+    Private Class InnerClass
         Private _Text As String
         Public Property Text As String
             Get
@@ -406,6 +406,39 @@ Friend Structure StructProgram
         Return 0
     End Function
 End Structure");
+    }
+
+    [Fact]
+    public async Task TestPrivateNestedTypeOfEntryPointIsAccessibleAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(
+            @"class Program
+{
+    private class Nested
+    {
+        struct Inner
+        {
+            public static void Main() { }
+        }
+    }
+
+    class NoEntryPoint
+    {
+        static void Main(int notAnEntryPoint) { }
+    }
+}", @"Friend Class Program
+    Friend Class Nested
+        Friend Structure Inner
+            Public Shared Sub Main()
+            End Sub
+        End Structure
+    End Class
+
+    Private Class NoEntryPoint
+        Private Shared Sub Main(notAnEntryPoint As Integer)
+        End Sub
+    End Class
+End Class");
     }
 
     [Fact]

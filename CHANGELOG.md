@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
 * Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`, unless it's protected and VB could bind it to another member
 * Rename an explicit interface implementation whose name would hide an inherited member, e.g. `Equals1` for `IEquatable(Of T).Equals`, numbering such names per type
+* Convert a nested type without an access modifier to Private (Public in an interface) as in C#, instead of Friend, which expanded the access of a protected base type (BC30509) and is not allowed in an interface (BC31070)
 * Drop blank lines within a statement, e.g. after an attribute or between initializer items, which ended the VB logical line (BC32035, BC30201)
 * Keep the trivia before an auto-property with a private setter (`#endif`, `#region`, comments, blank lines) with the property instead of moving it to the backing field at the top of the type
 * Make a private `Main` entry point `Friend`, VB does not run a `Private Sub Main` (BC30737)
