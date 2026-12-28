@@ -14,19 +14,43 @@ namespace ICSharpCode.CodeConverter.VB;
 internal class InheritedParameterDefaults
 {
     private readonly CommonConversions _commonConversions;
+    private readonly Compilation _compilation;
     private readonly Dictionary<ISymbol, ISymbol[]> _baseMembers = new(SymbolEqualityComparer.Default);
 
-    public InheritedParameterDefaults(CommonConversions commonConversions)
+    public InheritedParameterDefaults(CommonConversions commonConversions, Compilation compilation)
     {
         _commonConversions = commonConversions;
+        _compilation = compilation;
     }
 
     public ExpressionSyntax InheritedDefaultOrNull(IParameterSymbol parameter)
     {
-        if (parameter == null || parameter.HasExplicitDefaultValue) return null;
+        if (parameter == null || parameter.IsOptional || HasOverloadForFewerArguments(parameter.ContainingSymbol)) return null;
         var inherited = InheritedParameters(parameter).FirstOrDefault(p => p.HasExplicitDefaultValue);
         return inherited != null && IsOptionalInVb(inherited) ? DefaultValueExpression(inherited) : null;
     }
+
+    /// <summary>
+    /// A call without the optional arguments can only mean another overload in C#, but VB could choose this member once it has defaults.
+    /// It prefers an overload in the same type with the same leading parameters. Otherwise the compile error is better than calling the wrong one.
+    /// </summary>
+    private bool HasOverloadForFewerArguments(ISymbol member)
+    {
+        var parameters = member.GetParameters();
+        return member.ContainingType.GetBaseTypesAndThis().SelectMany(t => t.GetMembers(member.Name)).Any(other => {
+            var otherParameters = other.GetParameters();
+            var leading = otherParameters.Zip(parameters, (o, p) => (Other: o, Own: p)).ToArray();
+            var isPreferredOrSameSignature = otherParameters.Length <= parameters.Length
+                && (otherParameters.Length == parameters.Length || SymbolEqualityComparer.Default.Equals(other.ContainingType, member.ContainingType))
+                && leading.All(l => SymbolEqualityComparer.Default.Equals(l.Other.Type, l.Own.Type));
+            return !isPreferredOrSameSignature
+                && otherParameters.Count(p => !p.IsOptional && !p.IsParams) < parameters.Length
+                && leading.All(l => l.Other.IsParams || l.Other.Type.TypeKind == TypeKind.TypeParameter || CanTakeSameArgument(l.Other.Type, l.Own.Type));
+        });
+    }
+
+    private bool CanTakeSameArgument(ITypeSymbol a, ITypeSymbol b) =>
+        _compilation.ClassifyCommonConversion(a, b).IsImplicit || _compilation.ClassifyCommonConversion(b, a).IsImplicit;
 
     /// <remarks>
     /// A C# parameter given its default by [Optional, DefaultParameterValue] or [DateTimeConstant] attributes converts to a VB parameter

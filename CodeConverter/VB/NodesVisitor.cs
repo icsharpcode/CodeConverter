@@ -80,7 +80,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         _commonConversions = new CommonConversions(semanticModel, vbSyntaxGenerator, TriviaConvertingVisitor, _outputWillBeOverflowChecked);
         _nativeIntegerOperators = new NativeIntegerOperators(semanticModel, _commonConversions);
         _cSharpHelperMethodDefinition = new CSharpHelperMethodDefinition();
-        _inheritedParameterDefaults = new InheritedParameterDefaults(_commonConversions);
+        _inheritedParameterDefaults = new InheritedParameterDefaults(_commonConversions, _semanticModel.Compilation);
     }
 
     public override VisualBasicSyntaxNode DefaultVisit(SyntaxNode node)

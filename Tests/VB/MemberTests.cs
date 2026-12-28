@@ -567,6 +567,26 @@ BC30603: Statement cannot appear within an interface body.");
     }
 
     [Fact]
+    public async Task InheritedDefaultIsNotRepeatedWhereItCouldChangeWhichMethodOrValueACallUsesAsync()
+    {
+        var convertedCode = await ConvertAsync<CSToVBConversion>(@"using System.Runtime.InteropServices;
+public interface ILog {
+    void Write(string text, int level = 1);
+    void Close(int code = 2);
+}
+public class Log : ILog {
+    public void Write(object value) { }
+    // Write(""a"") must not start calling this overload
+    public void Write(string text, int level) { }
+    // Close() must not start passing 2
+    public void Close([Optional] int code) { }
+}");
+
+        Assert.Contains("Sub Write(text As String, level As Integer) Implements ILog.Write", convertedCode);
+        Assert.DoesNotContain("Optional code As Integer = 2) Implements", convertedCode);
+    }
+
+    [Fact]
     public async Task ImplementingAndOverridingMembersRepeatOptionalParameterDefaultsAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System.Runtime.CompilerServices;
