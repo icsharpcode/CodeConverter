@@ -62,6 +62,11 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
         var expression = exprNode as ExpressionSyntax;
         return expression != null ? WrapRootExpression(expression) : (StatementSyntax)exprNode;
     }
+
+    /// <remarks>
+    /// C# allows an object creation as a statement, VB does not (BC30035), and Call New X() is not one either (BC30454).
+    /// A With block evaluates the expression once and needs no name for the discarded object.
+    /// </remarks>
     public static StatementSyntax WrapRootExpression(ExpressionSyntax expressionSyntax) {
         InvocationExpressionSyntax invocationExpression = expressionSyntax as InvocationExpressionSyntax;
         if (invocationExpression != null) {
@@ -73,6 +78,9 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
             )).LastOrDefault();
             if (lastExpression != null && !(lastExpression is IdentifierNameSyntax || lastExpression is InstanceExpressionSyntax))
                 return SyntaxFactory.CallStatement(expressionSyntax);
+        }
+        if (expressionSyntax is ObjectCreationExpressionSyntax) {
+            return SyntaxFactory.WithBlock(SyntaxFactory.WithStatement(expressionSyntax), SyntaxFactory.List<StatementSyntax>());
         }
         return SyntaxFactory.ExpressionStatement(expressionSyntax);
     }
@@ -99,17 +107,19 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
                 elseBlock
             );
         } else {
-            if (elseIfBlocks.Any() || elseBlock != null || !IsSimpleStatement(node.Statement)) {
+            var condition = (ExpressionSyntax)node.Condition.Accept(_nodesVisitor);
+            var statements = ConvertBlock(node.Statement);
+            if (elseIfBlocks.Any() || elseBlock != null || !IsSimpleStatement(node.Statement) || statements.Any(IsBlock)) {
                 stmt = SyntaxFactory.MultiLineIfBlock(
-                    SyntaxFactory.IfStatement((ExpressionSyntax)node.Condition.Accept(_nodesVisitor)).WithThenKeyword(SyntaxFactory.Token(SyntaxKind.ThenKeyword)),
-                    ConvertBlock(node.Statement),
+                    SyntaxFactory.IfStatement(condition).WithThenKeyword(SyntaxFactory.Token(SyntaxKind.ThenKeyword)),
+                    statements,
                     SyntaxFactory.List(elseIfBlocks),
                     elseBlock
                 );
             } else {
                 stmt = SyntaxFactory.SingleLineIfStatement(
-                    (ExpressionSyntax)node.Condition.Accept(_nodesVisitor),
-                    ConvertBlock(node.Statement),
+                    condition,
+                    statements,
                     null
                 ).WithThenKeyword(SyntaxFactory.Token(SyntaxKind.ThenKeyword));
             }
@@ -126,6 +136,11 @@ internal class MethodBodyExecutableStatementVisitor : CS.CSharpSyntaxVisitor<Syn
                || statement is CSSyntax.YieldStatementSyntax
                || statement is CSSyntax.ThrowStatementSyntax;
     }
+
+    /// <summary>
+    /// A single-line If can't hold a block, e.g. the With block of an object creation used as a statement.
+    /// </summary>
+    private static bool IsBlock(StatementSyntax statement) => statement.ChildNodes().OfType<EndBlockStatementSyntax>().Any();
 
     private bool TryConvertIfNotNullRaiseEvent(CSSyntax.IfStatementSyntax node, out StatementSyntax raiseEventStatement)
     {

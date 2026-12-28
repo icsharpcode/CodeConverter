@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using ICSharpCode.CodeConverter.Tests.TestRunners;
 using ICSharpCode.CodeConverter.VB;
 using Xunit;
@@ -542,6 +543,66 @@ End Class");
     }
 
     [Fact]
+    public async Task TupleElementNamesAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+
+public class TestClass
+{
+    private (int count, string name) _pair;
+    private List<(string key, int value)> _entries = new List<(string key, int value)>();
+
+    public (bool ok, string text) Fail() { return (ok: false, text: ""error""); }
+
+    public (int count, (string first, string last) person)? Find((int min, int max) range, (int, string label) mixed)
+    {
+        var literal = (count: range.min, name: mixed.label);
+        (int count, string @string) keyword = (1, ""a"");
+        Func<(int x, int y), int> sum = point => point.x + point.y;
+        _entries.Add((key: ""k"", value: literal.count));
+        var items = new[] { (A: 1, B: ""x"") };
+        Func<int, int> first = i => items[i].A;
+        object boxed = literal;
+        var cast = ((int count, string name))boxed;
+        var empty = default((int a, int b));
+        (int a, int b)[] pairs = new (int a, int b)[1];
+        var inferred = (range.min, mixed.label);
+        (int a, int A, int rest, int item1, int item5) invalid = (a: 1, A: 2, 3, item1: 4, 5);
+        invalid.A = invalid.a + invalid.rest + invalid.item5;
+        return (keyword.count + _pair.count, (first: literal.name, last: keyword.@string));
+    }
+}", @"Imports System
+Imports System.Collections.Generic
+
+Public Class TestClass
+    Private _pair As (count As Integer, name As String)
+    Private _entries As List(Of (key As String, value As Integer)) = New List(Of (key As String, value As Integer))()
+
+    Public Function Fail() As (ok As Boolean, text As String)
+        Return (ok:=False, text:=""error"")
+    End Function
+
+    Public Function Find(range As (min As Integer, max As Integer), mixed As (Integer, label As String)) As (count As Integer, person As (first As String, last As String))?
+        Dim literal = (count:=range.min, name:=mixed.label)
+        Dim keyword As (count As Integer, [string] As String) = (1, ""a"")
+        Dim sum As Func(Of (x As Integer, y As Integer), Integer) = Function(point) point.x + point.y
+        _entries.Add((key:=""k"", value:=literal.count))
+        Dim items = {(A:=1, B:=""x"")}
+        Dim first As Func(Of Integer, Integer) = Function(i) items(i).A
+        Dim boxed As Object = literal
+        Dim cast = CType(boxed, (count As Integer, name As String))
+        Dim empty = DirectCast(Nothing, (a As Integer, b As Integer))
+        Dim pairs = New(a As Integer, b As Integer)(0) {}
+        Dim inferred = (range.min, mixed.label)
+        Dim invalid As (Integer, Integer, Integer, Integer, item5 As Integer) = (1, 2, 3, 4, 5)
+        invalid.Item2 = invalid.Item1 + invalid.Item3 + invalid.item5
+        Return (keyword.count + _pair.count, (first:=literal.name, last:=keyword.string))
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task DeclarationExpressionAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"using System.Collections.Generic;
@@ -1037,6 +1098,176 @@ End Class");
     }
 
     [Fact]
+    public async Task CoalesceAssignmentAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+public static class Cache<T>
+{
+    public static T Instance;
+}
+
+public class Settings
+{
+    private static string _path;
+    private string _name;
+    private string _other;
+    private int? _count;
+    private Settings _parent;
+    private readonly string[] _items = new string[2];
+    private List<int> _list;
+
+    public object State { get; set; }
+
+    public string Name => _name ??= ""default"";
+
+    public string Other { get => _other; set => _other ??= value; }
+
+    public static void SetPath() { _path ??= ""default""; }
+
+    public void Fill(string local, int index)
+    {
+        local ??= ""none"";
+        _name ??= local;
+        _parent._name ??= _name;
+        this._count ??= 0;
+        _items[0] ??= local;
+        _items[index] ??= local;
+        State ??= new object();
+        Cache<string>.Instance ??= local;
+        _name ??= _other ??= ""both"";
+        Action reset = () => _name ??= ""reset"";
+        Func<string, string> pick = s => _name ??= s;
+        reset();
+        int count = _count ??= 3;
+    }
+
+    public void Init() => _list ??= new List<int>();
+
+    public async Task InitAsync() => State ??= await Task.FromResult(new object());
+
+    public string GetName() { return _name ??= ""name""; }
+
+    public int GetCount(int value) { return _count ??= value; }
+
+    public int? GetNullableCount(int? value) { return _count ??= value; }
+}", @"Imports System
+Imports System.Collections.Generic
+Imports System.Threading.Tasks
+
+Public NotInheritable Class Cache(Of T)
+    Public Shared Instance As T
+End Class
+
+Public Class Settings
+    Private Shared _path As String
+    Private _name As String
+    Private _other As String
+    Private _count As Integer?
+    Private _parent As Settings
+    Private ReadOnly _items As String() = New String(1) {}
+    Private _list As List(Of Integer)
+
+    Public Property State As Object
+
+    Public ReadOnly Property Name As String
+        Get
+            Return If(_name, CSharpImpl.__Assign(_name, ""default""))
+        End Get
+    End Property
+
+    Public Property Other As String
+        Get
+            Return _other
+        End Get
+        Set(value As String)
+            If _other Is Nothing Then _other = value
+        End Set
+    End Property
+
+    Public Shared Sub SetPath()
+        If _path Is Nothing Then _path = ""default""
+    End Sub
+
+    Public Sub Fill(local As String, index As Integer)
+        If local Is Nothing Then local = ""none""
+        If _name Is Nothing Then _name = local
+        If _parent._name Is Nothing Then _parent._name = _name
+        If _count Is Nothing Then _count = 0
+        If _items(0) Is Nothing Then _items(0) = local
+        If _items(index) Is Nothing Then _items(index) = local
+        If State Is Nothing Then State = New Object()
+        If Cache(Of String).Instance Is Nothing Then Cache(Of String).Instance = local
+        If _name Is Nothing Then _name = If(_other, CSharpImpl.__Assign(_other, ""both""))
+        Dim reset As Action = Sub()
+                                  If _name Is Nothing Then _name = ""reset""
+                              End Sub
+        Dim pick As Func(Of String, String) = Function(s) If(_name, CSharpImpl.__Assign(_name, s))
+        reset()
+        Dim count = If(_count, CSharpImpl.__Assign(_count, 3).Value)
+    End Sub
+
+    Public Sub Init()
+        If _list Is Nothing Then _list = New List(Of Integer)()
+    End Sub
+
+    Public Async Function InitAsync() As Task
+        If State Is Nothing Then State = Await Task.FromResult(New Object())
+    End Function
+
+    Public Function GetName() As String
+        Return If(_name, CSharpImpl.__Assign(_name, ""name""))
+    End Function
+
+    Public Function GetCount(value As Integer) As Integer
+        Return If(_count, CSharpImpl.__Assign(_count, value).Value)
+    End Function
+
+    Public Function GetNullableCount(value As Integer?) As Integer?
+        Return If(_count, CSharpImpl.__Assign(_count, value))
+    End Function
+
+    Private Class CSharpImpl
+        <Obsolete(""Please refactor calling code to use normal Visual Basic assignment"")>
+        Shared Function __Assign(Of T)(ByRef target As T, value As T) As T
+            target = value
+            Return value
+        End Function
+    End Class
+End Class");
+    }
+
+    [Fact]
+    public async Task CoalesceAssignmentToTargetWithSideEffectsIsNotConvertedAsync()
+    {
+        var convertedCode = await ConvertAsync<CSToVBConversion>(@"public class Settings
+{
+    private readonly string[] _items = new string[2];
+    private int _next;
+
+    public Settings Parent { get; set; }
+    public string Name { get; set; }
+
+    private int Next() { return _next++; }
+
+    public void Fill()
+    {
+        _items[Next()] ??= ""item"";
+        Parent.Name ??= ""name"";
+    }
+
+    public string GetName() { return Name ??= ""name""; }
+}");
+
+        Assert.Contains("A ??= whose target may have side effects is not supported", convertedCode);
+        Assert.Contains("A ??= on a property or indexer whose value is used is not supported", convertedCode);
+        Assert.DoesNotContain("Is Nothing Then", convertedCode);
+        Assert.DoesNotContain("__Assign", convertedCode);
+    }
+
+    [Fact]
     public async Task CompoundAssignmentTestAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(
@@ -1405,7 +1636,7 @@ End Namespace");
     public async Task CreateValueTupleTypeAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"(double Sum, int Count) t2 = (4.5, 3);",
-            @"Dim t2 = (4.5, 3)"
+            @"Dim t2 As (Sum As Double, Count As Integer) = (4.5, 3)"
         );
     }
 
