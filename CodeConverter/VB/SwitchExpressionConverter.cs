@@ -18,13 +18,13 @@ namespace ICSharpCode.CodeConverter.VB;
 /// A switch expression that matches no arm throws (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/switch-expression#non-exhaustive-switch-expressions),
 /// so a Select Case without Case Else gets one that throws.
 /// </summary>
-internal class SwitchExpressionStatement
+internal class SwitchExpressionConverter
 {
     private readonly SemanticModel _semanticModel;
     private readonly CommentConvertingVisitorWrapper<VisualBasicSyntaxNode> _nodesVisitor;
     private readonly CommonConversions _commonConversions;
 
-    public SwitchExpressionStatement(SemanticModel semanticModel, CommentConvertingVisitorWrapper<VisualBasicSyntaxNode> nodesVisitor, CommonConversions commonConversions)
+    public SwitchExpressionConverter(SemanticModel semanticModel, CommentConvertingVisitorWrapper<VisualBasicSyntaxNode> nodesVisitor, CommonConversions commonConversions)
     {
         _semanticModel = semanticModel;
         _nodesVisitor = nodesVisitor;
