@@ -6,4 +6,7 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
   <Target Name="GenerateResource" />
+  <PropertyGroup>
+    <CheckForOverflowUnderflow Condition="'$(RemoveIntegerChecks)' != 'true'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
 </Project>

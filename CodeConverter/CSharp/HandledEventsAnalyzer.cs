@@ -68,6 +68,8 @@ internal class HandledEventsAnalyzer
 
     private async Task<bool> IsNeverWrittenOrOverriddenAsync(ISymbol symbol, CancellationToken cancellationToken = default)
     {
+        // The C# build regenerates the field, so it can't be converted to a property
+        if (symbol.DeclaringSyntaxReferences.Any(r => r.SyntaxTree.FilePath.IsTempFile())) return true;
         var projectSolution = _commonConversions.Document.Project.Solution;
         if (!await projectSolution.IsNeverWrittenAsync(symbol, _initializeComponentLocationOrNull, cancellationToken: cancellationToken)) return false;
         return !_typeToInheritors.Contains(symbol.ContainingType);

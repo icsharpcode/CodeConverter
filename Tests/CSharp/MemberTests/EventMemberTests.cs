@@ -222,7 +222,7 @@ End Class
 
 Class Class1
     Shared WithEvents SharedEventClassInstance As New MyEventClass
-    WithEvents NonSharedEventClassInstance As New MyEventClass 'Comment moves to initialization in c# constructor
+    WithEvents NonSharedEventClassInstance As New MyEventClass 'Comment stays on the declaration
 
     Public Sub New(num As Integer)
     End Sub
@@ -258,7 +258,7 @@ internal partial class MyEventClass
 internal partial class Class1
 {
     private static MyEventClass SharedEventClassInstance;
-    private MyEventClass NonSharedEventClassInstance;
+    private MyEventClass NonSharedEventClassInstance; // Comment stays on the declaration
 
     static Class1()
     {
@@ -268,7 +268,7 @@ internal partial class Class1
 
     public Class1(int num)
     {
-        NonSharedEventClassInstance = new MyEventClass(); // Comment moves to initialization in c# constructor
+        NonSharedEventClassInstance = new MyEventClass();
         NonSharedEventClassInstance.TestEvent += PrintTestMessage2;
         NonSharedEventClassInstance.TestEvent += PrintTestMessage3;
     }
@@ -308,7 +308,7 @@ public partial class ShouldNotGainConstructor
 End Class
 
 Partial Class Class1
-    WithEvents EventClassInstance, EventClassInstance2 As New MyEventClass 'Comment moves to initialization in c# constructor
+    WithEvents EventClassInstance, EventClassInstance2 As New MyEventClass 'Comment stays on the declaration
 
     Public Sub New()
     End Sub
@@ -342,7 +342,7 @@ internal partial class MyEventClass
 
 public partial class Class1
 {
-    private MyEventClass EventClassInstance, EventClassInstance2;
+    private MyEventClass EventClassInstance, EventClassInstance2; // Comment stays on the declaration
 
     public Class1()
     {
@@ -356,7 +356,7 @@ public partial class Class1
     public Class1(int num)
     {
         EventClassInstance = new MyEventClass();
-        EventClassInstance2 = new MyEventClass(); // Comment moves to initialization in c# constructor
+        EventClassInstance2 = new MyEventClass();
         EventClassInstance.TestEvent += PrintTestMessage2;
         EventClassInstance.TestEvent += PrintTestMessage3;
         EventClassInstance2.TestEvent += PrintTestMessage2;

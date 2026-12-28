@@ -53,6 +53,8 @@ public class VBToCSConversion : ILanguageConversion
             (@"\.vb""", @".cs"""),
             (@"\.vb<", @".cs<"),
             (@"<\s*Generator\s*>\s*VbMyResourcesResXFileCodeGenerator\s*</\s*Generator\s*>", @"<Generator>ResXFileCodeGenerator</Generator>"),
+            (@"<\s*Generator\s*>\s*MyApplicationCodeGenerator\s*</\s*Generator\s*>", ""), // Only exists for VB
+            (@"<\s*StartupObject\s*>\s*(Sub Main|[^<]*(\(|%28)None(\)|%29))\s*</\s*StartupObject\s*>", ""), // VB's names for whichever Main there is, and for a library's lack of one
             (@"(<\s*CustomToolNamespace\s*>)(.*</\s*CustomToolNamespace\s*>)", @$"$1{rootNamespaceDot}$2"), // <CustomToolNamespace>My.Resources</CustomToolNamespace>
         };
     }
@@ -65,6 +67,8 @@ public class VBToCSConversion : ILanguageConversion
         ProjectFileTextEditor.WithUpdatedDefaultItemExcludes(xmlDoc, xmlNs, "cs", "vb");
         AddVisualBasicReference(xmlDoc, xmlNs);
         AddLangVersion(xmlDoc, xmlNs);
+        AddIntegerOverflowChecks(xmlDoc, xmlNs);
+        AddApplicationDefinition(xmlDoc, xmlNs);
 
         var propertyGroups = xmlDoc.Descendants(xmlNs + "PropertyGroup");
         foreach (XElement propertyGroup in propertyGroups) {
@@ -73,6 +77,18 @@ public class VBToCSConversion : ILanguageConversion
         }
 
         return xmlDoc.Declaration != null ? xmlDoc.Declaration + Environment.NewLine + xmlDoc : xmlDoc.ToString();
+    }
+
+    /// <summary>
+    /// The SDK's implicit application definition is Application.xaml in VB, but App.xaml in C#
+    /// </summary>
+    private void AddApplicationDefinition(XDocument xmlDoc, XNamespace xmlNs)
+    {
+        const string fileName = "Application.xaml";
+        if (xmlDoc.Root.Attribute("Sdk") == null || xmlDoc.Descendants(xmlNs + "ApplicationDefinition").Any() ||
+            !File.Exists(Path.Combine(_vbToCsProjectContentsConverter.SourceProject.GetDirectoryPath(), fileName))) return;
+        xmlDoc.Root.Add(new XElement(xmlNs + "ItemGroup", new XElement(xmlNs + "ApplicationDefinition",
+            new XAttribute("Include", fileName), new XAttribute("Condition", "'$(EnableDefaultApplicationDefinition)' != 'false'"))));
     }
 
     private static void AddVisualBasicReference(XDocument xmlDoc, XNamespace xmlNs)
@@ -98,6 +114,22 @@ public class VBToCSConversion : ILanguageConversion
         var firstPropertyGroup = xmlDoc.Descendants(xmlNs + "PropertyGroup").FirstOrDefault();
         langVersion = new XElement(xmlNs + "LangVersion", _vbToCsProjectContentsConverter.LanguageVersion);
         firstPropertyGroup?.Add(langVersion);
+    }
+
+    /// <summary>
+    /// VB checks for integer overflow unless RemoveIntegerChecks is true, C# only does if CheckForOverflowUnderflow is
+    /// </summary>
+    /// <remarks>
+    /// RemoveIntegerChecks may depend on the configuration, another property or an imported file, so MSBuild evaluates it, after everything else in the project.
+    /// VB ignores CheckForOverflowUnderflow, so any in the project is dropped.
+    /// https://learn.microsoft.com/dotnet/visual-basic/reference/command-line-compiler/removeintchecks
+    /// </remarks>
+    private static void AddIntegerOverflowChecks(XDocument xmlDoc, XNamespace xmlNs)
+    {
+        var checksName = xmlNs + "CheckForOverflowUnderflow";
+        xmlDoc.Descendants(checksName).Remove();
+        xmlDoc.Root.Add(new XElement(xmlNs + "PropertyGroup",
+            new XElement(checksName, new XAttribute("Condition", "'$(RemoveIntegerChecks)' != 'true'"), "true")));
     }
 
     private static void TweakDefineConstants(XElement propertyGroup, XNamespace xmlNs)
@@ -139,7 +171,7 @@ public class VBToCSConversion : ILanguageConversion
         var documentationFile = propertyGroup.Element(xmlNs + "DocumentationFile");
 
         // In CS, DocumentationFile is prepended by OutputPath, not in VB
-        if (outputPath != null && documentationFile != null) {
+        if (outputPath != null && !string.IsNullOrEmpty(documentationFile?.Value)) {
             documentationFile.Value = outputPath.Value + documentationFile.Value;
         }
     }

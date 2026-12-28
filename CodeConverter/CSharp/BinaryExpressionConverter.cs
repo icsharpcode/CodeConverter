@@ -85,7 +85,7 @@ internal class BinaryExpressionConverter
                     _visualBasicEqualityComparison.TryConvertToNullOrEmptyCheck(node, lhs, rhs, lhsTypeInfo, rhsTypeInfo, out CSharpSyntaxNode visitBinaryExpression)) {
                     return visitBinaryExpression;
                 }
-                if (lhsTypeInfo.Type?.SpecialType == SpecialType.System_Char && rhsTypeInfo.Type?.SpecialType == SpecialType.System_Char) {
+                if (lhsTypeInfo.ConvertedType?.SpecialType == SpecialType.System_Char && rhsTypeInfo.ConvertedType?.SpecialType == SpecialType.System_Char) {
                     // Do nothing, char comparison
                 } else {
                     (lhs, rhs) = _visualBasicEqualityComparison.AdjustForVbStringComparison(node.Left, lhs, lhsTypeInfo, false, node.Right, rhs, rhsTypeInfo, false);

@@ -54,39 +54,32 @@ internal sealed class ResumePoints
             : declaration.Declarators.Where(d => ThrowAnalysis.CanThrow(d, _semanticModel))
                 .SelectMany(d => d.Names).Select(n => _semanticModel.GetDeclaredSymbol(n) as ILocalSymbol).Where(l => l != null);
 
-    /// <summary>
-    /// Whether every local that would be split in these statements (and the statements inside them) can be (see <see cref="DeclarationSplitter.CanSplit"/>),
-    /// and none that is declared before its loop gets the name of another local of the method: the declaration would then be in scope of the other one's block (CS0136).
-    /// </summary>
-    public bool CanGuardAllDeclarations(IEnumerable<VBSyntax.StatementSyntax> statements)
-    {
-        var declarations = statements.SelectMany(s => s.DescendantNodesAndSelf(n => n is not VBSyntax.LambdaExpressionSyntax)).ToArray();
-        var guarded = declarations.OfType<VBSyntax.LocalDeclarationStatementSyntax>().SelectMany(d => GuardedLocals(d).Select(l => (Declaration: d, Local: l))).ToArray();
-        if (!guarded.All(g => DeclarationSplitter.CanSplit(g.Local))) return false;
-        var allLocals = declarations.OfType<VBSyntax.ModifiedIdentifierSyntax>().Select(n => _semanticModel.GetDeclaredSymbol(n)).OfType<ILocalSymbol>().ToArray();
-        return !guarded.Any(g => IsInLoop(g.Declaration) &&
-            allLocals.Any(l => !SymbolEqualityComparer.Default.Equals(l, g.Local) && string.Equals(l.Name, g.Local.Name, StringComparison.OrdinalIgnoreCase)));
-    }
-
-    private static bool IsInLoop(VBSyntax.StatementSyntax statement) =>
-        statement.Ancestors().Any(a => a is VBSyntax.WhileBlockSyntax or VBSyntax.DoLoopBlockSyntax or VBSyntax.ForBlockSyntax or VBSyntax.ForEachBlockSyntax);
+    /// <summary>Whether every local that would be split in these statements (and the statements inside them) can be (see <see cref="DeclarationSplitter.CanSplit"/>)</summary>
+    public bool CanGuardAllDeclarations(IEnumerable<VBSyntax.StatementSyntax> statements) =>
+        statements.SelectMany(s => s.DescendantNodesAndSelf(n => n is not VBSyntax.LambdaExpressionSyntax)).OfType<VBSyntax.LocalDeclarationStatementSyntax>()
+            .SelectMany(GuardedLocals).All(DeclarationSplitter.CanSplit);
 
     public ResumePointKind KindOf(VBSyntax.StatementSyntax statement)
     {
-        if (statement is VBSyntax.LocalDeclarationStatementSyntax) return ResumePointKind.Declaration;
+        if (statement is VBSyntax.LocalDeclarationStatementSyntax declaration && !declaration.Modifiers.Any(m => m.IsKind(VBasic.SyntaxKind.StaticKeyword))) return ResumePointKind.Declaration;
         if (OnErrorModel.IsOnErrorStatement(statement) || statement is VBSyntax.ResumeStatementSyntax || !IsCovered(statement)) return ResumePointKind.None;
         return statement switch {
             VBSyntax.MultiLineIfBlockSyntax multiLine => AnyCanThrow(Conditions(multiLine)) ? ResumePointKind.If : ResumePointKind.None,
             VBSyntax.SingleLineIfStatementSyntax singleLine => CanThrow(singleLine.Condition) ? ResumePointKind.If : ResumePointKind.None,
             VBSyntax.WhileBlockSyntax whileBlock => CanThrow(whileBlock.WhileStatement.Condition) ? ResumePointKind.TopTestedLoop : ResumePointKind.None,
             VBSyntax.DoLoopBlockSyntax doLoop => KindOfDoLoop(doLoop),
-            VBSyntax.ForBlockSyntax forBlock => ThrowAnalysis.CanThrow(forBlock.ForStatement, _semanticModel) ? ResumePointKind.Block : ResumePointKind.None,
+            VBSyntax.ForBlockSyntax forBlock => ThrowAnalysis.CanThrow(forBlock.ForStatement, _semanticModel) || GuardsStep(forBlock.ForStatement) ? ResumePointKind.Block : ResumePointKind.None,
             VBSyntax.ForEachBlockSyntax or VBSyntax.UsingBlockSyntax or VBSyntax.SyncLockBlockSyntax => ResumePointKind.Block,
             VBSyntax.SelectBlockSyntax select => KindOfSelect(select),
             VBSyntax.WithBlockSyntax with => CanThrow(with.WithStatement.Expression) ? ResumePointKind.Block : ResumePointKind.None,
             _ => ThrowAnalysis.CanThrow(statement, _semanticModel) ? ResumePointKind.Statement : ResumePointKind.None
         };
     }
+
+    /// <summary>
+    /// Only where errors are ignored: a handler function can't guard both a loop and its body, so a loop that may well exit before its last value would get the fallback.
+    /// </summary>
+    private bool GuardsStep(VBSyntax.ForStatementSyntax header) => !_model.Handlers.Any() && ThrowAnalysis.MayStepOutOfRange(header, _semanticModel);
 
     /// <summary>The conditions of an <c>If</c> and its <c>ElseIf</c>s in order, which is the order of the conditions in the converted <c>if</c>/<c>else if</c> chain.</summary>
     public static IEnumerable<VBSyntax.ExpressionSyntax> Conditions(VBSyntax.MultiLineIfBlockSyntax block) =>

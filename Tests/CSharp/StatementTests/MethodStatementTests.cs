@@ -1361,17 +1361,17 @@ Private Function Test(astr_Temp As String) As Nullable(Of Boolean)
             Return Nothing
     End Select
 End Function
-End Class", @"using System.Globalization;
+End Class", @"using Microsoft.VisualBasic.CompilerServices; // Install-Package Microsoft.VisualBasic
 
 internal partial class Issue579SelectCaseWithCaseInsensitiveTextCompare
 {
     private bool? Test(string astr_Temp)
     {
-        switch (astr_Temp ?? """")
+        switch (astr_Temp)
         {
-            case var @case when CultureInfo.CurrentCulture.CompareInfo.Compare(@case, ""Test"", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0:
+            case var @case when Operators.CompareString(@case, ""Test"", true) == 0:
                 return true;
-            case var case1 when CultureInfo.CurrentCulture.CompareInfo.Compare(case1, astr_Temp ?? """", CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0:
+            case var case1 when Operators.CompareString(case1, astr_Temp, true) == 0:
                 return false;
             default:
                 return default;
@@ -1923,8 +1923,8 @@ public partial class TestClass
     {
         set_Item(0, get_Item(0) + 2);
         set_Item(0, get_Item(0) * 2);
-        set_Item(0, (int)Math.Round(Math.Pow(get_Item(0), 2d)));
-        set_Item(0, (int)Math.Round(get_Item(0) / 2d));
+        set_Item(0, Convert.ToInt32(Math.Pow(get_Item(0), 2d)));
+        set_Item(0, Convert.ToInt32(get_Item(0) / 2d));
         set_Item(0, get_Item(0) - 2);
         set_Item(0, get_Item(0) / 2);
         set_Item(0, get_Item(0) << 2);

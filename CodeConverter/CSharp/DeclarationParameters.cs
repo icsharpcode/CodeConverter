@@ -5,21 +5,19 @@ namespace ICSharpCode.CodeConverter.CSharp;
 public class DeclarationParameters
 {
     public SyntaxList<AttributeListSyntax> Attributes { get; }
-    public SyntaxTokenList Modifiers { get; }
     public TypeSyntax ReturnType { get; }
     public SyntaxToken Identifier { get; }
 
-    public DeclarationParameters(SyntaxList<AttributeListSyntax> attributes, SyntaxTokenList modifiers,
-        TypeSyntax returnType, SyntaxToken identifier) : this(attributes, modifiers, returnType)
+    public DeclarationParameters(SyntaxList<AttributeListSyntax> attributes,
+        TypeSyntax returnType, SyntaxToken identifier) : this(attributes, returnType)
     {
         Identifier = identifier;
     }
 
-    public DeclarationParameters(SyntaxList<AttributeListSyntax> attributes, SyntaxTokenList modifiers,
+    public DeclarationParameters(SyntaxList<AttributeListSyntax> attributes,
         TypeSyntax returnType)
     {
         Attributes = attributes;
-        Modifiers = modifiers;
         ReturnType = returnType;
     }
 }

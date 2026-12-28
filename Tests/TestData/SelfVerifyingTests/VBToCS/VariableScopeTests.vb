@@ -54,6 +54,68 @@ Public Class VariableScopeTests
     End Sub
 
     <Fact>
+    Sub TestLambdaInLoopStartsWithNewLocals()
+        Dim results As New List(Of Integer)
+        For i = 1 To 2
+            Dim increment = Function()
+                                Dim n As Integer ' Lives as long as the call, not the loop
+                                n += 1
+                                Return n
+                            End Function
+            results.Add(increment())
+        Next
+        Assert.Equal({1, 1}, results)
+    End Sub
+
+    Class Doubled
+        Public Value As Integer
+        Public Shared Operator +(x As Doubled) As Integer
+            For i = 1 To 2
+                Dim total As Integer
+                total += x.Value
+                If i = 2 Then Return total
+            Next
+            Return 0
+        End Operator
+    End Class
+
+    <Fact>
+    Sub TestDeclarationInsideLoopInOperator()
+        Assert.Equal(6, +New Doubled With {.Value = 3})
+    End Sub
+
+    <Fact>
+    Sub TestDeclarationReachedAgainByOverlappingJumps()
+        Dim results As New List(Of Integer)
+        Dim jumps = 0
+First:
+        jumps += 1
+Second:
+        If jumps = 2 Then GoTo First ' Repeats what's before Second, so n must be declared before First
+        For i = 1 To 2
+            Dim n As Integer
+            n += 1
+            results.Add(n)
+        Next
+        jumps += 1
+        If jumps < 4 Then GoTo Second
+        Assert.Equal({1, 2, 3, 4}, results)
+    End Sub
+
+    <Fact>
+    Sub TestLambdaCapturesNewLocalEachTimeItsBlockIsEntered()
+        Dim getters As New List(Of Func(Of Integer))
+Again:
+        If getters.Count < 2 Then
+            Dim n As Integer ' Declared before Again, both lambdas would share it
+            getters.Add(Function() n)
+            n = getters.Count
+            GoTo Again
+        End If
+        Assert.Equal({1, 2}, getters.Select(Function(g) g()))
+    End Sub
+
+    <Fact>
     Sub TestMultipleVariablesDefinedInOneDeclarationStatement()
         For i = 1 To 2
             Dim a = True, b As Boolean, c As Integer? = Nothing, d = 4, e As New Integer(), f As Integer?

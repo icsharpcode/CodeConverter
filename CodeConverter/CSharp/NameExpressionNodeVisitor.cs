@@ -68,13 +68,12 @@ internal class NameExpressionNodeVisitor
             if (nodeSymbol.IsStatic) {
                 var typeInfo = _semanticModel.GetTypeInfo(node.Expression);
                 left = CommonConversions.GetTypeSyntax(typeInfo.Type);
+            } else if (nodeSymbol.HasVirtualDispatch() && !SymbolEqualityComparer.Default.Equals(nodeSymbol.ContainingType, _semanticModel.GetTypeInfo(node.Expression).Type)) {
+                left = SyntaxFactory.BaseExpression();
             } else {
                 left = SyntaxFactory.ThisExpression();
-                if (nodeSymbol.IsVirtual && !nodeSymbol.IsAbstract ||
-                    nodeSymbol.IsImplicitlyDeclared && nodeSymbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol { IsVirtual: true, IsAbstract: false } }) {
-                    simpleNameSyntax =
-                        ValidSyntaxFactory.IdentifierName(
-                            $"MyClass{CommonConversions.ConvertIdentifier(node.Name.Identifier).ValueText}");
+                if (nodeSymbol.HasVirtualDispatch()) {
+                    simpleNameSyntax = ValidSyntaxFactory.IdentifierName(CommonConversions.GetMyClassIdentifier(CommonConversions.ConvertIdentifier(node.Name.Identifier)));
                 }
             }
         }
@@ -180,6 +179,10 @@ internal class NameExpressionNodeVisitor
             return isOperand ? rangeVariableReplacement.AddParensUnlessPrimary() : rangeVariableReplacement;
         }
 
+        if (sym is ILocalSymbol && _typeContext.PerScopeState.RenamedLocals.TryGetValue(sym, out var newName)) {
+            return SyntaxFactory.IdentifierName(CommonConversions.CsEscapedIdentifier(newName).WithSourceMappingFrom(node.Identifier));
+        }
+
         var identifier = SyntaxFactory.IdentifierName(CommonConversions.ConvertIdentifier(node.Identifier, node.GetAncestor<VBasic.Syntax.AttributeSyntax>() != null));
 
         bool requiresQualification = !node.Parent.IsKind(VBasic.SyntaxKind.SimpleMemberAccessExpression, VBasic.SyntaxKind.QualifiedName, VBasic.SyntaxKind.NameColonEquals, VBasic.SyntaxKind.ImportsStatement, VBasic.SyntaxKind.NamespaceStatement, VBasic.SyntaxKind.NamedFieldInitializer) ||
@@ -189,7 +192,7 @@ internal class NameExpressionNodeVisitor
             ? QualifyNode(node, identifier) : identifier;
 
         if (sym is ILocalSymbol) {
-            if (sym.IsStatic && sym.ContainingSymbol is IMethodSymbol m && m.AssociatedSymbol is IPropertySymbol) {
+            if (sym.IsStatic && sym.ContainingSymbol is IMethodSymbol m) {
                 qualifiedIdentifier = qualifiedIdentifier.WithParentPropertyAccessorKind(m.MethodKind);
             }
 

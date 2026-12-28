@@ -15,14 +15,16 @@ internal class PerScopeStateVisitorDecorator : VBasic.VisualBasicSyntaxVisitor<T
     private readonly PerScopeState _additionalLocals;
     private readonly SemanticModel _semanticModel;
     private readonly HashSet<string> _generatedNames;
+    private readonly PulledLocals _pulledLocals;
 
     public PerScopeStateVisitorDecorator(VBasic.VisualBasicSyntaxVisitor<Task<SyntaxList<StatementSyntax>>> wrappedVisitor, PerScopeState additionalLocals,
-        SemanticModel semanticModel, HashSet<string> generatedNames)
+        SemanticModel semanticModel, HashSet<string> generatedNames, PulledLocals pulledLocals)
     {
         _wrappedVisitor = wrappedVisitor;
         _additionalLocals = additionalLocals;
         _semanticModel = semanticModel;
         _generatedNames = generatedNames;
+        _pulledLocals = pulledLocals;
     }
 
     public override Task<SyntaxList<StatementSyntax>> DefaultVisit(SyntaxNode node)
@@ -36,7 +38,7 @@ internal class PerScopeStateVisitorDecorator : VBasic.VisualBasicSyntaxVisitor<T
         _additionalLocals.PushScope(exitableType, isBreakableInCs);
         try {
             var convertedStatements = await _wrappedVisitor.Visit(node);
-            var withLocals = await _additionalLocals.CreateLocalsAsync(node, convertedStatements, _generatedNames, _semanticModel);
+            var withLocals = await _additionalLocals.CreateLocalsAsync(node, _pulledLocals.CreateDeclarationsBefore(node).Concat(convertedStatements), _generatedNames, _semanticModel);
             var allStatements = _additionalLocals.CreateStatements(node, withLocals, _generatedNames, _semanticModel);
 
             if (isBreakableInCs && exitableType == VBasic.SyntaxKind.TryKeyword) {

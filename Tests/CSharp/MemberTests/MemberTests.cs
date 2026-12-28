@@ -763,20 +763,81 @@ internal partial class TestClass
     }
 
     [Fact]
-    public async Task FieldWithNonStaticInitializerAsync()
+    public async Task FieldAndPropertyWithNonStaticInitializerAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Public Class A
     Private x As Integer = 2
     Private y(x) As Integer
+    Private ｗ As Integer = x
+    Private Property Z As String = x
 End Class", @"
 public partial class A
 {
     private int x = 2;
     private int[] y;
+    private int ｗ;
+    private string Z { get; set; }
 
     public A()
     {
         y = new int[x + 1];
+        ｗ = x;
+        Z = x.ToString();
+    }
+}");
+    }
+
+    [Fact]
+    public async Task NonStaticInitializerHiddenByConstructorParameterAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Public Class A
+    Private x As Integer = 2
+    Private Property Y As Integer = x
+    Private Property [event] As Integer = x
+
+    Sub New(x As Integer, Y As Integer, [event] As Integer) ' Must not be used to initialize the properties
+    End Sub
+End Class
+Partial Public Class B
+    Private x As Integer = 2
+    Private initialY As Integer
+    Private Property Y As Integer = x
+End Class
+Partial Public Class B
+    Sub New(Y As Integer) ' Must not be assigned
+    End Sub
+End Class", @"
+public partial class A
+{
+    private int x = 2;
+    int initialY() => x;
+
+    private int Y { get; set; }
+    int initialEvent() => x;
+
+    private int @event { get; set; }
+
+    public A(int x, int Y, int @event) // Must not be used to initialize the properties
+    {
+        this.Y = initialY();
+        this.@event = initialEvent();
+    }
+}
+
+public partial class B
+{
+    private int x = 2;
+    private int initialY;
+    int initialYValue() => x;
+
+    private int Y { get; set; }
+}
+
+public partial class B
+{
+    public B(int Y) // Must not be assigned
+    {
+        this.Y = initialYValue();
     }
 }");
     }
@@ -1269,7 +1330,7 @@ public enum MyEnum
     End Property
     Readonly Property OtherName(x As Integer) as Integer
         Get
-            Static sPrevPosition As Integer
+            Static sPrevPosition As Integer = x ' Must run on first use
             sPrevPosition += 1
             Return sPrevPosition
         End Get
@@ -1288,9 +1349,19 @@ internal partial class StaticLocalConvertedToField
         }
     }
 
-    private int _OtherName_sPrevPosition1 = default;
+    private int _OtherName_sPrevPosition1;
+    private bool _OtherName_sPrevPosition_Initialized;
+    private object _OtherName_sPrevPosition_Lock = new object();
     public int get_OtherName(int x)
     {
+        lock (_OtherName_sPrevPosition_Lock)
+        {
+            if (!_OtherName_sPrevPosition_Initialized)
+            {
+                _OtherName_sPrevPosition_Initialized = true;
+                _OtherName_sPrevPosition1 = x;
+            }
+        } // Must run on first use
         _OtherName_sPrevPosition1 += 1;
         return _OtherName_sPrevPosition1;
     }
@@ -1778,6 +1849,115 @@ internal partial class TestClass
     async partial void Defined()
     {
         await Task.Delay(1);
+    }
+}");
+    }
+
+    [Fact]
+    public async Task NamesThatAreCSharpKeywordsAreEscapedAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Interface I
+    Property [lock] As Integer
+End Interface
+Class C
+    Implements I
+    Event [event]()
+    Property base As Integer Implements I.lock
+    Property [Next](i As Integer) As Integer
+        Get
+            Return i
+        End Get
+        Set
+        End Set
+    End Property
+    Sub M(ByRef out As Integer, c As C)
+        AddHandler c.event, Sub() out_()
+        out += [Next]([i]:=1)
+        For fixed = 1 To out
+        Next
+        Dim checked = Function(int As Integer) int + 1
+        Static volatile As Integer = 5
+        volatile += checked(out)
+    End Sub
+    Sub out_()
+    End Sub
+    Function F(a As record, t As (ref As Integer, b As Integer)) As record(Of record)
+    End Function
+End Class
+Class record
+End Class
+Class record(Of T)
+End Class", @"
+internal partial interface I
+{
+    int @lock { get; set; }
+}
+internal partial class C : I
+{
+    public event eventEventHandler @event;
+
+    public delegate void eventEventHandler();
+    public int @base { get; set; }
+    int I.@lock { get => @base; set => @base = value; }
+    public int get_Next(int i)
+    {
+        return i;
+    }
+    public void set_Next(int i, int value)
+    {
+    }
+    private int _M_volatile = 5;
+    public void M(ref int @out, C c)
+    {
+        c.@event += () => out_();
+        @out += get_Next(i: 1);
+        for (int @fixed = 1, loopTo = @out; @fixed <= loopTo; @fixed++)
+        {
+        }
+        int @checked(int @int) => @int + 1;
+        _M_volatile += @checked(@out);
+    }
+    public void out_()
+    {
+    }
+    public @record<@record> F(@record a, (int @ref, int b) t)
+    {
+        return default;
+    }
+}
+
+internal partial class @record
+{
+}
+
+internal partial class @record<T>
+{
+}", incompatibleWithAutomatedCommentTesting: true);
+    }
+
+    [Fact]
+    public async Task WithEventsNamedAsAKeywordIsHandledAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Class C
+    Private WithEvents lock As New C
+    Private Event E()
+    Private Sub H() Handles lock.E ' Must be subscribed
+    End Sub
+End Class", @"
+internal partial class C
+{
+    private C @lock;
+    private event EEventHandler E;
+
+    private delegate void EEventHandler();
+
+    public C()
+    {
+        @lock = new C();
+        @lock.E += H;
+    }
+    private void H() // Must be subscribed
+    {
     }
 }");
     }

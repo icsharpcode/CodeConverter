@@ -87,7 +87,7 @@ internal class DeclaredConstantConverter
         Enum.TryParse<SpecialType>("System_" + type.Name, out var specialType) && type.Namespace == "System" ? _semanticModel.Compilation.GetSpecialType(specialType) : null;
 
     /// <summary>
-    /// Calls (e.g. to Conversions or Math.Round) are never C# constants, except nameof.
+    /// Calls (e.g. to Conversions or Convert) are never C# constants, except nameof.
     /// Nor is a concatenation with a Char, which C# only folds for strings, e.g. ChrW(66) &amp; "b" becomes 'B' + "b".
     /// </summary>
     private bool IsConstantInCSharp(VBSyntax.ExpressionSyntax vbValue, ExpressionSyntax csValue) =>

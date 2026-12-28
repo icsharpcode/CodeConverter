@@ -116,7 +116,7 @@ internal partial class TestClass
         x += 1d;
         x -= 2d;
         x *= 3d;
-        x = (long)Math.Round(x) / 4L;
+        x = Convert.ToInt64(x) / 4L;
         x = Math.Pow(x, 5d);
     }
 }");
@@ -199,7 +199,7 @@ internal partial class TestClass
         double y = 10.0d / 3d;
         y /= 2d;
         int z = 8;
-        z = (int)Math.Round(z / 3d);
+        z = Convert.ToInt32(z / 3d);
     }
 }");
     }

@@ -7,6 +7,10 @@
     Private anInt As Integer = 2
     Private anIntWithNonStaticInitializerReferencingOtherPart As Integer = anArrayWithNonStaticInitializerReferencingOtherPart.Length
 
+    Private Sub SetBackingFieldFromOtherPart()
+        _BackingFieldSetInOtherPart = 1
+    End Sub
+
     Private Sub UseOutParameterInClass()
         Dim x
         dict.TryGetValue(1, x)

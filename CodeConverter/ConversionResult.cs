@@ -12,6 +12,11 @@ public class ConversionResult
     public IReadOnlyList<string> Exceptions { get; internal set; }
     internal bool IsIdentity { get; set; }
 
+    /// <summary>
+    /// Set when rewriting an existing file, so that everything else about it is preserved
+    /// </summary>
+    public Encoding EncodingOrNull { get; internal set; }
+
     public string SourcePathOrNull {
         get => _sourcePathOrNull;
         set => _sourcePathOrNull = string.IsNullOrWhiteSpace(value) ? null : value;
@@ -51,6 +56,6 @@ public class ConversionResult
     public void WriteToFile()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(TargetPathOrNull));
-        File.WriteAllText(TargetPathOrNull, ConvertedCode ?? GetExceptionsAsString(), Encoding.UTF8);
+        File.WriteAllText(TargetPathOrNull, ConvertedCode ?? GetExceptionsAsString(), EncodingOrNull ?? Encoding.UTF8);
     }
 }

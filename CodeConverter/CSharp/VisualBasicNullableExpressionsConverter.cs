@@ -17,7 +17,7 @@ public enum KnownNullability : byte
 internal class VisualBasicNullableExpressionsConverter
 {
     public IQueryTracker? QueryTracker { get; set; }
-    private bool IsWithinExpressionTree => QueryTracker?.IsWithinExpressionTree == true;
+    public bool IsWithinExpressionTree => QueryTracker?.IsWithinExpressionTree == true;
     private readonly SemanticModel _semanticModel;
     private static readonly IsPatternExpressionSyntax NotFormattedIsPattern = ((IsPatternExpressionSyntax)SyntaxFactory.ParseExpression("is {}"));
     private static readonly IsPatternExpressionSyntax NotFormattedNegatedIsPattern = ((IsPatternExpressionSyntax)SyntaxFactory.ParseExpression("is not {}"));
@@ -130,6 +130,20 @@ internal class VisualBasicNullableExpressionsConverter
         var match = (IsPatternExpressionSyntax)SyntaxFactory.ParseExpression($"(l, r) is ({ValuePattern(isLeftNullable)} {leftName}, {ValuePattern(isRightNullable)} {rightName})");
         var operands = SyntaxFactory.TupleExpression(SyntaxFactory.SeparatedList(new[] { SyntaxFactory.Argument(csLeft), SyntaxFactory.Argument(csRight) }));
         return match.WithExpression(operands).Conditional(applyToValues(leftName, rightName), whenNull);
+    }
+
+    /// <summary>
+    /// VB's = and &lt;&gt; don't match when either side is Nothing. C#'s == does when both are null, and != when only one is.
+    /// </summary>
+    /// <param name="csReusableLeft">May be used twice, but <paramref name="csRight"/> is always evaluated exactly once</param>
+    public ExpressionSyntax MatchWhenNeitherIsNothing(VBSyntax.ExpressionSyntax vbLeft, ExpressionSyntax csReusableLeft, VBSyntax.ExpressionSyntax vbRight, ExpressionSyntax csRight, SyntaxKind equalsOrNotEquals)
+    {
+        var isNotEquals = equalsOrNotEquals == SyntaxKind.NotEqualsExpression;
+        var rightMayBeNothing = MayBeNothing(vbRight);
+        var rightHasValue = isNotEquals && rightMayBeNothing ? PatternObject(csRight, vbRight, out csRight) : null;
+        ExpressionSyntax comparison = SyntaxFactory.BinaryExpression(equalsOrNotEquals, csReusableLeft, csRight.AddParens());
+        if (rightHasValue != null) comparison = rightHasValue.And(comparison);
+        return MayBeNothing(vbLeft) && (isNotEquals || rightMayBeNothing) ? comparison.AndHasValue(csReusableLeft) : comparison;
     }
 
     /// <summary>

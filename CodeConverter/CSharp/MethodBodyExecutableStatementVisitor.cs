@@ -29,10 +29,12 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
     private readonly HandledEventsAnalysis _handledEventsAnalysis;
     private readonly HashSet<string> _generatedNames = new();
     private readonly HashSet<ILocalSymbol> _localsToInlineInLoop;
+    private readonly HashSet<ILocalSymbol> _declaredElsewhere;
     private readonly PerScopeState _perScopeState;
     private VBasic.VisualBasicSyntaxVisitor<Task<SyntaxList<StatementSyntax>>> _statementVisitor;
     private readonly WriteBackPlacement _writeBackPlacement;
 
+    public PulledLocals PulledLocals { get; }
     public bool IsIterator { get; set; }
     public IdentifierNameSyntax ReturnVariable { get; set; }
     public bool HasReturnVariable => ReturnVariable != null;
@@ -83,9 +85,11 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         _handledEventsAnalysis = typeContext.HandledEventsAnalysis;
         _perScopeState = typeContext.PerScopeState;
         _writeBackPlacement = new WriteBackPlacement(semanticModel, _generatedNames, typeContext, commonConversions);
-        _statementVisitor = new PerScopeStateVisitorDecorator(this, _perScopeState, semanticModel, _generatedNames);
+        PulledLocals = new PulledLocals(methodNode, semanticModel, commonConversions, localsToInlineInLoop, _generatedNames, _perScopeState.RenamedLocals);
+        _statementVisitor = new PerScopeStateVisitorDecorator(this, _perScopeState, semanticModel, _generatedNames, PulledLocals);
         CommentConvertingVisitor = new CommentConvertingMethodBodyVisitor(_statementVisitor);
         _localsToInlineInLoop = localsToInlineInLoop;
+        _declaredElsewhere = new HashSet<ILocalSymbol>(localsToInlineInLoop.Concat(PulledLocals.WithoutInitializer), SymbolEqualityComparer.IncludeNullability);
     }
 
     public override async Task<SyntaxList<StatementSyntax>> DefaultVisit(SyntaxNode node)
@@ -131,44 +135,12 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         var declarations = new List<StatementSyntax>();
 
         foreach (var declarator in node.Declarators) {
-            var (variables, methods) = await SplitVariableDeclarationsAsync(declarator, preferExplicitType: isConst || isVBStatic);
-            var localDeclarationStatementSyntaxs = variables.Select(declAndType => SyntaxFactory.LocalDeclarationStatement(modifiers, declAndType.Decl));
             if (isVBStatic) {
-                foreach (var decl in localDeclarationStatementSyntaxs) {
-                    var variable = decl.Declaration.Variables.Single();
-                    var initializeValue = variable.Initializer?.Value;
-                    string methodName;
-                    SyntaxTokenList methodModifiers;
-
-                    MethodKind parentAccessorKind = MethodKind.Ordinary;
-                    if (_methodNode is VBSyntax.MethodBlockSyntax methodBlock) {
-                        var methodStatement = methodBlock.BlockStatement as VBSyntax.MethodStatementSyntax;
-                        methodModifiers = methodStatement.Modifiers;
-                        methodName = methodStatement.Identifier.Text;
-                    } else if (_methodNode is VBSyntax.ConstructorBlockSyntax constructorBlock) {
-                        methodModifiers = constructorBlock.BlockStatement.Modifiers;
-                        methodName = null;
-                    } else if (_methodNode is VBSyntax.AccessorBlockSyntax accessorBlock) {
-                        var propertyBlock = accessorBlock.Parent as VBSyntax.PropertyBlockSyntax;
-                        methodName = propertyBlock.PropertyStatement.Identifier.Text;
-                        parentAccessorKind = accessorBlock.IsKind(VBasic.SyntaxKind.GetAccessorBlock) ? MethodKind.PropertyGet : MethodKind.PropertySet;
-                        methodModifiers = propertyBlock.PropertyStatement.Modifiers;
-                    } else {
-                        throw new NotImplementedException(_methodNode.GetType() + " not implemented!");
-                    }
-
-                    var isVbShared = methodModifiers.Any(a => a.IsKind(VBasic.SyntaxKind.SharedKeyword));
-                    _perScopeState.HoistToTopLevel(new HoistedFieldFromVbStaticVariable(methodName, variable.Identifier.Text, parentAccessorKind, initializeValue, decl.Declaration.Type, isVbShared));
-                }
-            } else {
-                var shouldPullVariablesBeforeLoop = _perScopeState.IsInsideLoop() && declarator.Initializer is null && declarator.AsClause is not VBSyntax.AsNewClauseSyntax;
-                if (shouldPullVariablesBeforeLoop) {
-                    localDeclarationStatementSyntaxs = HoistVariablesBeforeLoopWhenNeeded(variables)
-                        .Select(variableDecl => SyntaxFactory.LocalDeclarationStatement(modifiers, variableDecl));
-                }
-
-                declarations.AddRange(localDeclarationStatementSyntaxs);
+                declarations.AddRange(await ConvertStaticLocalsAsync(declarator));
+                continue;
             }
+            var (variables, methods) = await SplitVariableDeclarationsAsync(declarator, preferExplicitType: isConst);
+            declarations.AddRange(variables.Select(declAndType => SyntaxFactory.LocalDeclarationStatement(modifiers, declAndType.Decl)));
             var localFunctions = methods.Cast<LocalFunctionStatementSyntax>();
             declarations.AddRange(localFunctions);
         }
@@ -177,40 +149,53 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
     }
 
     /// <summary>
-    /// Declares a local that was converted in a loop body before the outermost loop instead, as a VB local keeps its value from one iteration to the next.
-    /// Call it after the declaration has been converted, as the scope of the declaration itself has then been left.
+    /// VB initializes a Static local once, when its declaration is first reached, holding a lock. It isn't retried if it throws.
+    /// Where that can't be told apart from initializing the field, the initializer stays on the field.
     /// </summary>
-    /// <returns>False when the declaration isn't in a loop, so the caller declares it where it is.</returns>
-    public bool TryHoistOutOfLoop(string name, TypeSyntax type)
+    private async Task<IReadOnlyCollection<StatementSyntax>> ConvertStaticLocalsAsync(VBSyntax.VariableDeclaratorSyntax declarator)
     {
-        if (!_perScopeState.IsWithinLoopBody()) return false;
-        _perScopeState.Hoist(new HoistedDefaultInitializedLoopVariable(name, SyntaxFactory.DefaultExpression(type), type, _perScopeState.IsWithinNestedLoopBody()));
-        return true;
-    }
-
-    private IEnumerable<VariableDeclarationSyntax> HoistVariablesBeforeLoopWhenNeeded(IEnumerable<CommonConversions.VariablesDeclaration> variablesDeclarations)
-    {
-        foreach (var variablesDecl in variablesDeclarations) {
-            var variablesToRemove = new List<CSSyntax.VariableDeclaratorSyntax>();
-            foreach (var (csVariable, vbVariable) in variablesDecl.Variables) {
-                var symbol = _semanticModel.GetDeclaredSymbol(vbVariable);
-                var assignedBeforeRead = _semanticModel.IsDefinitelyAssignedBeforeRead(symbol, vbVariable);
-                if (!assignedBeforeRead) {
-                    _perScopeState.Hoist(new HoistedDefaultInitializedLoopVariable(
-                        csVariable.Identifier.Text,
-                        // e.g. "b As Boolean" has no initializer but can turn into "var b = default(bool)"
-                        csVariable.Initializer?.Value,
-                        variablesDecl.Decl.Type,
-                        _perScopeState.IsInsideNestedLoop()));
-                    variablesToRemove.Add(csVariable);
+        var method = (IMethodSymbol)_semanticModel.GetDeclaredSymbol(declarator.Names[0]).ContainingSymbol;
+        var methodName = method.IsConstructor() ? null : (method.AssociatedSymbol ?? method).Name;
+        var initializers = new List<StatementSyntax>();
+        _perScopeState.PushScope();
+        try {
+            var (declarations, methods) = await SplitVariableDeclarationsAsync(declarator, preferExplicitType: true);
+            initializers.AddRange(methods.Cast<LocalFunctionStatementSyntax>());
+            foreach (var (declaration, _, variables) in declarations) {
+                foreach (var (csVariable, vbVariable) in variables) {
+                    var name = csVariable.Identifier.ValueText;
+                    var value = csVariable.Initializer?.Value;
+                    if (value == null || CommonConversions.GetInitializers(declarator, vbVariable).All(_semanticModel.IsSameWheneverEvaluated)) {
+                        HoistField(name, value, declaration.Type);
+                        continue;
+                    }
+                    initializers.Add(await InitializeOnceAsync(HoistField(name, null, declaration.Type), value, vbVariable.Identifier.ValueText));
                 }
             }
-
-            var variablesToDeclareLocally = variablesDecl.Variables.Select(t => t.CsVar).Except(variablesToRemove).ToArray();
-            if(variablesToDeclareLocally.Any()) {
-                yield return variablesDecl.Decl.WithVariables(SyntaxFactory.SeparatedList(variablesToDeclareLocally));
-            }
+        } finally {
+            _perScopeState.PopScope();
         }
+        return initializers;
+
+        async Task<StatementSyntax> InitializeOnceAsync(ExpressionSyntax field, ExpressionSyntax value, string vbName)
+        {
+            var isInitialized = HoistField(GetUniqueVariableNameInScope(declarator, vbName + "_Initialized"), null, SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword)));
+            var objectType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword));
+            var lockObject = HoistField(GetUniqueVariableNameInScope(declarator, vbName + "_Lock"), SyntaxFactory.ObjectCreationExpression(objectType).WithArgumentList(SyntaxFactory.ArgumentList()), objectType);
+            var initialize = await _perScopeState.CreateBlockAsync(declarator, () => new[] { Assign(field, value) }, _semanticModel);
+            // Ahead of anything that could throw
+            initialize = initialize.WithStatements(initialize.Statements.Insert(0, Assign(isInitialized, ValidSyntaxFactory.TrueExpression)));
+            return SyntaxFactory.LockStatement(lockObject, SyntaxFactory.Block(SyntaxFactory.IfStatement(isInitialized.Negate(), initialize)));
+        }
+
+        IdentifierNameSyntax HoistField(string name, ExpressionSyntax initializer, TypeSyntax type)
+        {
+            _perScopeState.HoistToType(new HoistedFieldFromVbStaticVariable(methodName, name, method.MethodKind, initializer, type, method.IsStatic));
+            return ValidSyntaxFactory.IdentifierName(name).WithParentPropertyAccessorKind(method.MethodKind);
+        }
+
+        static StatementSyntax Assign(ExpressionSyntax left, ExpressionSyntax right) =>
+            SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, left, right));
     }
 
     public override async Task<SyntaxList<StatementSyntax>> VisitAddRemoveHandlerStatement(VBSyntax.AddRemoveHandlerStatementSyntax node)
@@ -251,6 +236,11 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         var lhs = await node.Left.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
         var lOperation = _semanticModel.GetOperation(node.Left);
 
+        // A compound assignment reads the possibly overridden property, but sets the backing field
+        var backingProperty = lOperation is IPropertyReferenceOperation { Property: var property } && CommonConversions.IsSetThroughMyClass(property)
+            ? ValidSyntaxFactory.IdentifierName(CommonConversions.GetMyClassIdentifier(lhs.GetLastToken()))
+            : null;
+
         var (parameterizedPropertyAccessMethod, _) = await CommonConversions.GetParameterizedPropertyAccessMethodAsync(lOperation);
 
         // If it's a simple assignment, we can return early as it's already handled by ConvertInvocationExpression
@@ -281,11 +271,12 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         }
 
         var csRight = rhs;
-        rhs = ConvertAssignedValue(node, lhs, csRight, setMethodName, out var kind);
+        var readsAndSetsDifferently = setMethodName != null || backingProperty != null;
+        rhs = ConvertAssignedValue(node, lhs, csRight, readsAndSetsDifferently, out var kind);
         var isSplitCompound = !node.IsKind(VBasic.SyntaxKind.SimpleAssignmentStatement) && (kind == SyntaxKind.SimpleAssignmentExpression || setMethodName != null);
         if (isSplitCompound && HoistLeftSideOperandsOrNull(node.Left, lhs, leftSideHoistIndex) is { } hoistedLhs) {
             lhs = hoistedLhs;
-            rhs = ConvertAssignedValue(node, lhs, csRight, setMethodName, out kind);
+            rhs = ConvertAssignedValue(node, lhs, csRight, readsAndSetsDifferently, out kind);
         }
 
         if (setMethodName != null) {
@@ -310,7 +301,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         }
 
         var postAssignment = GetPostAssignmentStatements(node);
-        StatementSyntax AssignTo(ExpressionSyntax value) => SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(kind, lhs, value));
+        StatementSyntax AssignTo(ExpressionSyntax value) => SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(kind, backingProperty ?? lhs, value));
         if (kind == SyntaxKind.SimpleAssignmentExpression && _writeBackPlacement.IsSimpleTargetReadByWriteBack(node)) {
             return SyntaxFactory.List(_perScopeState.WithWriteBacksBefore(rhs, "ret", () => GetResultTypeSyntax(node.Right), AssignTo).Concat(postAssignment));
         }
@@ -440,20 +431,11 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         return laterOperations.SelectMany(o => o.DescendantsAndSelf()).Any(o =>
                    o is IArgumentOperation { Parameter.RefKind: not RefKind.None } argument && RefersTo(argument.Value, symbol) ||
                    o is IAnonymousFunctionOperation lambda && lambda.Descendants().Any(d => RefersTo(d, symbol)))
-               || laterOperations.Any(o => !IsEvaluatedTheSameTwice(o)) && (symbol is ILocalSymbol { IsStatic: true } || IsCapturedByAnyLambdaInMethod(symbol, vbLeft));
+               || laterOperations.Any(o => !IsEvaluatedTheSameTwice(o)) && (symbol is ILocalSymbol { IsStatic: true } || _semanticModel.IsCapturedByAnyLambdaInMethod(symbol, vbLeft));
 
         static bool RefersTo(IOperation operation, ISymbol symbol) =>
             operation is ILocalReferenceOperation local && SymbolEqualityComparer.Default.Equals(local.Local, symbol) ||
             operation is IParameterReferenceOperation parameter && SymbolEqualityComparer.Default.Equals(parameter.Parameter, symbol);
-    }
-
-    private bool IsCapturedByAnyLambdaInMethod(ISymbol symbol, VBSyntax.ExpressionSyntax vbNode)
-    {
-        var method = (SyntaxNode)vbNode.FirstAncestorOrSelf<VBSyntax.MethodBlockBaseSyntax>() ?? vbNode.SyntaxTree.GetRoot();
-        return method.DescendantNodes().Where(n => n is VBSyntax.LambdaExpressionSyntax or VBSyntax.QueryExpressionSyntax)
-            .SelectMany(lambda => lambda.DescendantNodes().OfType<VBSyntax.IdentifierNameSyntax>())
-            .Any(name => string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.OrdinalIgnoreCase)
-                         && SymbolEqualityComparer.Default.Equals(_semanticModel.GetSymbolInfo(name).Symbol, symbol));
     }
 
     /// <summary>
@@ -479,7 +461,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
     /// <summary>
     /// The value to assign, and the C# assignment's kind: a compound assignment may need splitting into lhs = lhs op rhs
     /// </summary>
-    private ExpressionSyntax ConvertAssignedValue(VBSyntax.AssignmentStatementSyntax node, ExpressionSyntax lhs, ExpressionSyntax rhs, string setMethodName, out SyntaxKind kind)
+    private ExpressionSyntax ConvertAssignedValue(VBSyntax.AssignmentStatementSyntax node, ExpressionSyntax lhs, ExpressionSyntax rhs, bool readsAndSetsDifferently, out SyntaxKind kind)
     {
         kind = node.Kind().ConvertToken();
 
@@ -497,19 +479,21 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
             kind = SyntaxKind.SimpleAssignmentExpression;
             return CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Right, lateBound, forceSourceType: objectType, forceTargetType: lhsTypeInfo.Type);
         }
-        return ConvertNonLateBoundCompoundRhs(node, lhs, typeConvertedRhs, lhsTypeInfo, rhsTypeInfo, setMethodName, ref kind);
+        return ConvertNonLateBoundCompoundRhs(node, lhs, typeConvertedRhs, lhsTypeInfo, rhsTypeInfo, readsAndSetsDifferently, ref kind);
     }
 
     /// <summary>
     /// A C# compound operator casts its result back to the left side's type, so it's only split out where the conversion back differs, or for a setter call, which doesn't cast.
     /// </summary>
-    private ExpressionSyntax ConvertNonLateBoundCompoundRhs(VBSyntax.AssignmentStatementSyntax node, ExpressionSyntax lhs, ExpressionSyntax typeConvertedRhs, TypeInfo lhsTypeInfo, TypeInfo rhsTypeInfo, string setMethodName, ref SyntaxKind kind)
+    private ExpressionSyntax ConvertNonLateBoundCompoundRhs(VBSyntax.AssignmentStatementSyntax node, ExpressionSyntax lhs, ExpressionSyntax typeConvertedRhs, TypeInfo lhsTypeInfo, TypeInfo rhsTypeInfo, bool readsAndSetsDifferently, ref SyntaxKind kind)
     {
         var isShift = node.IsKind(VBasic.SyntaxKind.LeftShiftAssignmentStatement, VBasic.SyntaxKind.RightShiftAssignmentStatement);
         var shiftedType = isShift ? CommonConversions.TypeConversionAnalyzer.GetVbShiftedType(lhsTypeInfo.Type) : null;
         if (isShift) {
             typeConvertedRhs = CommonConversions.TypeConversionAnalyzer.MaskShiftCountIfNeeded(shiftedType, node.Right, typeConvertedRhs);
         }
+        // C#'s <<= checks its cast back to a small integer type, whereas VB's never throws
+        var isWrappingShift = node.IsKind(VBasic.SyntaxKind.LeftShiftAssignmentStatement) && SmallIntegerOperatorPromotion.GetShiftCountMaskOrNull(shiftedType) != null;
 
         // Split out compound operator if type conversion needed on result
         if (TypeConversionAnalyzer.GetNonCompoundOrNull(kind) is {} nonCompound) {
@@ -517,15 +501,19 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
             // The right operand is converted to the operator's type, except a shift count, which is always Integer, and a Nullable concatenated, which stays as it is (C# concatenates its value or nothing)
             var nonCompoundResultType = shiftedType
                 ?? (node.IsKind(VBasic.SyntaxKind.ConcatenateAssignmentStatement) ? _semanticModel.Compilation.GetSpecialType(SpecialType.System_String) : rhsTypeInfo.ConvertedType);
-            // Unlike a C# compound operator, a setter call doesn't cast the promoted int back
-            var csNonCompoundResultType = setMethodName == null ? nonCompoundResultType : CommonConversions.TypeConversionAnalyzer.GetCSharpOperatorResultType(nonCompoundResultType);
+            // Unlike a C# compound operator, a separate operator doesn't cast the promoted int back
+            var csNonCompoundResultType = readsAndSetsDifferently ? CommonConversions.TypeConversionAnalyzer.GetCSharpOperatorResultType(nonCompoundResultType) : nonCompoundResultType;
             var nonCompoundLhs = shiftedType != null && !SymbolEqualityComparer.Default.Equals(shiftedType, lhsTypeInfo.Type)
                 ? CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Left, lhs, forceTargetType: shiftedType)
                 : GetOperatorLeftOperand(node, lhs, lhsTypeInfo.Type, nonCompoundResultType);
             // The simplifier removes these parentheses where the right side doesn't need them, e.g. unlike a conditional
-            var nonCompoundRhs = SyntaxFactory.BinaryExpression(nonCompound, nonCompoundLhs, typeConvertedRhs.AddParens());
+            ExpressionSyntax nonCompoundRhs = SyntaxFactory.BinaryExpression(nonCompound, nonCompoundLhs, typeConvertedRhs.AddParens());
+            if (isWrappingShift) {
+                nonCompoundRhs = CommonConversions.TypeConversionAnalyzer.CreateWrappingCast(nonCompoundRhs.AddParens(), nonCompoundResultType, node.Right);
+                csNonCompoundResultType = nonCompoundResultType;
+            }
             var typeConvertedNonCompoundRhs = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(node.Right, nonCompoundRhs, forceSourceType: csNonCompoundResultType, forceTargetType: lhsTypeInfo.Type);
-            if (nonCompoundRhs != typeConvertedNonCompoundRhs || setMethodName != null) {
+            if (nonCompoundRhs != typeConvertedNonCompoundRhs || readsAndSetsDifferently || isWrappingShift) {
                 kind = SyntaxKind.SimpleAssignmentExpression;
                 typeConvertedRhs = typeConvertedNonCompoundRhs;
             }
@@ -571,7 +559,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                && FitsIn(System.Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture), underlyingType.SpecialType);
     }
 
-    private static bool FitsIn(decimal value, SpecialType integralType) => integralType switch {
+    internal static bool FitsIn(decimal value, SpecialType integralType) => integralType switch {
         SpecialType.System_Byte => value is >= byte.MinValue and <= byte.MaxValue,
         SpecialType.System_SByte => value is >= sbyte.MinValue and <= sbyte.MaxValue,
         SpecialType.System_Int16 => value is >= short.MinValue and <= short.MaxValue,
@@ -1095,7 +1083,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
 
     private async Task<(IReadOnlyCollection<CommonConversions.VariablesDeclaration> Variables, IReadOnlyCollection<CSharpSyntaxNode> Methods)> SplitVariableDeclarationsAsync(VBSyntax.VariableDeclaratorSyntax v, bool preferExplicitType = false)
     {
-        return await CommonConversions.SplitVariableDeclarationsAsync(v, _localsToInlineInLoop, preferExplicitType);
+        return await CommonConversions.SplitVariableDeclarationsAsync(v, _declaredElsewhere, preferExplicitType);
     }
 
     /// <summary>
@@ -1163,7 +1151,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
             IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => parameter.Parameter,
             _ => null
         };
-        return symbol == null || IsCapturedByAnyLambdaInMethod(symbol, vbValue) ? null : symbol;
+        return symbol == null || _semanticModel.IsCapturedByAnyLambdaInMethod(symbol, vbValue) ? null : symbol;
     }
 
     private bool RefersTo(VBSyntax.ExpressionSyntax vbExpression, ISymbol symbol) =>
@@ -1274,38 +1262,45 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         var isStringComparison = !isObjectComparison && switchExprTypeInfo.ConvertedType?.SpecialType == SpecialType.System_String || switchExprTypeInfo.ConvertedType?.IsArrayOf(SpecialType.System_Char) == true;
         var caseInsensitiveStringComparison = vbEquality.OptionCompareTextCaseInsensitive &&
                                               isStringComparison;
-        if (isStringComparison) {
+        if (isStringComparison && !caseInsensitiveStringComparison) {
             csSwitchExpr = vbEquality.VbCoerceToNonNullString(vbExpr, csSwitchExpr, switchExprTypeInfo);
         }
 
+        // Unlike VB, C# has no Date constants
+        var canUseConstants = (switchExprTypeInfo.ConvertedType.GetNullableUnderlyingType() ?? switchExprTypeInfo.ConvertedType).SpecialType != SpecialType.System_DateTime;
+        var nullableConverter = CommonConversions.TypeConversionAnalyzer.NullableExpressionsConverter;
         var usedConstantValues = new HashSet<object>();
         var sections = new List<SwitchSectionSyntax>();
         foreach (var block in node.CaseBlocks) {
             var labels = new List<SwitchLabelSyntax>();
             foreach (var c in block.CaseStatement.Cases) {
-                if (c is VBSyntax.SimpleCaseClauseSyntax s) {
-                    var originalExpressionSyntax = await s.Value.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
-                    var caseTypeInfo = _semanticModel.GetTypeInfo(s.Value);
-                    var typeConversionKind = CommonConversions.TypeConversionAnalyzer.AnalyzeConversion(s.Value);
-                    var correctTypeExpressionSyntax = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(s.Value, originalExpressionSyntax, typeConversionKind, true, true);
-                    var constantValue = _semanticModel.GetConstantValue(s.Value);
-                    var notAlreadyUsed = !constantValue.HasValue || usedConstantValues.Add(constantValue.Value);
+                var (value, kind) = c switch {
+                    VBSyntax.SimpleCaseClauseSyntax simple => (simple.Value, VBasic.SyntaxKind.CaseEqualsClause),
+                    VBSyntax.RelationalCaseClauseSyntax r when r.IsKind(VBasic.SyntaxKind.CaseEqualsClause, VBasic.SyntaxKind.CaseNotEqualsClause) => (r.Value, r.Kind()),
+                    _ => default
+                };
+                if (value != null) {
+                    var originalExpressionSyntax = await value.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
+                    var caseTypeInfo = _semanticModel.GetTypeInfo(value);
+                    // VB compares in the case's ConvertedType, e.g. Double? for an Integer and a Double?
+                    var caseTargetType = AsEnumIfUnderlyingType(caseTypeInfo.ConvertedType, switchExprTypeInfo.ConvertedType);
+                    var typeConversionKind = CommonConversions.TypeConversionAnalyzer.AnalyzeConversion(value, forceTargetType: caseTargetType);
+                    var correctTypeExpressionSyntax = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(value, originalExpressionSyntax, typeConversionKind, true, true, forceTargetType: caseTargetType);
+                    var constantValue = _semanticModel.GetConstantValue(value);
+                    var canBeLabel = canUseConstants && kind == VBasic.SyntaxKind.CaseEqualsClause && correctTypeExpressionSyntax.IsConst && !nullableConverter.IsNothingConvertedToNullable(value) && (!constantValue.HasValue || usedConstantValues.Add(constantValue.Value));
 
                     // Pass both halves in case we can optimize away the check based on the switch expr
                     var wrapForStringComparison = isStringComparison && (caseInsensitiveStringComparison ||
-                                                                         vbEquality.VbCoerceToNonNullString(vbExpr, csSwitchExpr, switchExprTypeInfo, true, s.Value, originalExpressionSyntax, caseTypeInfo, false).rhs != originalExpressionSyntax);
+                                                                         vbEquality.VbCoerceToNonNullString(vbExpr, csSwitchExpr, switchExprTypeInfo, true, value, originalExpressionSyntax, caseTypeInfo, false).rhs != originalExpressionSyntax);
 
-                    // CSharp requires an explicit cast from the base type (e.g. int) in most cases switching on an enum
-                    var isBooleanCase = caseTypeInfo.Type?.SpecialType == SpecialType.System_Boolean;
-                    bool enumRelated = IsEnumOrNullableEnum(switchExprTypeInfo.ConvertedType) || IsEnumOrNullableEnum(caseTypeInfo.Type);
-                    bool convertingEnum = IsEnumOrNullableEnum(switchExprTypeInfo.ConvertedType) ^ IsEnumOrNullableEnum(caseTypeInfo.Type);
-                    var csExpressionToUse = !isObjectComparison && !isBooleanCase && (convertingEnum || !enumRelated && correctTypeExpressionSyntax.IsConst)
-                        ? correctTypeExpressionSyntax.Expr
-                        : originalExpressionSyntax;
+                    // The object and string comparisons convert the case themselves
+                    var csExpressionToUse = isObjectComparison || !correctTypeExpressionSyntax.IsConst && vbEquality.GetObjectEqualityType(switchExprTypeInfo, caseTypeInfo) != VisualBasicEqualityComparison.RequiredType.None
+                        ? originalExpressionSyntax
+                        : correctTypeExpressionSyntax.Expr;
 
-                    var caseSwitchLabelSyntax = !isObjectComparison && !wrapForStringComparison && correctTypeExpressionSyntax.IsConst && notAlreadyUsed
+                    var caseSwitchLabelSyntax = !isObjectComparison && !wrapForStringComparison && canBeLabel
                         ? (SwitchLabelSyntax)SyntaxFactory.CaseSwitchLabel(csExpressionToUse)
-                        : WrapInCasePatternSwitchLabelSyntax(node, s.Value, csExpressionToUse, isBooleanCase);
+                        : WrapInCasePatternSwitchLabelSyntax(node, value, csExpressionToUse, kind);
                     labels.Add(caseSwitchLabelSyntax);
                 } else if (c is VBSyntax.ElseCaseClauseSyntax) {
                     labels.Add(SyntaxFactory.DefaultSwitchLabel());
@@ -1315,9 +1310,9 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                     var csRelationalValue = await relational.Value.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
                     CasePatternSwitchLabelSyntax caseSwitchLabelSyntax;
                     if (isObjectComparison) {
-                        caseSwitchLabelSyntax = WrapInCasePatternSwitchLabelSyntax(node, relational.Value, csRelationalValue, false, operatorKind);
+                        caseSwitchLabelSyntax = WrapInCasePatternSwitchLabelSyntax(node, relational.Value, csRelationalValue, operatorKind);
                     }
-                    else if (!isStringComparison && _semanticModel.GetConstantValue(relational.Value).HasValue) {
+                    else if (canUseConstants && !isStringComparison && _semanticModel.GetConstantValue(relational.Value).HasValue) {
                         csRelationalValue = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(relational.Value, csRelationalValue);
                         var operatorToken = SyntaxFactory.Token(GetRelationalPatternTokenKind(operatorKind));
                         caseSwitchLabelSyntax = SyntaxFactory.CasePatternSwitchLabel(
@@ -1413,8 +1408,13 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         return false;
     }
 
-    private static bool IsEnumOrNullableEnum(ITypeSymbol convertedType) =>
-        convertedType?.IsEnumType() == true || convertedType?.GetNullableUnderlyingType()?.IsEnumType() == true;
+    /// <summary>VB compares an enum as its underlying type, which C# doesn't allow</summary>
+    private ITypeSymbol AsEnumIfUnderlyingType(ITypeSymbol type, ITypeSymbol switchType)
+    {
+        var enumType = switchType.GetNullableUnderlyingType() ?? switchType;
+        if (enumType is not INamedTypeSymbol { EnumUnderlyingType: { } underlying } || !underlying.Equals(type.GetNullableUnderlyingType() ?? type, SymbolEqualityComparer.Default)) return type;
+        return type.IsNullable() ? _semanticModel.Compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(enumType) : enumType;
+    }
 
     /// <summary>
     /// When the switch expression is an enum, C# does not support &lt;= comparisons directly on enum values.
@@ -1493,12 +1493,13 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         return symbol.MatchesKind(SymbolKind.Parameter, SymbolKind.Local) && await CommonConversions.Document.Project.Solution.IsNeverWrittenAsync(symbol, allowedLocation);
     }
 
-    private CasePatternSwitchLabelSyntax WrapInCasePatternSwitchLabelSyntax(VBSyntax.SelectBlockSyntax node, VBSyntax.ExpressionSyntax vbCase, ExpressionSyntax expression, bool treatAsBoolean = false, VBasic.SyntaxKind caseClauseKind = VBasic.SyntaxKind.CaseEqualsClause)
+    private CasePatternSwitchLabelSyntax WrapInCasePatternSwitchLabelSyntax(VBSyntax.SelectBlockSyntax node, VBSyntax.ExpressionSyntax vbCase, ExpressionSyntax expression, VBasic.SyntaxKind caseClauseKind = VBasic.SyntaxKind.CaseEqualsClause)
     {
         var typeInfo = _semanticModel.GetTypeInfo(node.SelectStatement.Expression);
+        var caseTypeInfo = _semanticModel.GetTypeInfo(vbCase);
 
         DeclarationPatternSyntax patternMatch;
-        if (typeInfo.ConvertedType.SpecialType == SpecialType.System_Boolean || treatAsBoolean) {
+        if (caseClauseKind == VBasic.SyntaxKind.CaseEqualsClause && _semanticModel.GetConstantValue(node.SelectStatement.Expression).Value is true && caseTypeInfo.Type?.SpecialType == SpecialType.System_Boolean) {
             patternMatch = SyntaxFactory.DeclarationPattern(
                 SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)),
                 SyntaxFactory.DiscardDesignation());
@@ -1506,7 +1507,6 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
             var varName = CommonConversions.CsEscapedIdentifier(GetUniqueVariableNameInScope(node, "case"));
             patternMatch = ValidSyntaxFactory.VarPattern(varName);
             ExpressionSyntax csLeft = ValidSyntaxFactory.IdentifierName(varName), csRight = expression;
-            var caseTypeInfo = _semanticModel.GetTypeInfo(vbCase);
             expression = ComparisonAdjustedForStringComparison(node, vbCase, typeInfo, csLeft, csRight, caseTypeInfo, GetComparisonKind(caseClauseKind));
         }
 
@@ -1538,13 +1538,17 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         switch (_visualBasicEqualityComparison.GetObjectEqualityType(lhsTypeInfo, rhsTypeInfo)) {
             case VisualBasicEqualityComparison.RequiredType.Object:
                 return vbEquality.GetFullExpressionForVbObjectComparison(csLeft, csRight, comparisonKind);
+            case VisualBasicEqualityComparison.RequiredType.StringOnly when lhsTypeInfo.Type?.SpecialType == SpecialType.System_Char:
+                // VB converts the case to a Char, so compares it as one
+                csRight = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(vbCase, csRight);
+                break;
             case VisualBasicEqualityComparison.RequiredType.StringOnly:
-                // We know lhs isn't null, because we always coalesce it in the switch expression
+                // We know lhs isn't null, because we coalesce it in the switch expression, except for a case insensitive comparison, which handles null itself
                 (csLeft, csRight) = vbEquality
                     .AdjustForVbStringComparison(node.SelectStatement.Expression, csLeft, lhsTypeInfo, true, vbCase, csRight, rhsTypeInfo, false);
                 break;
         }
-        return SyntaxFactory.BinaryExpression(GetSyntaxKind(comparisonKind), csLeft, csRight);
+        return CommonConversions.TypeConversionAnalyzer.NullableExpressionsConverter.MatchWhenNeitherIsNothing(node.SelectStatement.Expression, csLeft, vbCase, csRight, GetSyntaxKind(comparisonKind));
     }
 
     private CS.SyntaxKind GetSyntaxKind(ComparisonKind comparisonKind) => comparisonKind switch {

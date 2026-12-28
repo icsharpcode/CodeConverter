@@ -3,4 +3,5 @@
 ''' </summary>
 Partial Class AClass
     Private anArrayWithNonStaticInitializerReferencingOtherPart(anInt) As Integer
+    Protected Overridable ReadOnly Property BackingFieldSetInOtherPart As Integer
 End Class

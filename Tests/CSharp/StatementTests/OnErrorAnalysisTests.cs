@@ -80,18 +80,18 @@ End Class", out var model).Single(m => m.SubOrFunctionStatement.Identifier.Text 
         Assert.Equal(canThrow, ThrowAnalysis.CanThrow(ifStatement.Condition, model));
     }
 
-    /// <summary>The generated C# is unchecked, so integer addition, subtraction and multiplication of locals and constants can't throw.</summary>
     [Theory]
-    [InlineData("i += 1", false)]
-    [InlineData("i -= j", false)]
-    [InlineData("i *= 2", false)]
-    [InlineData("i = i + 1", false)]
-    [InlineData("i = j - 1", false)]
-    [InlineData("i = (i + j) * 2", false)]
-    [InlineData("l += 1", false)]
-    [InlineData("l = l + 1", false)]
-    [InlineData("ui += 1UI", false)]
-    [InlineData("i = (i + (j * 2)) - 1", false)]
+    [InlineData("i = j", false)]
+    [InlineData("i += 1", true)]
+    [InlineData("i -= j", true)]
+    [InlineData("i *= 2", true)]
+    [InlineData("i = i + 1", true)]
+    [InlineData("i = j - 1", true)]
+    [InlineData("i = (i + j) * 2", true)]
+    [InlineData("l += 1", true)]
+    [InlineData("l = l + 1", true)]
+    [InlineData("ui += 1UI", true)]
+    [InlineData("i = (i + (j * 2)) - 1", true)]
     [InlineData("i = (i + (j * Foo())) - 1", true)]
     [InlineData("i = (i + (j * l)) - 1", true)]
     [InlineData("i = (i + fieldI) - 1", true)]
@@ -124,7 +124,7 @@ End Class", out var model).Single(m => m.SubOrFunctionStatement.Identifier.Text 
     [InlineData("i += o", true)]
     [InlineData("fieldI += 1", true)]
     [InlineData("i += fieldI", true)]
-    public void IntegerArithmeticOnLocalsCantFailBecauseTheOutputIsUnchecked(string statement, bool canThrow)
+    public void ArithmeticCanFail(string statement, bool canThrow)
     {
         var method = Parse($@"Class C
     Private fieldI As Integer
