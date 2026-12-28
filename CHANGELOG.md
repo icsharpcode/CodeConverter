@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
+* Repeat the inherited type parameter constraints on an override or explicit interface implementation, as VB requires, instead of a method that overrides or implements nothing (BC32077, BC32078)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it
 * Drop the `notnull` and `default` generic constraints, which only inform C#'s nullable analysis, instead of emitting a type named `notnull` (BC30002) or failing to convert the method
 * Keep the element names of tuple types and tuple literals, instead of dropping them so access by name didn't compile (BC30456)
