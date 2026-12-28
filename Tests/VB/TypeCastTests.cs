@@ -911,6 +911,9 @@ public class Q
     public Q(Func<long> f) { }
 
     public static Q Single(int i) { return new Q(() => (long)i); }
+    static void Work() { }
+    // No cast of the lambda may appear
+    public static void Start() { new System.Threading.Thread(() => Work()).Start(); }
 }",
             @"Imports System
 
@@ -938,6 +941,12 @@ Public Class Q
     Public Shared Function [Single](i As Integer) As Q
         Return New Q(Function() i)
     End Function
+    Private Shared Sub Work()
+    End Sub
+    ' No cast of the lambda may appear
+    Public Shared Sub Start()
+        Call New Threading.Thread(Sub() Work()).Start()
+    End Sub
 End Class");
     }
 

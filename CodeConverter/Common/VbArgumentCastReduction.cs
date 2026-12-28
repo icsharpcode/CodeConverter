@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis.Simplification;
 
 namespace ICSharpCode.CodeConverter.Common;
 
@@ -71,7 +72,9 @@ internal class VbArgumentCastReduction
                 bool redundant = convertsToOwnType || castsInCall.Key != null
                     && (!isNothingArgument || NothingKeepsItsValueWithoutCast(cast, castsInCall.Key, semanticModel, cancellationToken))
                     && BindsToSameSymbolWithout(castsInCall.Key, removedHere.Concat(leftToRoslyn).Append(cast).ToArray(), semanticModel, cancellationToken);
-                (!redundant || !judgedHere && nodesNotSimplified.Contains(cast) ? kept : judgedHere ? removedHere : leftToRoslyn).Add(cast);
+                // Casts added by Roslyn's expansion are annotated, so it removes them even though the simplifier isn't given them
+                bool stays = redundant && !judgedHere && nodesNotSimplified.Contains(cast) && !cast.HasAnnotation(Simplifier.Annotation);
+                if (!stays) (!redundant ? kept : judgedHere ? removedHere : leftToRoslyn).Add(cast);
             }
 
             // Roslyn doesn't simplify a node that has a kept cast within, and may not remove the others
