@@ -6,6 +6,8 @@ public class DelegateParamsTests
 
     public delegate void Log(params string[] lines);
 
+    public delegate int CountRows(params int[][] rows);
+
     public class Logger
     {
         public string Last;
@@ -30,6 +32,17 @@ public class DelegateParamsTests
         Assert.Equal("8", join?.Invoke("-", 8));
         Assert.Equal("9-10", join("-", (9), 10));
         Assert.Equal("11", join("-", new[] { 11 }));
+    }
+
+    [Fact]
+    public static void DelegateWithParamsTakesArraysAndLambdas()
+    {
+        var countRows = new CountRows(rows => rows.Length);
+        var count = (params int[] values) => values.Length;
+        var row = new[] { 1, 2 };
+
+        Assert.Equal(2, countRows(row, row));
+        Assert.Equal(3, count(1, 2, 3));
     }
 
     [Fact]

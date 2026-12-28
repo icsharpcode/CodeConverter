@@ -24,7 +24,7 @@ internal class DelegateParamsArguments
     }
 
     public static bool IsDeclaredAsPlainArray(IParameterSymbol parameter) =>
-        parameter is { IsParams: true, Type: IArrayTypeSymbol, ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.DelegateInvoke } };
+        parameter is { IsParams: true, Type: IArrayTypeSymbol, ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.DelegateInvoke or MethodKind.AnonymousFunction } };
 
     /// <remarks>
     /// The params arguments are those no other parameter takes: matching their syntax with the array's elements would miss
@@ -43,8 +43,10 @@ internal class DelegateParamsArguments
 
         var argumentsOfOtherParameters = new HashSet<SyntaxNode>(operation.Arguments.Where(a => a.ArgumentKind != ArgumentKind.ParamArray).Select(a => a.Syntax));
         var paramsIndexes = Enumerable.Range(0, csArgumentList.Arguments.Count).Where(i => !argumentsOfOtherParameters.Contains(csArgumentList.Arguments[i])).ToArray();
+        var elementType = _getTypeSyntax(arrayType.ElementType);
+        var nested = elementType as ArrayTypeSyntax;
         var array = SyntaxFactory.ArrayCreationExpression(SyntaxFactory.Token(SyntaxKind.NewKeyword), SyntaxFactory.List<AttributeListSyntax>(),
-            _getTypeSyntax(arrayType.ElementType), null, SyntaxFactory.SingletonList(SyntaxFactory.ArrayRankSpecifier()),
+            nested?.ElementType ?? elementType, null, SyntaxFactory.List((nested?.RankSpecifiers ?? default).Prepend(SyntaxFactory.ArrayRankSpecifier())),
             SyntaxFactory.CollectionInitializer(SyntaxFactory.SeparatedList(paramsIndexes.Select(i => ((SimpleArgumentSyntax)arguments[i]).Expression))));
         var withArray = arguments.Where((_, i) => !paramsIndexes.Contains(i)).ToList();
         var name = paramsIndexes.Select(i => arguments[i]).OfType<SimpleArgumentSyntax>().Select(a => a.NameColonEquals).FirstOrDefault(n => n != null)
