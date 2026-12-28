@@ -4,6 +4,7 @@ using ICSharpCode.CodeConverter.Util.FromRoslyn;
 using ICSharpCode.CodeConverter.VB.Trivia;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 using ArgumentListSyntax = Microsoft.CodeAnalysis.VisualBasic.Syntax.ArgumentListSyntax;
@@ -222,7 +223,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.ClassBlock(
             SyntaxFactory.ClassStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -250,7 +251,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.StructureBlock(
             SyntaxFactory.StructureStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -269,7 +270,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return SyntaxFactory.InterfaceBlock(
             SyntaxFactory.InterfaceStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor)
             ),
             SyntaxFactory.List(inherits),
@@ -285,7 +286,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             .Types.OfType<CSSyntax.SimpleBaseTypeSyntax>().Single().Type.Accept(TriviaConvertingVisitor);
         return SyntaxFactory.EnumBlock(
             SyntaxFactory.EnumStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers), _commonConversions.ConvertIdentifier(node.Identifier),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node), _commonConversions.ConvertIdentifier(node.Identifier),
                 baseType == null ? null : SyntaxFactory.SimpleAsClause(baseType)
             ),
             SyntaxFactory.List(members)
@@ -307,7 +308,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         var methodInfo = _semanticModel.GetDeclaredSymbol(node) as INamedTypeSymbol;
         if (methodInfo?.DelegateInvokeMethod.GetReturnType()?.SpecialType == SpecialType.System_Void) {
             return SyntaxFactory.DelegateSubStatement(
-                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+                SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
                 id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
                 (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
                 null
@@ -315,7 +316,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
 
         return SyntaxFactory.DelegateFunctionStatement(
-            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), CommonConversions.ConvertModifiers(node.Modifiers),
+            SyntaxFactory.List(node.AttributeLists.Select(a => (AttributeListSyntax)a.Accept(TriviaConvertingVisitor))), ConvertTypeModifiers(node),
             id, (TypeParameterListSyntax)node.TypeParameterList?.Accept(TriviaConvertingVisitor),
             (ParameterListSyntax)node.ParameterList?.Accept(TriviaConvertingVisitor),
             SyntaxFactory.SimpleAsClause((TypeSyntax)node.ReturnType.Accept(TriviaConvertingVisitor))
@@ -622,9 +623,16 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     /// The C# entry point signatures VB can also run: https://learn.microsoft.com/dotnet/csharp/fundamentals/program-structure/main-command-line
     /// A partial method must stay Private in VB (BC31431), and an interface method can't be Friend (BC30270).
     /// </remarks>
-    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method)
+    private static bool IsPrivateEntryPointCandidate(IMethodSymbol method) =>
+        method.DeclaredAccessibility == Accessibility.Private && IsEntryPointCandidate(method);
+
+    /// <summary>A Private type hides its Main from the VB compiler too, whatever the access of Main.</summary>
+    private static bool ContainsEntryPointCandidate(INamedTypeSymbol type) =>
+        type.GetMembers("Main").OfType<IMethodSymbol>().Any(IsEntryPointCandidate) || type.GetTypeMembers().Any(ContainsEntryPointCandidate);
+
+    private static bool IsEntryPointCandidate(IMethodSymbol method)
     {
-        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, DeclaredAccessibility: Accessibility.Private, IsPartialDefinition: false, PartialDefinitionPart: null }
+        return method is { IsStatic: true, Name: "Main", IsGenericMethod: false, IsPartialDefinition: false, PartialDefinitionPart: null }
                && method.ContainingType is { IsGenericType: false, TypeKind: not TypeKind.Interface }
                && (method.ReturnsVoid || method.ReturnType.SpecialType == SpecialType.System_Int32)
                && (method.Parameters.Length == 0 || method.Parameters.Length == 1 && method.Parameters[0] is { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_String } });
@@ -734,15 +742,22 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             accessors.Add(SyntaxFactory.GetAccessorBlock(accessorStatementSyntax,
                 SyntaxFactory.SingletonList(expressionStatementSyntax), SyntaxFactory.EndGetStatement()));
         }
+        if (!modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword, SyntaxKind.WriteOnlyKeyword))
+            && OverriddenPropertyAccessors.CreateMissingAccessorOrNull(declaredSymbol, _semanticModel.Compilation, id, parameterListSyntax,
+                () => (TypeSyntax)node.Type.Accept(TriviaConvertingVisitor, false)) is { } missingAccessor) {
+            accessors.Insert(missingAccessor.IsKind(SyntaxKind.GetAccessorBlock) ? 0 : accessors.Count, missingAccessor);
+        }
         return SyntaxFactory.PropertyBlock(getStatementSyntax(), SyntaxFactory.List(accessors));
     }
 
-    private static IEnumerable<SyntaxKind> GetAccessLimitationSyntaxKinds(IPropertySymbol propertySymbol)
+    private IEnumerable<SyntaxKind> GetAccessLimitationSyntaxKinds(IPropertySymbol propertySymbol)
     {
         if (propertySymbol.IsReadOnly)
             return SyntaxKind.ReadOnlyKeyword.Yield();
         if (propertySymbol.IsWriteOnly)
             return SyntaxKind.WriteOnlyKeyword.Yield();
+        if (OverriddenPropertyAccessors.GetAccessLimitationOrNull(propertySymbol, _semanticModel.Compilation) is { } accessLimitation)
+            return accessLimitation.Yield();
         return Enumerable.Empty<SyntaxKind>();
     }
 
@@ -766,6 +781,28 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
                 throw new ArgumentOutOfRangeException(nameof(member), parentTypeKind, null);
         }
     }
+
+    /// <remarks>
+    /// A type declared in another type is a member of it: without a modifier it is private, or public in an interface, as in C#.
+    /// Friend would expand the access of a protected or private base type (BC30509), and VB doesn't allow it in an interface (BC31070).
+    /// A partial type takes its access from any of its parts, and VB makes a nested one without any Public, so a private one says so.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/accessibility-levels
+    /// </remarks>
+    private SyntaxTokenList ConvertTypeModifiers(CSSyntax.MemberDeclarationSyntax type)
+    {
+        var symbol = _semanticModel.GetDeclaredSymbol(type);
+        var context = symbol?.ContainingType switch {
+            null => TokenContext.Global,
+            { TypeKind: TypeKind.Interface } => TokenContext.TypeInInterface,
+            _ => TokenContext.TypeInType
+        };
+        var modifiers = CommonConversions.ConvertModifiers(type.Modifiers, context);
+        var isPrivateWithoutModifier = context == TokenContext.TypeInType && symbol.DeclaredAccessibility == Accessibility.Private
+            && !modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword));
+        if (isPrivateWithoutModifier) modifiers = modifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.PrivateKeyword));
+        return symbol is INamedTypeSymbol namedType && ContainsEntryPointCandidate(namedType) ? WithFriendInsteadOfPrivate(modifiers) : modifiers;
+    }
+
     private static bool CanBeModule(CSSyntax.TypeDeclarationSyntax type) {
         var parentType = type.GetAncestor<CSSyntax.TypeDeclarationSyntax>();
         return type.Modifiers.Any(CS.SyntaxKind.StaticKeyword) && type.TypeParameterList == null && parentType == null;
@@ -999,14 +1036,22 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitTupleElement(CSSyntax.TupleElementSyntax node)
     {
-        return SyntaxFactory.TypedTupleElement((TypeSyntax)node.Type.Accept(TriviaConvertingVisitor));
+        var type = (TypeSyntax)node.Type.Accept(TriviaConvertingVisitor);
+        var names = node.Parent is CSSyntax.TupleTypeSyntax tupleType ? tupleType.Elements.Select(e => e.Identifier.ValueText).ToList() : new List<string> { node.Identifier.ValueText };
+        if (node.Identifier.IsKind(CS.SyntaxKind.None) || !VbTupleElementNames.IsValid(names, names.IndexOf(node.Identifier.ValueText))) {
+            return SyntaxFactory.TypedTupleElement(type);
+        }
+        return SyntaxFactory.NamedTupleElement(_commonConversions.ConvertIdentifier(node.Identifier), SyntaxFactory.SimpleAsClause(type));
     }
 
     public override VisualBasicSyntaxNode VisitTupleExpression(CSSyntax.TupleExpressionSyntax node)
     {
-        var args = node.Arguments.Select(a => {
+        var names = node.Arguments.Select(a => a.NameColon?.Name.Identifier.ValueText).ToList();
+        var args = node.Arguments.Select((a, position) => {
             var expr = (ExpressionSyntax)a.Expression.Accept(TriviaConvertingVisitor);
-            return SyntaxFactory.SimpleArgument(expr);
+            var name = a.NameColon == null || !VbTupleElementNames.IsValid(names, position) ? null
+                : SyntaxFactory.NameColonEquals(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(a.NameColon.Name.Identifier)));
+            return SyntaxFactory.SimpleArgument(name, expr);
         });
         return SyntaxFactory.TupleExpression(SyntaxFactory.SeparatedList(args));
     }
@@ -1183,6 +1228,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         var left = (ExpressionSyntax)node.Left.Accept(TriviaConvertingVisitor);
         var right = (ExpressionSyntax)node.Right.Accept(TriviaConvertingVisitor);
+        if (node.IsKind(CS.SyntaxKind.CoalesceAssignmentExpression)) {
+            return ConvertCoalesceAssignment(node, left, right);
+        }
         if (IsReturnValueDiscarded(node)) {
             if (_semanticModel.GetTypeInfo(node.Right).ConvertedType.IsDelegateType() && node.OperatorToken.IsKind(CS.SyntaxKind.PlusEqualsToken, CS.SyntaxKind.MinusEqualsToken)) {
                 if (_semanticModel.GetSymbolInfo(node.Left).Symbol?.Kind != SymbolKind.Event) {
@@ -1253,6 +1301,83 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
         return lhs;
     }
+
+    /// <summary>
+    /// <c>a ??= b</c> evaluates and assigns b only when a is null, and its value is a afterwards
+    /// (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-coalescing-operator); VB has no such operator.
+    /// The VB form reads the target twice, so a target whose evaluation could have side effects is not supported.
+    /// </summary>
+    private VisualBasicSyntaxNode ConvertCoalesceAssignment(CSSyntax.AssignmentExpressionSyntax node, ExpressionSyntax left, ExpressionSyntax right)
+    {
+        if (!CanEvaluateTwice(node.Left)) {
+            throw new NotSupportedException("A ??= whose target may have side effects is not supported");
+        }
+        if (IsCoalesceAssignmentValueDiscarded(node)) {
+            return SyntaxFactory.SingleLineIfStatement(
+                SyntaxFactory.IsExpression(left, VisualBasicSyntaxFactory.NothingExpression),
+                SyntaxFactory.SingletonList<StatementSyntax>(SyntaxFactory.SimpleAssignmentStatement(left, right)),
+                null);
+        }
+        if (!IsVariable(node.Left)) {
+            throw new NotSupportedException("A ??= on a property or indexer whose value is used is not supported");
+        }
+        ExpressionSyntax assigned = CreateInlineAssignmentExpression(left, right, GetStructOrClassSymbol(node));
+        if (IsNullableValueTypeUnwrapped(node)) {
+            assigned = SyntaxFactory.SimpleMemberAccessExpression(assigned, SyntaxFactory.IdentifierName(nameof(Nullable<int>.Value)));
+        }
+        return SyntaxFactory.BinaryConditionalExpression(left, assigned);
+    }
+
+    private bool IsCoalesceAssignmentValueDiscarded(CSSyntax.AssignmentExpressionSyntax node) =>
+        node.Parent switch {
+            CSSyntax.AnonymousFunctionExpressionSyntax lambda => _semanticModel.GetSymbolInfo(lambda).Symbol is IMethodSymbol function && CommonConversions.ReturnsNoValue(function),
+            CSSyntax.ArrowExpressionClauseSyntax arrow => _semanticModel.GetDeclaredSymbol(arrow.Parent) is IMethodSymbol member && CommonConversions.ReturnsNoValue(member),
+            _ => IsReturnValueDiscarded(node)
+        };
+
+    /// <remarks>
+    /// With a nullable value type target and a value of its underlying type, C# gives the underlying type (e.g. int for an int? target),
+    /// while VB's If would give the nullable type.
+    /// </remarks>
+    private bool IsNullableValueTypeUnwrapped(CSSyntax.AssignmentExpressionSyntax node) =>
+        _semanticModel.GetTypeInfo(node.Left).Type.IsNullable() && _semanticModel.GetTypeInfo(node).Type is { } type && !type.IsNullable();
+
+    /// <summary>
+    /// The same location without side effects: locals, parameters, fields, types, this and base along the way,
+    /// a property only as the accessed member, and constant or local indices.
+    /// </summary>
+    private bool CanEvaluateTwice(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => CanEvaluateTwice(parenthesized.Expression),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => IsRepeatableReceiver(elementAccess.Expression)
+                && elementAccess.ArgumentList.Arguments.All(a => _semanticModel.GetConstantValue(a.Expression).HasValue || SymbolOf(a.Expression) is ILocalSymbol or IParameterSymbol),
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol or IPropertySymbol,
+            CSSyntax.SimpleNameSyntax => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol,
+            _ => false
+        };
+
+    /// <remarks>
+    /// The value form passes the target ByRef after reading it, and VB reads a property passed ByRef once more,
+    /// so only a variable keeps C#'s single read.
+    /// </remarks>
+    private bool IsVariable(CSSyntax.ExpressionSyntax target) =>
+        target switch {
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => IsVariable(parenthesized.Expression),
+            CSSyntax.ElementAccessExpressionSyntax elementAccess => _semanticModel.GetTypeInfo(elementAccess.Expression).Type is IArrayTypeSymbol,
+            _ => SymbolOf(target) is ILocalSymbol or IParameterSymbol or IFieldSymbol
+        };
+
+    private bool IsRepeatableReceiver(CSSyntax.ExpressionSyntax receiver) =>
+        receiver switch {
+            CSSyntax.ThisExpressionSyntax or CSSyntax.BaseExpressionSyntax or CSSyntax.PredefinedTypeSyntax => true,
+            CSSyntax.ParenthesizedExpressionSyntax parenthesized => IsRepeatableReceiver(parenthesized.Expression),
+            CSSyntax.MemberAccessExpressionSyntax memberAccess => SymbolOf(memberAccess) is INamespaceOrTypeSymbol
+                || IsRepeatableReceiver(memberAccess.Expression) && SymbolOf(memberAccess) is IFieldSymbol,
+            CSSyntax.NameSyntax name => SymbolOf(name) is ILocalSymbol or IParameterSymbol or IFieldSymbol or INamespaceOrTypeSymbol,
+            _ => false
+        };
+
+    private ISymbol SymbolOf(CSSyntax.ExpressionSyntax expression) => _semanticModel.GetSymbolInfo(expression).Symbol;
 
     private ExpressionSyntax CreateInlineAssignmentExpression(ExpressionSyntax left, ExpressionSyntax right, INamedTypeSymbol containingType)
     {
@@ -2120,18 +2245,47 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         if (!node.VarianceKeyword.IsKind(CS.SyntaxKind.None)) {
             variance = SyntaxFactory.Token(node.VarianceKeyword.IsKind(CS.SyntaxKind.InKeyword) ? SyntaxKind.InKeyword : SyntaxKind.OutKeyword);
         }
+        var id = _commonConversions.ConvertIdentifier(node.Identifier);
+        if (_semanticModel.GetDeclaredSymbol(node) is ITypeParameterSymbol { DeclaringMethod: { } method } typeParameter && InheritsConstraints(method)) {
+            return SyntaxFactory.TypeParameter(variance, id, InheritedConstraintClauseOrNull(typeParameter));
+        }
         // copy generic constraints
         var clause = FindClauseForParameter(node);
         if (clause != null && !GetConstraintsWithVbEquivalent(clause).Any()) clause = null;
-        return SyntaxFactory.TypeParameter(variance, _commonConversions.ConvertIdentifier(node.Identifier), (TypeParameterConstraintClauseSyntax)clause?.Accept(TriviaConvertingVisitor));
+        return SyntaxFactory.TypeParameter(variance, id, (TypeParameterConstraintClauseSyntax)clause?.Accept(TriviaConvertingVisitor));
     }
+
+    private static bool InheritsConstraints(IMethodSymbol method) => method.OverriddenMethod != null || method.ExplicitInterfaceImplementations.Any();
+
+    /// <remarks>
+    /// A C# override or explicit interface implementation inherits the constraints of the method's type parameters and may only repeat
+    /// class or struct (CS0460), but VB requires them repeated: without them the method overrides or implements nothing (BC32077, BC32078).
+    /// The type parameter symbol has the inherited constraints, with the method's own type parameters substituted.
+    /// https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/generic-type-parameters-errors#constraints-on-overrides-and-explicit-implementations
+    /// </remarks>
+    private TypeParameterConstraintClauseSyntax InheritedConstraintClauseOrNull(ITypeParameterSymbol typeParameter)
+    {
+        var constraints = new List<ConstraintSyntax>();
+        if (typeParameter.HasReferenceTypeConstraint) constraints.Add(ClassConstraint());
+        if (typeParameter.HasValueTypeConstraint) constraints.Add(StructureConstraint());
+        constraints.AddRange(typeParameter.ConstraintTypes.Select(t => SyntaxFactory.TypeConstraint((TypeSyntax)_commonConversions.VbSyntaxGenerator.TypeExpression(t))));
+        if (typeParameter.HasConstructorConstraint) constraints.Add(NewConstraint());
+        return ConstraintClauseOrNull(constraints);
+    }
+
+    private static TypeParameterConstraintClauseSyntax ConstraintClauseOrNull(IReadOnlyList<ConstraintSyntax> constraints) => constraints.Count switch {
+        0 => null,
+        1 => SyntaxFactory.TypeParameterSingleConstraintClause(constraints[0]),
+        _ => SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(constraints))
+    };
+
+    private static ConstraintSyntax ClassConstraint() => SyntaxFactory.ClassConstraint(SyntaxFactory.Token(SyntaxKind.ClassKeyword));
+    private static ConstraintSyntax StructureConstraint() => SyntaxFactory.StructureConstraint(SyntaxFactory.Token(SyntaxKind.StructureKeyword));
+    private static ConstraintSyntax NewConstraint() => SyntaxFactory.NewConstraint(SyntaxFactory.Token(SyntaxKind.NewKeyword));
 
     public override VisualBasicSyntaxNode VisitTypeParameterConstraintClause(CSSyntax.TypeParameterConstraintClauseSyntax node)
     {
-        var constraints = GetConstraintsWithVbEquivalent(node).Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor)).ToArray();
-        if (constraints.Length == 1)
-            return SyntaxFactory.TypeParameterSingleConstraintClause(constraints[0]);
-        return SyntaxFactory.TypeParameterMultipleConstraintClause(SyntaxFactory.SeparatedList(constraints));
+        return ConstraintClauseOrNull(GetConstraintsWithVbEquivalent(node).Select(c => (ConstraintSyntax)c.Accept(TriviaConvertingVisitor)).ToArray());
     }
 
     /// <remarks>
@@ -2152,9 +2306,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     public override VisualBasicSyntaxNode VisitClassOrStructConstraint(CSSyntax.ClassOrStructConstraintSyntax node)
     {
         if (node.IsKind(CS.SyntaxKind.ClassConstraint))
-            return SyntaxFactory.ClassConstraint(SyntaxFactory.Token(SyntaxKind.ClassKeyword));
+            return ClassConstraint();
         if (node.IsKind(CS.SyntaxKind.StructConstraint))
-            return SyntaxFactory.StructureConstraint(SyntaxFactory.Token(SyntaxKind.StructureKeyword));
+            return StructureConstraint();
         throw new NotSupportedException();
     }
 
@@ -2165,7 +2319,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitConstructorConstraint(CSSyntax.ConstructorConstraintSyntax node)
     {
-        return SyntaxFactory.NewConstraint(SyntaxFactory.Token(SyntaxKind.NewKeyword));
+        return NewConstraint();
     }
 
     private static CSSyntax.TypeParameterConstraintClauseSyntax FindClauseForParameter(CSSyntax.TypeParameterSyntax node)
@@ -2213,6 +2367,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     {
         if (_semanticModel.GetNativeIntegerTypeOrNull(node) is { } nativeIntegerType) {
             return _commonConversions.GetFullyQualifiedNameSyntax(nativeIntegerType, allowGlobalPrefix: false);
+        }
+        if (node.Parent is CSSyntax.MemberAccessExpressionSyntax or CSSyntax.MemberBindingExpressionSyntax
+            && _semanticModel.GetSymbolInfo(node).Symbol is IFieldSymbol field && VbTupleElementNames.ItemNameIfInvalid(field) is { } itemName
+            && _semanticModel.GetAncestorOperationOrNull<INameOfOperation>(node) == null) {
+            return SyntaxFactory.IdentifierName(itemName);
         }
         return WrapTypedNameIfNecessary(SyntaxFactory.IdentifierName(_commonConversions.ConvertIdentifier(node.Identifier)), node);
     }
