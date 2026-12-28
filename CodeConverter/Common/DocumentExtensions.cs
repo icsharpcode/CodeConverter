@@ -22,20 +22,19 @@ internal static class DocumentExtensions
                 : (n, _) => CsWouldBeSimplifiedIncorrectly(n);
         var originalRoot = await convertedDocument.GetSyntaxRootAsync(cancellationToken);
         var semanticModel = await convertedDocument.GetSemanticModelAsync(cancellationToken);
-        var argumentCasts = convertedDocument.Project.Language == LanguageNames.VisualBasic
-            ? VbArgumentCastReduction.Analyze(originalRoot, semanticModel, cancellationToken)
-            : VbArgumentCastReduction.None;
         var nodesWithUnresolvedTypes = semanticModel.GetDiagnostics(cancellationToken: cancellationToken)
             .Where(d => d.Id == unresolvedTypeDiagnosticId && d.Location.IsInSource)
             .Select(d => originalRoot.FindNode(d.Location.SourceSpan).GetAncestor<TUsingDirectiveSyntax>())
             .ToLookup(d => (SyntaxNode) d);
-        var nodesToConsider = originalRoot
+        var nodesToKeep = originalRoot
             .DescendantNodes()
-            .Where(n => nodesWithUnresolvedTypes.Contains(n) || wouldBeSimplifiedIncorrectly(n, semanticModel) || argumentCasts.CastsToKeep.Contains(n))
-            .ToArray();
-        var doNotSimplify = nodesToConsider
+            .Where(n => nodesWithUnresolvedTypes.Contains(n) || wouldBeSimplifiedIncorrectly(n, semanticModel))
             .SelectMany(n => n.AncestorsAndSelf())
             .ToImmutableHashSet();
+        var argumentCasts = convertedDocument.Project.Language == LanguageNames.VisualBasic
+            ? VbArgumentCastReduction.Analyze(originalRoot, semanticModel, nodesToKeep, cancellationToken)
+            : VbArgumentCastReduction.None;
+        var doNotSimplify = nodesToKeep.Union(argumentCasts.CastsToKeep.SelectMany(n => n.AncestorsAndSelf()));
         var toSimplify = originalRoot
             .DescendantNodes()
             .Where(n => !doNotSimplify.Contains(n));
