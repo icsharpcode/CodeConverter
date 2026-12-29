@@ -42,7 +42,9 @@ internal static class SemanticModelSymbolSetExtensions
     private static IEnumerable<ISymbol> GetSymbolsToKeepDistinct(SemanticModel semanticModel, IMethodSymbol methodSymbol, CS.CSharpSyntaxNode scope, SymbolKind[] kinds)
     {
         var member = methodSymbol.AssociatedSymbol ?? methodSymbol;
-        var symbols = LookupSymbols(scope).Append(member).ToArray();
+        var variables = LookupSymbols(scope).ToArray();
+        // The implicit "value" parameter can't be renamed, and may share its name with the property or event
+        var symbols = variables.Any(x => x.IsImplicitlyDeclared && CaseInsensitiveComparison.Equals(x.Name, member.Name)) ? variables : variables.Append(member).ToArray();
         if (scope is CSSyntax.BlockSyntax) return symbols;
 
         var namesOfBlockVariables = new HashSet<string>(LookupSymbols(scope.FirstAncestorOrSelf<CSSyntax.BlockSyntax>())
@@ -96,7 +98,7 @@ internal static class SemanticModelSymbolSetExtensions
     {
         Func<CSSyntax.AccessorDeclarationSyntax, CS.CSharpSyntaxNode> getAccessorBody = (n) => (CS.CSharpSyntaxNode)n.ExpressionBody ?? n.Body;
         return GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.GetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter })
-            .Concat(GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.SetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.TypeParameter }));
+            .Concat(GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.SetMethod, getAccessorBody, new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter }));
     }
 
     private static IEnumerable<ISymbol> GetCsSymbolsDeclaredByField(SemanticModel semanticModel, IFieldSymbol fieldSymbol)
@@ -108,7 +110,7 @@ internal static class SemanticModelSymbolSetExtensions
 
     private static IEnumerable<IEnumerable<ISymbol>> GetCsSymbolsDeclaredByEvent(SemanticModel semanticModel, IEventSymbol propertySymbol)
     {
-        var kinds = new SymbolKind[] { SymbolKind.Local, SymbolKind.TypeParameter };
+        var kinds = new SymbolKind[] { SymbolKind.Local, SymbolKind.Parameter, SymbolKind.TypeParameter };
         Func<CSSyntax.AccessorDeclarationSyntax, CS.CSharpSyntaxNode> getAccessorBody = (n) => (CS.CSharpSyntaxNode)n.ExpressionBody ?? n.Body;
         return GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.AddMethod, getAccessorBody, kinds)
             .Concat(GetCsSymbolsDeclaredByMethod(semanticModel, propertySymbol.RemoveMethod, getAccessorBody, kinds));
