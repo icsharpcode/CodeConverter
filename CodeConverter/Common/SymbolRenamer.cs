@@ -68,7 +68,7 @@ internal static class SymbolRenamer
 
     public static IEnumerable<(ISymbol Original, string NewName)> GetSymbolsWithNewNames(IReadOnlyCollection<ISymbol> symbolGroup, HashSet<string> names, bool caseSensitive)
     {
-        var canRename = symbolGroup.Where(s => s.IsDefinedInSource() && s.CanBeReferencedByName).ToArray();
+        var canRename = symbolGroup.Where(s => s.IsDefinedInSource() && s.CanBeReferencedByName && s is not IParameterSymbol { IsImplicitlyDeclared: true }).ToArray();
         var specialSymbolUsingName = canRename.Length < symbolGroup.Count;
         var methodSymbols = canRename.OfType<IMethodSymbol>().ToArray();
         var canKeepOneNormalMemberName = !specialSymbolUsingName && !methodSymbols.Any();

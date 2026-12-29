@@ -106,7 +106,7 @@ internal static class ImplicitVariableTypeBinding
     /// <list type="bullet">
     /// <item>A "For"/"For Each" control variable without "As" reuses a symbol of that name already in scope, unless it is a type, instead of declaring a new local:
     /// a field silently becomes the loop variable, a method is an error (BC30455).</item>
-    /// <item>An inferred variable is in scope in its own initializer or "For Each" collection,
+    /// <item>An inferred variable is in scope in its own initializer, "For" bounds or "For Each" collection,
     /// so that expression can no longer refer to a type or namespace of the same name (BC30980).</item>
     /// </list>
     /// </remarks>
@@ -114,13 +114,17 @@ internal static class ImplicitVariableTypeBinding
         node is VBSyntax.VariableDeclaratorSyntax { AsClause: VBSyntax.SimpleAsClauseSyntax } declarator
         && GetExpressionsInScopeOfVariable(declarator) is { } expressionsInScope
         && (declarator.HasAnnotation(NeededAsClause) || declarator.Names.Any(n =>
-            declarator.Parent is VBSyntax.ForStatementSyntax or VBSyntax.ForEachStatementSyntax && WouldReuseExistingSymbol(declarator.Parent.Parent, n, semanticModel)
-                && !IsLocalOfEnclosingBlock(declarator.Parent.Parent, n)
-            || RefersToTypeWithSameName(expressionsInScope, n, semanticModel)));
+            declarator.Parent switch {
+                VBSyntax.ForStatementSyntax => !IsLocalOfEnclosingBlock(declarator.Parent.Parent, n)
+                    && (WouldReuseExistingSymbol(declarator.Parent.Parent, n, semanticModel) || RefersToTypeWithSameName(expressionsInScope, n, semanticModel)),
+                VBSyntax.ForEachStatementSyntax => WouldReuseExistingSymbol(declarator.Parent.Parent, n, semanticModel) && !IsLocalOfEnclosingBlock(declarator.Parent.Parent, n)
+                    || RefersToTypeWithSameName(expressionsInScope, n, semanticModel),
+                _ => RefersToTypeWithSameName(expressionsInScope, n, semanticModel)
+            }));
 
     private static SyntaxNode[] GetExpressionsInScopeOfVariable(VBSyntax.VariableDeclaratorSyntax declarator) =>
         declarator.Parent switch {
-            VBSyntax.ForStatementSyntax => Array.Empty<SyntaxNode>(),
+            VBSyntax.ForStatementSyntax f => new SyntaxNode[] { f.FromValue, f.ToValue },
             VBSyntax.ForEachStatementSyntax f => new SyntaxNode[] { f.Expression },
             VBSyntax.LocalDeclarationStatementSyntax or VBSyntax.UsingStatementSyntax => new SyntaxNode[] { declarator.Initializer },
             _ => null
@@ -146,7 +150,7 @@ internal static class ImplicitVariableTypeBinding
     /// That's only equivalent when both have the same type and no lambda still holds the earlier variable; otherwise the hoisted local would need a name of its own.
     /// </remarks>
     private static bool IsLocalOfEnclosingBlock(SyntaxNode loopBlock, VBSyntax.ModifiedIdentifierSyntax name) =>
-        loopBlock.Ancestors().SelectMany(a => a.ChildNodes()).OfType<VBSyntax.LocalDeclarationStatementSyntax>()
+        loopBlock.AncestorsAndSelf().OfType<VBSyntax.ExecutableStatementSyntax>().SelectMany(s => s.Parent.ChildNodes()).OfType<VBSyntax.LocalDeclarationStatementSyntax>()
             .SelectMany(l => l.Declarators).SelectMany(d => d.Names)
             .Any(n => CaseInsensitiveComparison.Equals(n.Identifier.ValueText, name.Identifier.ValueText));
 

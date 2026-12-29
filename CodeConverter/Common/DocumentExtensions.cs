@@ -22,20 +22,19 @@ internal static class DocumentExtensions
                 : (n, _) => CsWouldBeSimplifiedIncorrectly(n);
         var originalRoot = await convertedDocument.GetSyntaxRootAsync(cancellationToken);
         var semanticModel = await convertedDocument.GetSemanticModelAsync(cancellationToken);
-        var argumentCasts = convertedDocument.Project.Language == LanguageNames.VisualBasic
-            ? VbArgumentCastReduction.Analyze(originalRoot, semanticModel, cancellationToken)
-            : VbArgumentCastReduction.None;
         var nodesWithUnresolvedTypes = semanticModel.GetDiagnostics(cancellationToken: cancellationToken)
             .Where(d => d.Id == unresolvedTypeDiagnosticId && d.Location.IsInSource)
             .Select(d => originalRoot.FindNode(d.Location.SourceSpan).GetAncestor<TUsingDirectiveSyntax>())
             .ToLookup(d => (SyntaxNode) d);
-        var nodesToConsider = originalRoot
+        var nodesToKeep = originalRoot
             .DescendantNodes()
-            .Where(n => nodesWithUnresolvedTypes.Contains(n) || wouldBeSimplifiedIncorrectly(n, semanticModel) || argumentCasts.CastsToKeep.Contains(n))
-            .ToArray();
-        var doNotSimplify = nodesToConsider
+            .Where(n => nodesWithUnresolvedTypes.Contains(n) || wouldBeSimplifiedIncorrectly(n, semanticModel))
             .SelectMany(n => n.AncestorsAndSelf())
             .ToImmutableHashSet();
+        var argumentCasts = convertedDocument.Project.Language == LanguageNames.VisualBasic
+            ? VbArgumentCastReduction.Analyze(originalRoot, semanticModel, nodesToKeep, cancellationToken)
+            : VbArgumentCastReduction.None;
+        var doNotSimplify = nodesToKeep.Union(argumentCasts.CastsToKeep.SelectMany(n => n.AncestorsAndSelf()));
         var toSimplify = originalRoot
             .DescendantNodes()
             .Where(n => !doNotSimplify.Contains(n));
@@ -55,6 +54,9 @@ internal static class DocumentExtensions
         // (Also null Expression blows up even though that's how conditional invocation on an IdentifierName happens)
         return n is VBSyntax.InvocationExpressionSyntax ies && (ies.ArgumentList?.Arguments.Any() != true || ies.Expression == null)
                || n is VBSyntax.TryCastExpressionSyntax
+               // Roslyn bug: unescapes MyBase.[New](i), a property named New, to MyBase.New(i), a constructor call (BC30282)
+               || n is VBSyntax.InvocationExpressionSyntax { Expression: VBSyntax.MemberAccessExpressionSyntax { Expression: VBSyntax.MyBaseExpressionSyntax, Name.Identifier: var name } }
+                   && VBasic.VisualBasicExtensions.IsBracketed(name) && CaseInsensitiveComparison.Equals(name.ValueText, "New")
                // Roslyn bug: Tries to simplify to "InferredFieldInitializerSyntax" which cannot be placed within an ObjectCreationExpression https://github.com/icsharpcode/CodeConverter/issues/484
                || n is VBSyntax.ObjectCreationExpressionSyntax
                || ImplicitVariableTypeBinding.WouldBindDifferentlyWithoutAsClause(n, semanticModel)

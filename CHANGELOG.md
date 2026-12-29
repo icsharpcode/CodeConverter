@@ -57,8 +57,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Give an override of one property accessor the accessors of the property it overrides: ReadOnly/WriteOnly, or the inherited accessor calling MyBase (BC30124, BC30362)
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
+* Keep `MyBase.[New](i)`, a base indexer named New, from being simplified to a constructor call `MyBase.New(i)` (BC30282)
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
 * Make every property of a converted anonymous type a Key property, so equal values compare equal as in C# (GroupBy, Distinct, dictionary keys)
+* Put a space before each attribute of an XML documentation tag, and inside its crefs, e.g. `<param name="x">` instead of `<paramname="x">` - [#606](https://github.com/icsharpcode/CodeConverter/issues/606)
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Repeat the inherited type parameter constraints on an override or explicit interface implementation, as VB requires, instead of a method that overrides or implements nothing (BC32077, BC32078)
 * Drop the null-forgiving operator `!` instead of failing to convert the statement containing it

@@ -1199,6 +1199,107 @@ End Class");
     }
 
     [Fact]
+    public async Task ForLoopVariableNamedLikeTypeInItsBoundsKeepsTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"enum Month { January, December }
+class C
+{
+    int F()
+    {
+        int n = 0;
+        for (var month = Month.January; month <= Month.December; month++) n++;
+        for (Month month = Month.January; month <= Month.December; month++) n++;
+        return n;
+    }
+}", @"Friend Enum Month
+    January
+    December
+End Enum
+
+Friend Class C
+    Private Function F() As Integer
+        Dim n = 0
+        For month As Month = Month.January To Month.December
+            n += 1
+        Next
+        For month As Month = Month.January To Month.December
+            n += 1
+        Next
+        Return n
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ForLoopVariableReusingHoistedLocalNamedLikeTypeInItsBoundsAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"enum Month { January, December }
+class C
+{
+    int F()
+    {
+        int n = 0;
+        for (var month = Month.January; month != Month.December; month++) n++;
+        for (Month month = Month.January; month <= Month.December; month++) n++;
+        return n;
+    }
+}", @"Friend Enum Month
+    January
+    December
+End Enum
+
+Friend Class C
+    Private Function F() As Integer
+        Dim n = 0
+        Dim month As Month = Month.January
+
+        While month <> Month.December
+            n += 1
+            month += 1
+        End While
+        For month = Month.January To Month.December
+            n += 1
+        Next
+        Return n
+    End Function
+End Class");
+    }
+
+    [Fact]
+    public async Task ForLoopVariableNamedLikeTypeInItsBoundsBesideLocalOfOtherBranchKeepsTypeAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"enum Month { January, December }
+class C
+{
+    int F(bool c)
+    {
+        int n = 0;
+        if (c) { var month = Month.January; n += (int)month; }
+        else { for (Month month = Month.January; month <= Month.December; month++) n++; }
+        return n;
+    }
+}", @"Friend Enum Month
+    January
+    December
+End Enum
+
+Friend Class C
+    Private Function F(c As Boolean) As Integer
+        Dim n = 0
+        If c Then
+            Dim month As Month = Month.January
+            n += month
+        Else
+            For month As Month = Month.January To Month.December
+                n += 1
+            Next
+        End If
+        Return n
+    End Function
+End Class");
+    }
+
+    [Fact]
     public async Task LoopVariableNamedLikeNamespaceKeepsTypeAsync()
     {
         await TestConversionCSharpToVisualBasicAsync(@"namespace Entity
@@ -1225,6 +1326,135 @@ Friend Class TestClass
         For Each entity As String In list
         Next
     End Sub
+End Class");
+    }
+
+    [Fact]
+    public async Task LoopVariableNamedLikeSetterValueIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"class C
+{
+    int total;
+    int[] values = new int[0];
+    public int P
+    {
+        set
+        {
+            // VALUE must get another name than Value
+            int VALUE = 1;
+            foreach (var Value in values) total += Value;
+            total += value + VALUE;
+        }
+    }
+}", @"Friend Class C
+    Private total As Integer
+    Private values As Integer() = New Integer(-1) {}
+    Public WriteOnly Property P As Integer
+        Set(value As Integer)
+            ' VALUE must get another name than Value
+            Dim lVALUE1 = 1
+            For Each lValue In values
+                total += lValue
+            Next
+            total += value + lVALUE1
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task LoopVariableNamedLikeIndexerParameterInSetterIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"class C
+{
+    int total;
+    int[] values = new int[0];
+    public int this[int Index]
+    {
+        set
+        {
+            foreach (var index in values) total += index + Index + value;
+        }
+    }
+}", @"Friend Class C
+    Private total As Integer
+    Private values As Integer() = New Integer(-1) {}
+    Default Public WriteOnly Property Item(Index As Integer) As Integer
+        Set(value As Integer)
+            For Each lIndex In values
+                total += lIndex + Index + value
+            Next
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task LambdaParameterNamedLikeSetterValueIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class C
+{
+    int total;
+    public int P
+    {
+        set
+        {
+            Action<int> add = Value => { total += Value; };
+            add(value);
+        }
+    }
+}", @"Imports System
+
+Friend Class C
+    Private total As Integer
+    Public WriteOnly Property P As Integer
+        Set(value As Integer)
+            Dim add As Action(Of Integer) = Sub(pValue) total += pValue
+            add(value)
+        End Set
+    End Property
+End Class");
+    }
+
+    [Fact]
+    public async Task LoopVariableNamedLikeAddHandlerValueIsRenamedAsync()
+    {
+        await TestConversionCSharpToVisualBasicAsync(@"using System;
+
+class C
+{
+    EventHandler handlers;
+    EventHandler[] all = new EventHandler[0];
+    public event EventHandler E
+    {
+        add
+        {
+            foreach (var Value in all) handlers += Value;
+            handlers += value;
+        }
+        remove { handlers -= value; }
+    }
+}", @"Imports System
+
+Friend Class C
+    Private handlers As EventHandler
+    Private all As EventHandler() = New EventHandler(-1) {}
+    Public Custom Event E As EventHandler
+        AddHandler(value As EventHandler)
+            For Each lValue In all
+                handlers = [Delegate].Combine(handlers, lValue)
+            Next
+            handlers = [Delegate].Combine(handlers, value)
+        End AddHandler
+        RemoveHandler(value As EventHandler)
+            handlers = [Delegate].Remove(handlers, value)
+        End RemoveHandler
+        RaiseEvent(sender As Object, e As EventArgs)
+            handlers?(sender, e)
+        End RaiseEvent
+    End Event
 End Class");
     }
 
