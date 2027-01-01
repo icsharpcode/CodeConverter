@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Move auto-property initializers that use the instance to the constructor, with the same type conversions as fields - [#281](https://github.com/icsharpcode/CodeConverter/issues/281)
 * Keep the value a constructor or initializer gives a ReadOnly auto-property by passing it `ByRef`
 * Attach the handlers of a form's own events at the start of `InitializeComponent`, so events raised in it are handled
+* Fix compile error when `InitializeComponent` sets a property the form itself declares
+* Convert faster where classes have many properties used throughout the solution - [#1090](https://github.com/icsharpcode/CodeConverter/issues/1090)
 * Convert `vbCrLf` and `vbNewLine` to constants in a library that embeds the VB runtime, e.g. for netstandard2.0, which did not compile (CS0133)
 * Keep calls in a `Case` to `Chr` above 127, or to a method that only shares its name with a VB function, instead of evaluating them
 * Convert `Case Is = x`, `Case Is <> x` and Date cases, and compare Char variables with Strings - [#951](https://github.com/icsharpcode/CodeConverter/issues/951), [#1368](https://github.com/icsharpcode/CodeConverter/issues/1368)
@@ -42,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Evaluate a split compound assignment's receiver, indices and operands once, in VB's order; use the late-bound Operators call wherever VB binds late; lift `^`/`^=` over Nullable
 * Convert parameter defaults, enum member values and attribute arguments to their declared type as C# constants, including Decimal and Object defaults
 * Evaluate a For loop's From, To and Step once, in VB's order
+* Don't copy the end of a `For` loop to a `loopTo` variable where the loop can't change it, e.g. `i < arr.Length` - [#1243](https://github.com/icsharpcode/CodeConverter/issues/1243)
+* Evaluate the `Step` of a `For` loop once where a constructor, a change to an object or an error handler could change it
 * Compare strings with `Operators.CompareString` for `Case "A" To "K"` and `Case Is < "M"`, which didn't compile (CS0019)
 * Concatenate Nullable, enum and Date operands with `&`/`&=` as VB does
 * Compare a constant Char with a String without a compile error, and a Char with a one character literal as `c == ','`
