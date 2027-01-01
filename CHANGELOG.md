@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Evaluate a For loop's From, To and Step once, in VB's order
 * Compare strings with `Operators.CompareString` for `Case "A" To "K"` and `Case Is < "M"`, which didn't compile (CS0019)
 * Concatenate Nullable, enum and Date operands with `&`/`&=` as VB does
+* Compare a constant Char with a String without a compile error, and a Char with a one character literal as `c == ','`
 * Keep generated local names clear of locals in block headers and sibling scopes
 
 ### C# -> VB
