@@ -87,6 +87,10 @@ internal class ExpressionEvaluator
             result = vbOperation.ConstantValue.Value;
             return true;
         }
+        // VB implicitly converts each Char of ChrW(13) & ChrW(10) to a String
+        if (vbOperation is IConversionOperation { IsImplicit: true, Type.SpecialType: SpecialType.System_String } conversion && conversion.Operand.Type?.SpecialType == SpecialType.System_Char) {
+            return TryCompileTimeEvaluate(conversion.Operand, out result);
+        }
         return TryCompileTimeEvaluateInvocation(vbOperation, out result) || TryCompileTimeEvaluateBinaryExpression(vbOperation, out result);
     }
 

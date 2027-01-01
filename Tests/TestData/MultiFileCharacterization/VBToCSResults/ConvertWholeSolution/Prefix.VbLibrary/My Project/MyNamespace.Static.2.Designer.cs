@@ -1841,8 +1841,8 @@ namespace Microsoft.VisualBasic
     [StandardModule]
     internal static class Constants
     {
-        public const string vbCrLf = Conversions.ToString(Strings.ChrW(13)) + Strings.ChrW(10);
-        public const string vbNewLine = Conversions.ToString(Strings.ChrW(13)) + Strings.ChrW(10);
+        public const string vbCrLf = "\r\n";
+        public const string vbNewLine = "\r\n";
         public const string vbCr = "\r";
         public const string vbLf = "\n";
         public const string vbBack = "\b";
