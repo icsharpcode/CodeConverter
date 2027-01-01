@@ -99,9 +99,12 @@ internal class ExpressionEvaluator
         if (vbOperation is IInvocationOperation invocationOperation &&
             ConversionsMethodNames.TryGetValue(invocationOperation.TargetMethod.Name,
                 out var conversionMethodInfo) && invocationOperation.Arguments.Length == 1 &&
-            invocationOperation.Arguments.Single().Value.ConstantValue.HasValue) {
+            // The embedded VB runtime is in MergedMsVbNamespace until the end of the conversion
+            invocationOperation.TargetMethod.ContainingType.GetFullMetadataName().Replace(Common.Constants.MergedMsVbNamespace, "VisualBasic") == conversionMethodInfo.DeclaringType?.FullName &&
+            invocationOperation.Arguments.Single().Value.ConstantValue is { HasValue: true } argument &&
+            (conversionMethodInfo.Name != "Chr" || NameExpressionNodeVisitor.IsCultureInvariant(argument))) {
             result = conversionMethodInfo.Invoke(null,
-                new[] { invocationOperation.Arguments.Single().Value.ConstantValue.Value });
+                new[] { argument.Value });
 
             return true;
         }

@@ -625,7 +625,7 @@ internal class NameExpressionNodeVisitor
     /// <summary>
     /// https://github.com/icsharpcode/CodeConverter/issues/745
     /// </summary>
-    private static bool IsCultureInvariant(Optional<object> constValue) =>
+    internal static bool IsCultureInvariant(Optional<object> constValue) =>
         constValue.HasValue && Convert.ToUInt64(constValue.Value, CultureInfo.InvariantCulture) <= 127;
 
     private bool EnclosingTypeImplicitlyQualifiesSymbol(SyntaxNode syntaxNodeContext, INamespaceOrTypeSymbol symbolToCheck)

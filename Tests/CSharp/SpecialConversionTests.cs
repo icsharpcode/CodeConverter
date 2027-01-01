@@ -346,7 +346,14 @@ Class TestConversions
     Sub Test(b as Byte)
         Dim x = Chr(b)
         Dim y = ChrW(b)
+        Select Case ""y""
+            Case ""x"" & Chr(200) ' Depends on the culture
+            Case LCase(""A""c) & ""!"" ' Not VB's function
+        End Select
    End Sub
+   Function LCase(c As Char) As Char
+        Return ""z""c
+   End Function
 End Class", @"using Microsoft.VisualBasic; // Install-Package Microsoft.VisualBasic
 
 internal partial class TestConversions
@@ -355,6 +362,17 @@ internal partial class TestConversions
     {
         char x = Strings.Chr(b);
         char y = Strings.ChrW(b);
+        switch (""y"")
+        {
+            case var @case when @case == ""x"" + Strings.Chr(200): // Depends on the culture
+                break;
+            case var case1 when case1 == LCase('A') + ""!"": // Not VB's function
+                break;
+        }
+    }
+    public char LCase(char c)
+    {
+        return 'z';
     }
 }");
     }
