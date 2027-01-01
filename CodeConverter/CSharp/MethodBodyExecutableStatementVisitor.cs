@@ -1312,6 +1312,10 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                     if (isObjectComparison) {
                         caseSwitchLabelSyntax = WrapInCasePatternSwitchLabelSyntax(node, relational.Value, csRelationalValue, operatorKind);
                     }
+                    else if (isStringComparison && ComparesAsStringOrObject(relational.Value)) {
+                        var varName = CommonConversions.CsEscapedIdentifier(GetUniqueVariableNameInScope(node, "case"));
+                        caseSwitchLabelSyntax = VarWhen(varName, CompareStringWithCase(ValidSyntaxFactory.IdentifierName(varName), switchExprTypeInfo, relational.Value, csRelationalValue, GetComparisonKind(operatorKind)));
+                    }
                     else if (canUseConstants && !isStringComparison && _semanticModel.GetConstantValue(relational.Value).HasValue) {
                         csRelationalValue = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(relational.Value, csRelationalValue);
                         var operatorToken = SyntaxFactory.Token(GetRelationalPatternTokenKind(operatorKind));
@@ -1335,6 +1339,8 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                     if (isObjectComparison) {
                         var caseTypeInfo = _semanticModel.GetTypeInfo(range.LowerBound);
                         lowerBoundCheck = ComparisonAdjustedForStringComparison(node, range.LowerBound, caseTypeInfo, lowerBound, csCaseVar, switchExprTypeInfo, ComparisonKind.LessThanOrEqual);
+                    } else if (isStringComparison && ComparesAsStringOrObject(range.LowerBound)) {
+                        lowerBoundCheck = CompareStringWithCase(csCaseVar, switchExprTypeInfo, range.LowerBound, lowerBound, ComparisonKind.LessThanOrEqual, true);
                     } else {
                         lowerBound = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(range.LowerBound, lowerBound);
                         var (lowerBoundForComparison, csCaseVarForLower) = CastBothToUnderlyingTypeIfEnum(switchExprTypeInfo.ConvertedType, lowerBound, csCaseVar);
@@ -1345,6 +1351,8 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                     if (isObjectComparison) {
                         var caseTypeInfo = _semanticModel.GetTypeInfo(range.UpperBound);
                         upperBoundCheck = ComparisonAdjustedForStringComparison(node, range.UpperBound, switchExprTypeInfo, csCaseVar, upperBound, caseTypeInfo, ComparisonKind.LessThanOrEqual);
+                    } else if (isStringComparison && ComparesAsStringOrObject(range.UpperBound)) {
+                        upperBoundCheck = CompareStringWithCase(csCaseVar, switchExprTypeInfo, range.UpperBound, upperBound, ComparisonKind.LessThanOrEqual);
                     } else {
                         upperBound = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(range.UpperBound, upperBound);
                         var (csCaseVarForUpper, upperBoundForComparison) = CastBothToUnderlyingTypeIfEnum(switchExprTypeInfo.ConvertedType, csCaseVar, upperBound);
@@ -1549,6 +1557,23 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
                 break;
         }
         return CommonConversions.TypeConversionAnalyzer.NullableExpressionsConverter.MatchWhenNeitherIsNothing(node.SelectStatement.Expression, csLeft, vbCase, csRight, GetSyntaxKind(comparisonKind));
+    }
+
+    private bool ComparesAsStringOrObject(VBSyntax.ExpressionSyntax vbCase) =>
+        _semanticModel.GetTypeInfo(vbCase).ConvertedType?.SpecialType is SpecialType.System_String or SpecialType.System_Object;
+
+    private ExpressionSyntax CompareStringWithCase(ExpressionSyntax csSwitchValue, TypeInfo switchTypeInfo, VBSyntax.ExpressionSyntax vbCase, ExpressionSyntax csCase, ComparisonKind comparisonKind, bool caseIsLeft = false)
+    {
+        var vbEquality = CommonConversions.VisualBasicEqualityComparison;
+        if (vbEquality.GetObjectEqualityType(switchTypeInfo, _semanticModel.GetTypeInfo(vbCase)) == VisualBasicEqualityComparison.RequiredType.Object) {
+            return caseIsLeft
+                ? vbEquality.GetFullExpressionForVbObjectComparison(csCase, csSwitchValue, comparisonKind)
+                : vbEquality.GetFullExpressionForVbObjectComparison(csSwitchValue, csCase, comparisonKind);
+        }
+
+        csCase = CommonConversions.TypeConversionAnalyzer.AddExplicitConversion(vbCase, csCase);
+        var comparison = vbEquality.CompareSwitchValueWithString(csSwitchValue, switchTypeInfo, csCase, caseIsLeft);
+        return SyntaxFactory.BinaryExpression(GetSyntaxKind(comparisonKind), comparison, LiteralConversions.GetLiteralExpression(0));
     }
 
     private CS.SyntaxKind GetSyntaxKind(ComparisonKind comparisonKind) => comparisonKind switch {

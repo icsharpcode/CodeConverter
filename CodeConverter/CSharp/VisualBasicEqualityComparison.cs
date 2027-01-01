@@ -281,6 +281,19 @@ internal class VisualBasicEqualityComparison
     public ExpressionSyntax CompareString(ExpressionSyntax lhs, TypeInfo lhsTypeInfo, ExpressionSyntax rhs, TypeInfo rhsTypeInfo) =>
         InvokeComparisonOperator(nameof(Operators.CompareString), VbCoerceToString(lhs, lhsTypeInfo), VbCoerceToString(rhs, rhsTypeInfo));
 
+    /// <summary>
+    /// C# has no relational operators for strings. The comparison finds null equal to "", as VB does.
+    /// </summary>
+    /// <param name="convertedCase">The value of a Case, already converted to a string</param>
+    public ExpressionSyntax CompareSwitchValueWithString(ExpressionSyntax switchValue, TypeInfo switchTypeInfo, ExpressionSyntax convertedCase, bool caseIsLeft)
+    {
+        // Otherwise the switch expression has already been converted
+        if (OptionCompareTextCaseInsensitive) switchValue = VbCoerceToString(switchValue, switchTypeInfo);
+        return caseIsLeft
+            ? InvokeComparisonOperator(nameof(Operators.CompareString), convertedCase, switchValue)
+            : InvokeComparisonOperator(nameof(Operators.CompareString), switchValue, convertedCase);
+    }
+
     public ExpressionSyntax GetFullExpressionForVbObjectComparison(ExpressionSyntax lhs, ExpressionSyntax rhs, ComparisonKind comparisonKind, bool negate = false)
     {
         var compareObject = InvokeComparisonOperator(GetOperationName(comparisonKind), lhs, rhs);

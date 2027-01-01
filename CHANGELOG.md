@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Evaluate a split compound assignment's receiver, indices and operands once, in VB's order; use the late-bound Operators call wherever VB binds late; lift `^`/`^=` over Nullable
 * Convert parameter defaults, enum member values and attribute arguments to their declared type as C# constants, including Decimal and Object defaults
 * Evaluate a For loop's From, To and Step once, in VB's order
+* Compare strings with `Operators.CompareString` for `Case "A" To "K"` and `Case Is < "M"`, which didn't compile (CS0019)
 * Concatenate Nullable, enum and Date operands with `&`/`&=` as VB does
 * Keep generated local names clear of locals in block headers and sibling scopes
 
