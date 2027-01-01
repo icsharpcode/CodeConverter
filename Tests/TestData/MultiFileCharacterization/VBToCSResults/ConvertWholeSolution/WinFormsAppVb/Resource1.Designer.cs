@@ -11,7 +11,6 @@
 
 using System.Diagnostics;
 using System.Drawing;
-using System.Runtime.CompilerServices;
 
 namespace WinFormsAppVb.My.Resources
 {
@@ -25,7 +24,7 @@ namespace WinFormsAppVb.My.Resources
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("System.Resources.Tools.StronglyTypedResourceBuilder", "17.0.0.0")]
     [DebuggerNonUserCode()]
-    [CompilerGenerated()]
+    [System.Runtime.CompilerServices.CompilerGenerated()]
     public class Resource1
     {
 

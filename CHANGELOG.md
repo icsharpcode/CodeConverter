@@ -31,6 +31,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Compare a Boolean `Case` with the `Select Case` value unless that is `True`, instead of ignoring the value, and convert a `Case` to the value's type - [#951](https://github.com/icsharpcode/CodeConverter/issues/951)
 * Move auto-property initializers that use the instance to the constructor, with the same type conversions as fields - [#281](https://github.com/icsharpcode/CodeConverter/issues/281)
 * Keep the value a constructor or initializer gives a ReadOnly auto-property by passing it `ByRef`
+* Attach the handlers of a form's own events at the start of `InitializeComponent`, so events raised in it are handled
+* Fix compile error when `InitializeComponent` sets a property the form itself declares
+* Convert faster where classes have many properties used throughout the solution - [#1090](https://github.com/icsharpcode/CodeConverter/issues/1090)
+* Convert `vbCrLf` and `vbNewLine` to constants in a library that embeds the VB runtime, e.g. for netstandard2.0, which did not compile (CS0133)
+* Keep calls in a `Case` to `Chr` above 127, or to a method that only shares its name with a VB function, instead of evaluating them
 * Convert `Case Is = x`, `Case Is <> x` and Date cases, and compare Char variables with Strings - [#951](https://github.com/icsharpcode/CodeConverter/issues/951), [#1368](https://github.com/icsharpcode/CodeConverter/issues/1368)
 * Initialize `Static` locals when their declaration is first reached, rather than when the object is created - [#868](https://github.com/icsharpcode/CodeConverter/issues/868)
 * Integer overflow throws in converted projects as it does in VB, unless `RemoveIntegerChecks` is set - [#777](https://github.com/icsharpcode/CodeConverter/issues/777)
@@ -39,14 +44,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Evaluate a split compound assignment's receiver, indices and operands once, in VB's order; use the late-bound Operators call wherever VB binds late; lift `^`/`^=` over Nullable
 * Convert parameter defaults, enum member values and attribute arguments to their declared type as C# constants, including Decimal and Object defaults
 * Evaluate a For loop's From, To and Step once, in VB's order
+* Don't copy the end of a `For` loop to a `loopTo` variable where the loop can't change it, e.g. `i < arr.Length` - [#1243](https://github.com/icsharpcode/CodeConverter/issues/1243)
+* Evaluate the `Step` of a `For` loop once where a constructor, a change to an object or an error handler could change it
 * Compare strings with `Operators.CompareString` for `Case "A" To "K"` and `Case Is < "M"`, which didn't compile (CS0019)
 * Concatenate Nullable, enum and Date operands with `&`/`&=` as VB does
+* Compare a constant Char with a String without a compile error, and a Char with a one character literal as `c == ','`
 * Keep generated local names clear of locals in block headers and sibling scopes
 
 ### C# -> VB
 
 * Evaluate built-in nint/nuint operators on Long/ULong, so the distance between two pointers doesn't throw or fail to compile
 * Don't emit Me on the first parameter of an extension method - [#1118](https://github.com/icsharpcode/CodeConverter/issues/1118)
+* Convert a switch expression whose value is returned, assigned or declared (also as an expression body) to a `Select Case`, where its arms test constants, relational patterns and their `or`/range combinations - [#983](https://github.com/icsharpcode/CodeConverter/issues/983)
 * Truncate towards zero when converting a fractional number to an integer, instead of inheriting VB's rounding - [#1021](https://github.com/icsharpcode/CodeConverter/issues/1021)
 * Convert nint/nuint to IntPtr/UIntPtr instead of the undefined nint/System.nint
 * Convert the null-coalescing assignment `??=`, as a statement and as a value, instead of failing to convert it or assigning unconditionally
@@ -57,9 +66,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Name a converted indexer by its [IndexerName] instead of always Item, and name it at call sites VB's default property access wouldn't reach
 * Give an override of one property accessor the accessors of the property it overrides: ReadOnly/WriteOnly, or the inherited accessor calling MyBase (BC30124, BC30362)
 * Give a private or explicitly implemented indexer beside a default property a name of its own, instead of one that doesn't compile
+* Repeat the default values of optional parameters on a member that implements or overrides another and leaves them out, as VB requires
 * Keep the overload C# chose for a `null` passed to a method, indexer, constructor, attribute or collection initializer, e.g. `F(DirectCast(Nothing, Object))` with `F(Integer)` and `F(Object)`
 * Keep `MyBase.[New](i)`, a base indexer named New, from being simplified to a constructor call `MyBase.New(i)` (BC30282)
 * Keep the cast of a constructor argument when another constructor would be called without it, e.g. `New Target(CObj(i))`
+* Make every property of a converted anonymous type a Key property, so equal values compare equal as in C# (GroupBy, Distinct, dictionary keys)
 * Put a space before each attribute of an XML documentation tag, and inside its crefs, e.g. `<param name="x">` instead of `<paramname="x">` - [#606](https://github.com/icsharpcode/CodeConverter/issues/606)
 * Drop the nullable annotation of a reference type instead of emitting `?`, which VB only allows on a value type (BC33101)
 * Repeat the inherited type parameter constraints on an override or explicit interface implementation, as VB requires, instead of a method that overrides or implements nothing (BC32077, BC32078)
@@ -71,6 +82,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Raise only a member holding the event's delegate from the RaiseEvent accessor of a custom event, not e.g. a counter its accessors also assign
 * Add to and remove from a delegate variable with `Delegate.Combine` and `Delegate.Remove` outside an event accessor too (`callback += handler` failed with BC30452), and not for a plain assignment in an accessor, which added its handler twice
 * Escape the name of an event that is a VB keyword (BC30183)
+* Declare a delegate's params parameter as a plain array, which VB requires (BC33009), and pass the arguments of a call in expanded form as an array
 * Convert the expression body of a void member as a statement, `void Add(int i) => total += i;` became `CSharpImpl.__Assign(total, i)`, losing the addition
 * Convert an object creation used as a statement, `new X();`, to a `With New X()` block, VB has no such statement (BC30035)
 * Call the override in a derived class when calling an inherited virtual member without a qualifier, `Show()` became `MyBase.Show()`, unless it's protected and VB could bind it to another member

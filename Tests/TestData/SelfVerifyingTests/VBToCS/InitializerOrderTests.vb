@@ -32,6 +32,28 @@ Public Class InitializerOrderTests
         Assert.Equal(1, d.BaseCount())
     End Sub
 
+    <Fact>
+    Public Sub OwnEventsRaisedByInitializeComponentAreHandled()
+        Assert.Equal("first, second", String.Join(", ", New Designed().Handled))
+    End Sub
+
+    <Microsoft.VisualBasic.CompilerServices.DesignerGenerated>
+    Public Class Designed
+        Public Event TextChanged(text As String)
+        Public Handled As New List(Of String)
+        Public Property Caption As String
+
+        Private Sub InitializeComponent()
+            Caption = "a" ' Must not be treated as a WithEvents property, which has a field to assign
+            RaiseEvent TextChanged("first") ' The handler must already be attached
+            RaiseEvent TextChanged("second")
+        End Sub
+
+        Private Sub Designed_TextChanged(text As String) Handles Me.TextChanged
+            Handled.Add(text)
+        End Sub
+    End Class
+
     Public Class Base
         Private one As Integer = 1
         Public Overridable Property Name As String = "base" & one ' Calls the overriding setter

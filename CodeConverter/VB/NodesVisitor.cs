@@ -55,9 +55,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
     private readonly CommonConversions _commonConversions;
     private readonly NativeIntegerOperators _nativeIntegerOperators;
     private readonly VbMemberNames _vbMemberNames;
+    private readonly InheritedParameterDefaults _inheritedParameterDefaults;
 
     private int _placeholder = 1;
     private readonly bool _outputWillBeOverflowChecked;
+    private readonly DelegateParamsArguments _delegateParamsArguments;
     public CommentConvertingVisitorWrapper<VisualBasicSyntaxNode> TriviaConvertingVisitor { get; }
     public LanguageVersion LanguageVersion { get => _vbViewOfCsSymbols.Options.ParseOptions.LanguageVersion; }
 
@@ -78,7 +80,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         TriviaConvertingVisitor = new CommentConvertingVisitorWrapper<VisualBasicSyntaxNode>(this);
         _commonConversions = new CommonConversions(semanticModel, vbSyntaxGenerator, TriviaConvertingVisitor, _outputWillBeOverflowChecked);
         _nativeIntegerOperators = new NativeIntegerOperators(semanticModel, _commonConversions);
+        _delegateParamsArguments = new DelegateParamsArguments(semanticModel, GetTypeSyntax);
         _cSharpHelperMethodDefinition = new CSharpHelperMethodDefinition();
+        _inheritedParameterDefaults = new InheritedParameterDefaults(_commonConversions, _semanticModel.Compilation);
     }
 
     public override VisualBasicSyntaxNode DefaultVisit(SyntaxNode node)
@@ -734,13 +738,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             if (isIterator) modifiers = modifiers.Add(SyntaxFactory.Token(SyntaxKind.IteratorKeyword));
         }
         else {
-            StatementSyntax expressionStatementSyntax =
-                SyntaxFactory.ReturnStatement(
-                    (ExpressionSyntax) arrowExpressionClauseSyntax.Expression.Accept(TriviaConvertingVisitor));
             var accessorStatementSyntax = SyntaxFactory.AccessorStatement(SyntaxKind.GetAccessorStatement,
                 SyntaxFactory.Token(SyntaxKind.GetKeyword));
             accessors.Add(SyntaxFactory.GetAccessorBlock(accessorStatementSyntax,
-                SyntaxFactory.SingletonList(expressionStatementSyntax), SyntaxFactory.EndGetStatement()));
+                _commonConversions.ConvertBody(null, arrowExpressionClauseSyntax, true), SyntaxFactory.EndGetStatement()));
         }
         if (!modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword, SyntaxKind.WriteOnlyKeyword))
             && OverriddenPropertyAccessors.CreateMissingAccessorOrNull(declaredSymbol, _semanticModel.Compilation, id, parameterListSyntax,
@@ -1068,10 +1069,15 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         EqualsValueSyntax @default = null;
         if (node.Default != null) {
             @default = SyntaxFactory.EqualsValue((ExpressionSyntax)node.Default?.Value.Accept(TriviaConvertingVisitor));
+        } else if (_inheritedParameterDefaults.InheritedDefaultOrNull(_semanticModel.GetDeclaredSymbol(node) as IParameterSymbol) is { } inheritedDefault) {
+            @default = SyntaxFactory.EqualsValue(inheritedDefault);
         }
         AttributeListSyntax[] newAttributes;
         // VB marks an extension method with <Extension> on the method (see VisitMethodDeclaration), not on its first parameter
         var parameterModifiers = node.Modifiers.Where(m => !m.IsKind(CS.SyntaxKind.ThisKeyword)).ToList();
+        if (_semanticModel.GetDeclaredSymbol(node) is IParameterSymbol parameterSymbol && DelegateParamsArguments.IsDeclaredAsPlainArray(parameterSymbol)) {
+            parameterModifiers.RemoveAll(m => m.IsKind(CS.SyntaxKind.ParamsKeyword));
+        }
         var modifiers = CommonConversions.ConvertModifiers(parameterModifiers, TokenContext.Local);
         if (modifiers.Count == 0 && returnType != null) {
             newAttributes = Array.Empty<AttributeListSyntax>();
@@ -1905,24 +1911,48 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitAnonymousObjectCreationExpression(CSSyntax.AnonymousObjectCreationExpressionSyntax node)
     {
+        var fields = node.Initializers.Select(i => (FieldInitializerSyntax)i.Accept(TriviaConvertingVisitor)).ToArray();
+        var commas = fields.Skip(1).Select(field => SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.CommaToken, LineBreakBefore(field)));
         return SyntaxFactory.AnonymousObjectCreationExpression(
-            SyntaxFactory.ObjectMemberInitializer(SyntaxFactory.SeparatedList(
-                node.Initializers.Select(i => (FieldInitializerSyntax)i.Accept(TriviaConvertingVisitor))
-            ))
+            SyntaxFactory.ObjectMemberInitializer(
+                SyntaxFactory.Token(SyntaxKind.WithKeyword),
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.OpenBraceToken, fields.Length > 0 ? LineBreakBefore(fields[0]) : SyntaxFactory.TriviaList()),
+                SyntaxFactory.SeparatedList(fields, commas),
+                SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(Environment.NewLine)), SyntaxKind.CloseBraceToken, SyntaxFactory.TriviaList()))
         );
     }
 
+    /// <summary>
+    /// A C# anonymous type is read-only and compares by the values of all its properties, but a VB one compares by its Key properties
+    /// only, and by reference when it has none, so every property is a Key one, as in C#.
+    /// https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/objects-and-classes/anonymous-types#key-properties
+    /// </summary>
     public override VisualBasicSyntaxNode VisitAnonymousObjectMemberDeclarator(CSSyntax.AnonymousObjectMemberDeclaratorSyntax node)
     {
-        if (node.NameEquals == null) {
-            return SyntaxFactory.InferredFieldInitializer((ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor));
-        }
-
-        return SyntaxFactory.NamedFieldInitializer(
-            (IdentifierNameSyntax)node.NameEquals.Name.Accept(TriviaConvertingVisitor),
-            (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor)
-        );
+        var expression = (ExpressionSyntax)node.Expression.Accept(TriviaConvertingVisitor);
+        var name = node.NameEquals?.Name.Identifier.ValueText ?? CS.SyntaxFacts.TryGetInferredMemberName(node.Expression);
+        return expression is IdentifierNameSyntax or MemberAccessExpressionSyntax && (node.NameEquals == null || expression.TryGetInferredMemberName() == name)
+            ? SyntaxFactory.InferredFieldInitializer(KeyKeywordWithoutElasticSpace(), expression)
+            : NamedKeyField(CommonConversions.IdentifierEscapedIfKeyword(name), expression);
     }
+
+    private static NamedFieldInitializerSyntax NamedKeyField(SyntaxToken name, ExpressionSyntax value)
+    {
+        var dotWithoutElasticTrivia = SyntaxFactory.Token(SyntaxFactory.TriviaList(), SyntaxKind.DotToken, SyntaxFactory.TriviaList());
+        return SyntaxFactory.NamedFieldInitializer(KeyKeywordWithoutElasticSpace(), dotWithoutElasticTrivia, SyntaxFactory.IdentifierName(name),
+            SyntaxFactory.Token(SyntaxKind.EqualsToken), value);
+    }
+
+    /// <summary>
+    /// Roslyn's VB formatter starts a line at the dot of a named field initializer, and puts the closing brace on a line of its own, where
+    /// the trivia around them is elastic (ElasticTriviaFormattingRule). After Key a line break before the dot is a syntax error, so Key and
+    /// the dot have no elastic trivia, and the line breaks that rule would make are explicit, before Key.
+    /// </summary>
+    private static SyntaxTriviaList LineBreakBefore(FieldInitializerSyntax field) =>
+        field is NamedFieldInitializerSyntax ? SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(Environment.NewLine)) : SyntaxFactory.TriviaList(SyntaxFactory.Space);
+
+    private static SyntaxToken KeyKeywordWithoutElasticSpace() =>
+        SyntaxFactory.Token(SyntaxFactory.TriviaList(SyntaxFactory.ElasticMarker), SyntaxKind.KeyKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
 
     public override VisualBasicSyntaxNode VisitArrayCreationExpression(CSSyntax.ArrayCreationExpressionSyntax node)
     {
@@ -2047,8 +2077,11 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             if (body.Continuation.Body != null) {
                 foreach (var clause in ConvertQueryBody(body.Continuation.Body)) {
                     var groupKeyAccesses = clause.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-                        .Where(node => IsGroupKeyAccess(node, csGroupId));
-                    yield return clause.ReplaceNodes(groupKeyAccesses, (_, _) => SyntaxFactory.IdentifierName(newGroupKeyName));
+                        .Where(node => IsGroupKeyAccess(node, csGroupId)).ToArray();
+                    var groupKeyFields = groupKeyAccesses.Select(access => access.Parent).OfType<InferredFieldInitializerSyntax>();
+                    yield return clause.ReplaceNodes(groupKeyAccesses.Concat<SyntaxNode>(groupKeyFields), (original, _) => original is InferredFieldInitializerSyntax field
+                        ? NamedKeyField(((MemberAccessExpressionSyntax)field.Expression).Name.Identifier, SyntaxFactory.IdentifierName(newGroupKeyName))
+                        : SyntaxFactory.IdentifierName(newGroupKeyName));
                 }
             }
         }
@@ -2123,7 +2156,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitArgumentList(CSSyntax.ArgumentListSyntax node)
     {
-        return SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(node.Arguments.Select(a => (ArgumentSyntax)a.Accept(TriviaConvertingVisitor))));
+        var arguments = node.Arguments.Select(a => (ArgumentSyntax)a.Accept(TriviaConvertingVisitor)).ToList();
+        return SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(_delegateParamsArguments.WithParamsInAnArray(node, arguments)));
     }
 
     public override VisualBasicSyntaxNode VisitBracketedArgumentList(CSSyntax.BracketedArgumentListSyntax node)
@@ -2173,7 +2207,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
     }
 
-    private static (SyntaxKind CaseClauseKind, SyntaxKind TokenKind) GetRelationalCaseClauseKinds(CS.SyntaxKind csTokenKind) => csTokenKind switch {
+    internal static (SyntaxKind CaseClauseKind, SyntaxKind TokenKind) GetRelationalCaseClauseKinds(CS.SyntaxKind csTokenKind) => csTokenKind switch {
         CS.SyntaxKind.LessThanToken => (SyntaxKind.CaseLessThanClause, SyntaxKind.LessThanToken),
         CS.SyntaxKind.LessThanEqualsToken => (SyntaxKind.CaseLessThanOrEqualClause, SyntaxKind.LessThanEqualsToken),
         CS.SyntaxKind.GreaterThanToken => (SyntaxKind.CaseGreaterThanClause, SyntaxKind.GreaterThanToken),

@@ -611,7 +611,7 @@ internal partial class TestClass
         }
         try
         {
-            for (int i = 1, loopTo = n; i <= loopTo; i++)
+            for (int i = 1; i <= n; i++)
             {
                 try
                 {
@@ -627,7 +627,7 @@ internal partial class TestClass
         }
         try
         {
-            for (int i = 1, loopTo1 = items.Count; i <= loopTo1; i++)
+            for (int i = 1, loopTo = items.Count; i <= loopTo; i++)
             {
                 try
                 {

@@ -181,6 +181,18 @@ internal class VisualBasicEqualityComparison
             ExpressionSyntaxExtensions.CreateArgList(lhs), default(InitializerExpressionSyntax));
     }
 
+    /// <summary>
+    /// VB converts the Char to a String to compare it with a String. That String is never null or empty, so it doesn't matter whether the other one is.
+    /// Comparing with a literal of one character gives the same result as comparing the characters.
+    /// </summary>
+    public static (ExpressionSyntax csLeft, ExpressionSyntax csRight) AdjustForVbCharAndStringComparison(
+        VBSyntax.BinaryExpressionSyntax node, ExpressionSyntax csLeft, TypeInfo lhsTypeInfo, ExpressionSyntax csRight, TypeInfo rhsTypeInfo)
+    {
+        if (TypeConversionAnalyzer.ConvertStringToCharLiteral(node.Right, lhsTypeInfo.Type, out var rightChar)) return (csLeft, LiteralConversions.GetLiteralExpression(rightChar).WithTriviaFrom(csRight));
+        if (TypeConversionAnalyzer.ConvertStringToCharLiteral(node.Left, rhsTypeInfo.Type, out var leftChar)) return (LiteralConversions.GetLiteralExpression(leftChar).WithTriviaFrom(csLeft), csRight);
+        return (VbCoerceToString(csLeft, lhsTypeInfo), VbCoerceToString(csRight, rhsTypeInfo));
+    }
+
     public bool TryConvertToNullOrEmptyCheck(VBSyntax.BinaryExpressionSyntax node, ExpressionSyntax lhs,
         ExpressionSyntax rhs, TypeInfo lhsTypeInfo, TypeInfo rhsTypeInfo, out CSharpSyntaxNode? visitBinaryExpression)
     {

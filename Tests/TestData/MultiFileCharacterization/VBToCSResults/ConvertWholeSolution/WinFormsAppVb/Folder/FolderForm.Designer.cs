@@ -35,6 +35,7 @@ namespace WinFormsAppVb
         [DebuggerStepThrough()]
         private void InitializeComponent()
         {
+            Load += new EventHandler(FolderForm_Load);
             var resources = new System.ComponentModel.ComponentResourceManager(typeof(FolderForm));
             ToolStrip1 = new ToolStrip();
             ToolStripButton1 = new ToolStripButton();
@@ -209,7 +210,6 @@ namespace WinFormsAppVb
             Text = "DesignTime images: 123123 then 9 blank, Runtime: 123123123123111 - check tooltips" + "";
             ToolStrip1.ResumeLayout(false);
             ToolStrip1.PerformLayout();
-            Load += new EventHandler(FolderForm_Load);
             ResumeLayout(false);
             PerformLayout();
 

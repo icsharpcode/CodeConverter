@@ -69,8 +69,8 @@ BC30455: Argument not specified for parameter 'validOn' of 'Public Overloads Sub
 obj = null;",
             @"Private Sub SurroundingSub()
     Dim obj = New With {
-.Name = ""Hello"",
-.Value = ""World""
+Key .Name = ""Hello"",
+Key .Value = ""World""
     }
     obj = Nothing
 End Sub");

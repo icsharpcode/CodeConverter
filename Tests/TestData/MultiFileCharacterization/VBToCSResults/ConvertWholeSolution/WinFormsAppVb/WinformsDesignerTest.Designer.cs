@@ -36,6 +36,9 @@ namespace WinFormsAppVb
         [DebuggerStepThrough()]
         private void InitializeComponent()
         {
+            Load += new EventHandler(WinformsDesignerTest_EnsureSelfEventsWork);
+            SizeChanged += new EventHandler(WinformsDesignerTest_EnsureSelfEventsWork);
+            MouseClick += new MouseEventHandler(WinformsDesignerTest_MouseClick);
             Button1 = new Button();
             Button1.Click += new EventHandler(Button1_Click);
             Button1.Click += new EventHandler(CheckedChangedOrButtonClicked);
@@ -113,9 +116,6 @@ namespace WinFormsAppVb
             Name = "WinformsDesignerTest";
             Text = "Form1";
             ((System.ComponentModel.ISupportInitialize)DataGridView1).EndInit();
-            Load += new EventHandler(WinformsDesignerTest_EnsureSelfEventsWork);
-            SizeChanged += new EventHandler(WinformsDesignerTest_EnsureSelfEventsWork);
-            MouseClick += new MouseEventHandler(WinformsDesignerTest_MouseClick);
             ResumeLayout(false);
             PerformLayout();
 
