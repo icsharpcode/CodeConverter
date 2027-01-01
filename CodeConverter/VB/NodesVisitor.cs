@@ -58,6 +58,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     private int _placeholder = 1;
     private readonly bool _outputWillBeOverflowChecked;
+    private readonly DelegateParamsArguments _delegateParamsArguments;
     public CommentConvertingVisitorWrapper<VisualBasicSyntaxNode> TriviaConvertingVisitor { get; }
     public LanguageVersion LanguageVersion { get => _vbViewOfCsSymbols.Options.ParseOptions.LanguageVersion; }
 
@@ -78,6 +79,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         TriviaConvertingVisitor = new CommentConvertingVisitorWrapper<VisualBasicSyntaxNode>(this);
         _commonConversions = new CommonConversions(semanticModel, vbSyntaxGenerator, TriviaConvertingVisitor, _outputWillBeOverflowChecked);
         _nativeIntegerOperators = new NativeIntegerOperators(semanticModel, _commonConversions);
+        _delegateParamsArguments = new DelegateParamsArguments(semanticModel, GetTypeSyntax);
         _cSharpHelperMethodDefinition = new CSharpHelperMethodDefinition();
     }
 
@@ -1069,6 +1071,9 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         AttributeListSyntax[] newAttributes;
         // VB marks an extension method with <Extension> on the method (see VisitMethodDeclaration), not on its first parameter
         var parameterModifiers = node.Modifiers.Where(m => !m.IsKind(CS.SyntaxKind.ThisKeyword)).ToList();
+        if (_semanticModel.GetDeclaredSymbol(node) is IParameterSymbol parameterSymbol && DelegateParamsArguments.IsDeclaredAsPlainArray(parameterSymbol)) {
+            parameterModifiers.RemoveAll(m => m.IsKind(CS.SyntaxKind.ParamsKeyword));
+        }
         var modifiers = CommonConversions.ConvertModifiers(parameterModifiers, TokenContext.Local);
         if (modifiers.Count == 0 && returnType != null) {
             newAttributes = Array.Empty<AttributeListSyntax>();
@@ -2147,7 +2152,8 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
 
     public override VisualBasicSyntaxNode VisitArgumentList(CSSyntax.ArgumentListSyntax node)
     {
-        return SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(node.Arguments.Select(a => (ArgumentSyntax)a.Accept(TriviaConvertingVisitor))));
+        var arguments = node.Arguments.Select(a => (ArgumentSyntax)a.Accept(TriviaConvertingVisitor)).ToList();
+        return SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(_delegateParamsArguments.WithParamsInAnArray(node, arguments)));
     }
 
     public override VisualBasicSyntaxNode VisitBracketedArgumentList(CSSyntax.BracketedArgumentListSyntax node)
