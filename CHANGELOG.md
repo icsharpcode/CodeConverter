@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * Compare a Boolean `Case` with the `Select Case` value unless that is `True`, instead of ignoring the value, and convert a `Case` to the value's type - [#951](https://github.com/icsharpcode/CodeConverter/issues/951)
 * Move auto-property initializers that use the instance to the constructor, with the same type conversions as fields - [#281](https://github.com/icsharpcode/CodeConverter/issues/281)
 * Keep the value a constructor or initializer gives a ReadOnly auto-property by passing it `ByRef`
+* Attach the handlers of a form's own events at the start of `InitializeComponent`, so events raised in it are handled
+* Convert `vbCrLf` and `vbNewLine` to constants in a library that embeds the VB runtime, e.g. for netstandard2.0, which did not compile (CS0133)
+* Keep calls in a `Case` to `Chr` above 127, or to a method that only shares its name with a VB function, instead of evaluating them
 * Convert `Case Is = x`, `Case Is <> x` and Date cases, and compare Char variables with Strings - [#951](https://github.com/icsharpcode/CodeConverter/issues/951), [#1368](https://github.com/icsharpcode/CodeConverter/issues/1368)
 * Initialize `Static` locals when their declaration is first reached, rather than when the object is created - [#868](https://github.com/icsharpcode/CodeConverter/issues/868)
 * Integer overflow throws in converted projects as it does in VB, unless `RemoveIntegerChecks` is set - [#777](https://github.com/icsharpcode/CodeConverter/issues/777)
