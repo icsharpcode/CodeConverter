@@ -572,6 +572,56 @@ internal partial class SurroundingClass
     }
 
     [Fact]
+    public async Task ForEndIsExtractedWhereAnObjectOrConstructorCouldChangeItAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Class Box
+    Public V As Integer
+    Sub New(ByRef x As Integer)
+        x = 1
+    End Sub
+    Shared Widening Operator CType(b As Box) As Integer
+        Return b.V
+    End Operator
+
+    Sub M(n As Integer, b As Box)
+        For i = 1 To n
+            Dim c As New Box(n) ' Must not change when the loop ends
+        Next
+        For i As Integer = 1 To b
+            b.V = 1 ' Must not change when the loop ends
+        Next
+        For i As Object = 1 To n ' Object has no C# operators
+        Next
+    End Sub
+End Class", @"
+internal partial class Box
+{
+    public int V;
+    public Box(ref int x)
+    {
+        x = 1;
+    }
+    public static implicit operator int(Box b)
+    {
+        return b.V;
+    }
+
+    public void M(int n, Box b)
+    {
+        for (int i = 1, loopTo = n; i <= loopTo; i++)
+        {
+            var c = new Box(ref n); // Must not change when the loop ends
+        }
+        for (int i = 1, loopTo1 = b; i <= loopTo1; i++)
+            b.V = 1; // Must not change when the loop ends
+        for (int i = 1; i <= n; i++) // Object has no C# operators
+        {
+        }
+    }
+}");
+    }
+
+    [Fact]
     public async Task ForNonNegativeStepAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Friend Class Issue453
