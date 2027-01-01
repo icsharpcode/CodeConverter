@@ -618,9 +618,8 @@ internal class NameExpressionNodeVisitor
 
 
     private static bool IsVisualBasicChrMethod(ISymbol symbol) =>
-        symbol is not null
-        && symbol.ContainingNamespace.MetadataName == nameof(Microsoft.VisualBasic)
-        && (symbol.Name == "ChrW" || symbol.Name == "Chr");
+        symbol?.Name is "ChrW" or "Chr"
+        && symbol.ContainingType?.GetFullMetadataName() == typeof(Microsoft.VisualBasic.Strings).FullName;
 
     /// <summary>
     /// https://github.com/icsharpcode/CodeConverter/issues/745
