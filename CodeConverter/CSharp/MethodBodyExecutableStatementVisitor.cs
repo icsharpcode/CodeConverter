@@ -1003,7 +1003,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         var controlVarTypeSyntax = CommonConversions.GetTypeSyntax(controlVarType);
         if (stmt.ControlVariable is VBSyntax.VariableDeclaratorSyntax v) {
             declaration = (await SplitVariableDeclarationsAsync(v)).Variables.Single().Decl;
-            declaration = declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(declaration.Variables[0].WithInitializer(SyntaxFactory.EqualsValueClause(startValue)))).WithType(controlVarTypeSyntax);
+            declaration = declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(declaration.Variables[0].WithInitializer(SyntaxFactory.EqualsValueClause(startValue))));
             id = ValidSyntaxFactory.IdentifierName(declaration.Variables[0].Identifier);
         } else {
             id = await stmt.ControlVariable.AcceptAsync<ExpressionSyntax>(_expressionVisitor);
@@ -1060,7 +1060,7 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         {
             var variableName = GetUniqueVariableNameInScope(node, nameBase);
             if (fitsDeclaration) {
-                declaration = declaration.AddVariables(CommonConversions.CreateVariableDeclarator(variableName, value));
+                declaration = declaration.AddVariables(CommonConversions.CreateVariableDeclarator(variableName, value)).WithType(controlVarTypeSyntax);
             } else {
                 // Does not do anything about porting newline trivia upwards to maintain spacing above the loop
                 preLoopStatements.Add(SyntaxFactory.LocalDeclarationStatement(CommonConversions.CreateVariableDeclarationAndAssignment(variableName, value)));
@@ -1123,6 +1123,8 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
     /// </summary>
     private bool IsToUnchangedByLoop(VBSyntax.ForBlockSyntax loop, ExpressionSyntax csToValue, ITypeSymbol controlVarType, ISymbol controlVarSymbol, bool declaresControlVariable)
     {
+        // An Object control variable only gets a type C# can compare when To is extracted
+        if (controlVarSymbol?.GetSymbolType()?.SpecialType == SpecialType.System_Object) return false;
         var value = loop.ForStatement.ToValue.SkipIntoParens();
         if (IsBareOrCheaplyConverted(value, csToValue, controlVarType)) return IsLocalUnchangedByLoop(value, loop, controlVarSymbol);
         // Any of the rest may throw, which mustn't happen after assigning a control variable that's visible outside the loop

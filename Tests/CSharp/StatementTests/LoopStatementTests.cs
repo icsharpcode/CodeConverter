@@ -590,7 +590,7 @@ internal partial class SurroundingClass
         For i As Integer = 1 To b
             b.V = 1 ' Must not change when the loop ends
         Next
-        For i As Object = 1 To n ' Object has no C# operators
+        For i As Object = 1 To n ' Must be typed, as Object has no C# operators
         Next
     End Sub
 End Class", @"
@@ -614,7 +614,7 @@ internal partial class Box
         }
         for (int i = 1, loopTo1 = b; i <= loopTo1; i++)
             b.V = 1; // Must not change when the loop ends
-        for (int i = 1; i <= n; i++) // Object has no C# operators
+        for (int i = 1, loopTo2 = n; i <= loopTo2; i++) // Must be typed, as Object has no C# operators
         {
         }
     }
