@@ -10,7 +10,6 @@
 
 
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 
 namespace VbNetStandardLib.My.Resources
 {
@@ -24,7 +23,7 @@ namespace VbNetStandardLib.My.Resources
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("System.Resources.Tools.StronglyTypedResourceBuilder", "16.0.0.0")]
     [DebuggerNonUserCode()]
-    [CompilerGenerated()]
+    [System.Runtime.CompilerServices.CompilerGenerated()]
     public class RootResources
     {
 

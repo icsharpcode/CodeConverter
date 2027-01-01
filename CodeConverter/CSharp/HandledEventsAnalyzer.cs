@@ -38,7 +38,7 @@ internal class HandledEventsAnalyzer
 
 
         var writtenWithEventsProperties = new Dictionary<string, (IPropertySymbol p, bool)>();
-        foreach (var prop in ancestorPropsMembersByName.Values.OfType<IPropertySymbol>()) {
+        foreach (var prop in ancestorPropsMembersByName.Values.OfType<IPropertySymbol>().Where(p => p.IsWithEvents)) { // Finding usages is slow
             writtenWithEventsProperties[prop.Name] = (prop, await IsNeverWrittenOrOverriddenAsync(prop));
         }
 
@@ -70,9 +70,8 @@ internal class HandledEventsAnalyzer
     {
         // The C# build regenerates the field, so it can't be converted to a property
         if (symbol.DeclaringSyntaxReferences.Any(r => r.SyntaxTree.FilePath.IsTempFile())) return true;
-        var projectSolution = _commonConversions.Document.Project.Solution;
-        if (!await projectSolution.IsNeverWrittenAsync(symbol, _initializeComponentLocationOrNull, cancellationToken: cancellationToken)) return false;
-        return !_typeToInheritors.Contains(symbol.ContainingType);
+        if (_typeToInheritors.Contains(symbol.ContainingType)) return false;
+        return await _commonConversions.Document.Project.Solution.IsNeverWrittenAsync(symbol, _initializeComponentLocationOrNull, cancellationToken: cancellationToken);
     }
 
     /// <summary>
