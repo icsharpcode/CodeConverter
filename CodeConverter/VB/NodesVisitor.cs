@@ -734,13 +734,10 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
             if (isIterator) modifiers = modifiers.Add(SyntaxFactory.Token(SyntaxKind.IteratorKeyword));
         }
         else {
-            StatementSyntax expressionStatementSyntax =
-                SyntaxFactory.ReturnStatement(
-                    (ExpressionSyntax) arrowExpressionClauseSyntax.Expression.Accept(TriviaConvertingVisitor));
             var accessorStatementSyntax = SyntaxFactory.AccessorStatement(SyntaxKind.GetAccessorStatement,
                 SyntaxFactory.Token(SyntaxKind.GetKeyword));
             accessors.Add(SyntaxFactory.GetAccessorBlock(accessorStatementSyntax,
-                SyntaxFactory.SingletonList(expressionStatementSyntax), SyntaxFactory.EndGetStatement()));
+                _commonConversions.ConvertBody(null, arrowExpressionClauseSyntax, true), SyntaxFactory.EndGetStatement()));
         }
         if (!modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword, SyntaxKind.WriteOnlyKeyword))
             && OverriddenPropertyAccessors.CreateMissingAccessorOrNull(declaredSymbol, _semanticModel.Compilation, id, parameterListSyntax,
@@ -2173,7 +2170,7 @@ internal class NodesVisitor : CS.CSharpSyntaxVisitor<VisualBasicSyntaxNode>
         }
     }
 
-    private static (SyntaxKind CaseClauseKind, SyntaxKind TokenKind) GetRelationalCaseClauseKinds(CS.SyntaxKind csTokenKind) => csTokenKind switch {
+    internal static (SyntaxKind CaseClauseKind, SyntaxKind TokenKind) GetRelationalCaseClauseKinds(CS.SyntaxKind csTokenKind) => csTokenKind switch {
         CS.SyntaxKind.LessThanToken => (SyntaxKind.CaseLessThanClause, SyntaxKind.LessThanToken),
         CS.SyntaxKind.LessThanEqualsToken => (SyntaxKind.CaseLessThanOrEqualClause, SyntaxKind.LessThanEqualsToken),
         CS.SyntaxKind.GreaterThanToken => (SyntaxKind.CaseGreaterThanClause, SyntaxKind.GreaterThanToken),

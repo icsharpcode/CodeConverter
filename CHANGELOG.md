@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 * Evaluate built-in nint/nuint operators on Long/ULong, so the distance between two pointers doesn't throw or fail to compile
 * Don't emit Me on the first parameter of an extension method - [#1118](https://github.com/icsharpcode/CodeConverter/issues/1118)
+* Convert a switch expression whose value is returned, assigned or declared (also as an expression body) to a `Select Case`, where its arms test constants, relational patterns and their `or`/range combinations - [#983](https://github.com/icsharpcode/CodeConverter/issues/983)
 * Truncate towards zero when converting a fractional number to an integer, instead of inheriting VB's rounding - [#1021](https://github.com/icsharpcode/CodeConverter/issues/1021)
 * Convert nint/nuint to IntPtr/UIntPtr instead of the undefined nint/System.nint
 * Convert the null-coalescing assignment `??=`, as a statement and as a value, instead of failing to convert it or assigning unconditionally
