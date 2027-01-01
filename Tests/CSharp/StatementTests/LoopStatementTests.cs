@@ -510,6 +510,118 @@ End Sub", @"public void Main()
     }
 
     [Fact]
+    public async Task ForEndIsOnlyExtractedWhereTheLoopCouldChangeItAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Sub M(n As Integer, arr As Integer(), list As List(Of Integer))
+    For i = 0 To arr.Length - 1
+        Console.WriteLine(arr(i))
+    Next
+    For i = 0 To arr.Length - 1
+        ReDim Preserve arr(i) ' Must not change when the loop ends
+    Next
+    For i = 0 To list.Count - 1
+        list.Add(i) ' Must not change when the loop ends
+    Next
+    For i = 1 To n
+        n -= 1 ' Must not change when the loop ends
+    Next
+End Sub
+
+Sub HandlerChangesEnd(n As Integer)
+    On Error GoTo Failed
+    For i = 1 To n
+        Console.WriteLine(i)
+    Next
+    Exit Sub
+Failed:
+    n = 1 ' Must not change when the loop ends
+    Resume Next
+End Sub", @"
+internal partial class SurroundingClass
+{
+    public void M(int n, int[] arr, List<int> list)
+    {
+        for (int i = 0; i < arr.Length; i++)
+            Console.WriteLine(arr[i]);
+        for (int i = 0, loopTo = arr.Length - 1; i <= loopTo; i++)
+            Array.Resize(ref arr, i + 1); // Must not change when the loop ends
+        for (int i = 0, loopTo1 = list.Count - 1; i <= loopTo1; i++)
+            list.Add(i); // Must not change when the loop ends
+        for (int i = 1, loopTo2 = n; i <= loopTo2; i++)
+            n -= 1; // Must not change when the loop ends
+    }
+
+    public void HandlerChangesEnd(int n)
+    {
+
+        void Failed() { n = 1; } // Must not change when the loop ends
+        for (int i = 1, loopTo = n; i <= loopTo; i++)
+        {
+            try
+            {
+                Console.WriteLine(i);
+            }
+            catch
+            {
+                Failed();
+            }
+        }
+        return;
+    }
+}", incompatibleWithAutomatedCommentTesting: true); // The handler moves above the loop
+    }
+
+    [Fact]
+    public async Task ForEndIsExtractedWhereAnObjectOrConstructorCouldChangeItAsync()
+    {
+        await TestConversionVisualBasicToCSharpAsync(@"Class Box
+    Public V As Integer
+    Sub New(ByRef x As Integer)
+        x = 1
+    End Sub
+    Shared Widening Operator CType(b As Box) As Integer
+        Return b.V
+    End Operator
+
+    Sub M(n As Integer, b As Box)
+        For i = 1 To n
+            Dim c As New Box(n) ' Must not change when the loop ends
+        Next
+        For i As Integer = 1 To b
+            b.V = 1 ' Must not change when the loop ends
+        Next
+        For i As Object = 1 To n ' Must be typed, as Object has no C# operators
+        Next
+    End Sub
+End Class", @"
+internal partial class Box
+{
+    public int V;
+    public Box(ref int x)
+    {
+        x = 1;
+    }
+    public static implicit operator int(Box b)
+    {
+        return b.V;
+    }
+
+    public void M(int n, Box b)
+    {
+        for (int i = 1, loopTo = n; i <= loopTo; i++)
+        {
+            var c = new Box(ref n); // Must not change when the loop ends
+        }
+        for (int i = 1, loopTo1 = b; i <= loopTo1; i++)
+            b.V = 1; // Must not change when the loop ends
+        for (int i = 1, loopTo2 = n; i <= loopTo2; i++) // Must be typed, as Object has no C# operators
+        {
+        }
+    }
+}");
+    }
+
+    [Fact]
     public async Task ForNonNegativeStepAsync()
     {
         await TestConversionVisualBasicToCSharpAsync(@"Friend Class Issue453
@@ -524,7 +636,7 @@ internal partial class Issue453
 {
     public void PrintLoop(int startIndex, int endIndex)
     {
-        for (int i = startIndex, loopTo = endIndex; i <= loopTo; i += -0)
+        for (int i = startIndex; i <= endIndex; i += -0)
             Debug.WriteLine(i);
     }
 }");
@@ -545,7 +657,7 @@ internal partial class Issue453
 {
     public void PrintLoop(int startIndex, int endIndex)
     {
-        for (int i = startIndex, loopTo = endIndex; i >= loopTo; i -= 5)
+        for (int i = startIndex; i >= endIndex; i -= 5)
             Debug.WriteLine(i);
     }
 }");
@@ -566,7 +678,7 @@ internal partial class Issue453
 {
     public void PrintLoop(int startIndex, int endIndex, int step)
     {
-        for (int i = startIndex, loopTo = endIndex; step >= 0 ? i <= loopTo : i >= loopTo; i += step)
+        for (int i = startIndex; step >= 0 ? i <= endIndex : i >= endIndex; i += step)
             Debug.WriteLine(i);
     }
 }");
@@ -607,11 +719,11 @@ internal partial class ForEnumAsync
 {
     public void PrintLoop(MyEnum startIndex, MyEnum endIndex, MyEnum step)
     {
-        for (MyEnum i = startIndex, loopTo = endIndex; (int)step >= 0 ? i <= loopTo : i >= loopTo; i += (int)step)
+        for (MyEnum i = startIndex; (int)step >= 0 ? i <= endIndex : i >= endIndex; i += (int)step)
             Debug.WriteLine(i);
-        for (MyEnum i2 = startIndex, loopTo1 = endIndex; (int)step >= 0 ? i2 <= loopTo1 : i2 >= loopTo1; i2 += (int)step)
+        for (MyEnum i2 = startIndex; (int)step >= 0 ? i2 <= endIndex : i2 >= endIndex; i2 += (int)step)
             Debug.WriteLine(i2);
-        for (MyEnum i3 = startIndex, loopTo2 = endIndex; i3 <= loopTo2; i3 += 3)
+        for (MyEnum i3 = startIndex; i3 <= endIndex; i3 += 3)
             Debug.WriteLine(i3);
         for (MyEnum i4 = startIndex; i4 <= (MyEnum)4; i4++)
             Debug.WriteLine(i4);
@@ -660,7 +772,7 @@ internal partial class TestClass
     private void TestMethod(int end)
     {
         int[] b = default, s = default;
-        for (int i = 0, loopTo = end; i <= loopTo; i++)
+        for (int i = 0; i <= end; i++)
             b[i] = s[i];
     }
 }
@@ -737,7 +849,7 @@ internal partial class TestClass
     private void TestMethod(int end)
     {
         int[] b = default, s = default;
-        for (int i = 0, loopTo = end - 1; i <= loopTo; i++)
+        for (int i = 0; i <= end - 1; i++)
             b[i] = s[i];
     }
 }");
@@ -918,20 +1030,20 @@ internal partial class GotoTest1
         int count = 0;
         string[,] array = new string[x, y];
 
-        for (int i = 0, loopTo = x - 1; i <= loopTo; i++)
+        for (int i = 0; i <= x - 1; i++)
         {
 
-            for (int j = 0, loopTo1 = y - 1; j <= loopTo1; j++)
+            for (int j = 0; j <= y - 1; j++)
                 array[i, j] = System.Threading.Interlocked.Increment(ref count).ToString();
         }
 
         Console.Write(""Enter the number to search for: "");
         string myNumber = Console.ReadLine();
 
-        for (int i = 0, loopTo2 = x - 1; i <= loopTo2; i++)
+        for (int i = 0; i <= x - 1; i++)
         {
 
-            for (int j = 0, loopTo3 = y - 1; j <= loopTo3; j++)
+            for (int j = 0; j <= y - 1; j++)
             {
 
                 if (array[i, j].Equals(myNumber))
