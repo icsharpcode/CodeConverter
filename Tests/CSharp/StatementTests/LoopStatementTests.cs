@@ -568,7 +568,7 @@ internal partial class SurroundingClass
         }
         return;
     }
-}");
+}", incompatibleWithAutomatedCommentTesting: true); // The handler moves above the loop
     }
 
     [Fact]
