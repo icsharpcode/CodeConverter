@@ -564,8 +564,8 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
 
         //  Just class events - for property events, see other use of IsDesignerGeneratedTypeWithInitializeComponent
         if (node.SubOrFunctionStatement.Identifier.Text == "InitializeComponent" && node.SubOrFunctionStatement.IsKind(VBasic.SyntaxKind.SubStatement) && declaredSymbol.ContainingType.GetDesignerGeneratedInitializeComponentOrNull(_vbCompilation) != null) {
-            var firstResumeLayout = convertedStatements.Statements.FirstOrDefault(IsThisResumeLayoutInvocation) ?? convertedStatements.Statements.Last();
-            convertedStatements = convertedStatements.InsertNodesBefore(firstResumeLayout, _typeContext.HandledEventsAnalysis.GetInitializeComponentClassEventHandlers());
+            // VB adds them in the constructor, so the statements here can already raise them, e.g. TextChanged for Text = "a"
+            convertedStatements = convertedStatements.WithStatements(convertedStatements.Statements.InsertRange(0, _typeContext.HandledEventsAnalysis.GetInitializeComponentClassEventHandlers()));
         }
 
         (methodBlock, convertedStatements) = await FixCharDefaultsForStringParamsAsync(declaredSymbol, methodBlock, convertedStatements, _semanticModel, _triviaConvertingExpressionVisitor);
@@ -617,11 +617,6 @@ internal class DeclarationNodeVisitor : VBasic.VisualBasicSyntaxVisitor<Task<CSh
         if (prependedStatements.Count == 0) return (methodBlock, convertedStatements);
 
         return (methodBlock, convertedStatements.WithStatements(CS.SyntaxFactory.List(prependedStatements.Concat(convertedStatements.Statements))));
-    }
-
-    private static bool IsThisResumeLayoutInvocation(StatementSyntax s)
-    {
-        return s is ExpressionStatementSyntax ess && ess.Expression is InvocationExpressionSyntax ies && ies.Expression.ToString().Equals("this.ResumeLayout", StringComparison.Ordinal);
     }
 
     private static async Task<BlockSyntax> ConvertStatementsAsync(SyntaxList<VBSyntax.StatementSyntax> statements, VBasic.VisualBasicSyntaxVisitor<Task<SyntaxList<StatementSyntax>>> methodBodyVisitor)
