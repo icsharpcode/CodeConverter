@@ -1025,9 +1025,10 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         // Any that isn't a constant is extracted as a variable: in the loop's declaration where it has the control variable's type, else before the loop.
         // Then From goes ahead of them where it must be evaluated first, as a variable where they read the control variable or it's declared by the loop.
         var csStepValue = await ConvertStepValueAsync(stmt, controlVarType);
-        var toNeedsVariable = !_semanticModel.GetConstantValue(stmt.ToValue).HasValue;
         var stepNeedsVariable = csStepValue != null && !_semanticModel.GetConstantValue(stmt.StepClause.StepValue).HasValue
             && !(IsBareOrCheaplyConverted(stmt.StepClause.StepValue, csStepValue, GetCsStepType(controlVarType)) && IsLocalUnchangedByLoop(stmt.StepClause.StepValue, node));
+        // Evaluating the step could change what To reads
+        var toNeedsVariable = !_semanticModel.GetConstantValue(stmt.ToValue).HasValue && (stepNeedsVariable || !IsToUnchangedByLoop(node, csToValue, controlVarType));
         var fitsDeclaration = declaration != null && !initializers.Any() && (!stepNeedsVariable || SymbolEqualityComparer.Default.Equals(GetCsStepType(controlVarType), controlVarType));
         var extracted = new[] { toNeedsVariable ? stmt.ToValue : null, stepNeedsVariable ? stmt.StepClause.StepValue : null }.Where(e => e != null).ToArray();
         if (!fitsDeclaration && extracted.Any() && !_semanticModel.GetConstantValue(stmt.FromValue).HasValue) {
@@ -1070,6 +1071,13 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
         if (stepNeedsVariable) csStepValue = ExtractVariable("loopStep", csStepValue);
 
         var (csCondition, csStep) = ConvertConditionAndStepClause(stmt, id, csToValue, csStepValue);
+        // A length can't be negative, so subtracting one from it can't overflow
+        if (!toNeedsVariable && csCondition is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LessThanOrEqualExpression }
+            && stmt.ToValue.SkipIntoParens() is VBSyntax.BinaryExpressionSyntax { RawKind: (int)VBasic.SyntaxKind.SubtractExpression } vbSubtraction
+            && GetLengthOwnerOrNull(vbSubtraction.Left.SkipIntoParens()) != null && _semanticModel.GetConstantValue(vbSubtraction.Right).Value is 1
+            && csToValue.SkipIntoParens() is BinaryExpressionSyntax csSubtraction) {
+            csCondition = SyntaxFactory.BinaryExpression(SyntaxKind.LessThanExpression, id, csSubtraction.Left);
+        }
 
         var block = SyntaxFactory.Block(await ConvertStatementsAsync(node.Statements));
         var forStatementSyntax = SyntaxFactory.ForStatement(
@@ -1089,15 +1097,40 @@ internal class MethodBodyExecutableStatementVisitor : VBasic.VisualBasicSyntaxVi
     /// <summary>
     /// A local or ByVal parameter that the loop doesn't write (directly, ByRef or in a lambda), and that no lambda captures, has the same value at every iteration.
     /// A ByRef parameter may be changed through what it refers to, e.g. a field the loop sets.
+    /// An error handler outside the loop may change the local then resume inside the loop.
     /// </summary>
     private bool IsLocalUnchangedByLoop(VBSyntax.ExpressionSyntax vbValue, VBSyntax.ForBlockSyntax loop)
     {
         var symbol = GetUnaliasedLocalOrNull(vbValue);
         if (symbol == null || SymbolEqualityComparer.Default.Equals(symbol, _semanticModel.GetSymbolInfo(loop.ForStatement.ControlVariable).Symbol)) return false;
         if (!loop.Statements.Any()) return true;
+        if (loop.GetAncestor<VBSyntax.MethodBlockBaseSyntax>()?.DescendantNodes().Any(n => n.IsKind(VBasic.SyntaxKind.OnErrorGoToLabelStatement)) == true) return false;
         var dataFlow = _semanticModel.AnalyzeDataFlow(loop.Statements.First(), loop.Statements.Last());
         return dataFlow.Succeeded && !dataFlow.WrittenInside.Contains(symbol, SymbolEqualityComparer.Default);
     }
+
+    /// <summary>
+    /// The end of the loop is a local the loop doesn't change, or the length of an array or string in one, optionally with a constant added or subtracted
+    /// </summary>
+    private bool IsToUnchangedByLoop(VBSyntax.ForBlockSyntax loop, ExpressionSyntax csToValue, ITypeSymbol controlVarType)
+    {
+        var vbToValue = loop.ForStatement.ToValue;
+        if (IsBareOrCheaplyConverted(vbToValue, csToValue, controlVarType)) return IsLocalUnchangedByLoop(vbToValue, loop);
+        // Any of the rest may throw, which mustn't happen after assigning a control variable that's visible outside the loop
+        var declaresControlVariable = loop.ForStatement.ControlVariable is VBSyntax.VariableDeclaratorSyntax || _semanticModel.GetOperation(loop.ForStatement.ControlVariable) is IVariableDeclaratorOperation;
+        if (!declaresControlVariable || !SymbolEqualityComparer.Default.Equals(_semanticModel.GetTypeInfo(vbToValue).Type, controlVarType)) return false;
+        var value = vbToValue.SkipIntoParens();
+        if (value is VBSyntax.BinaryExpressionSyntax binary && binary.IsKind(VBasic.SyntaxKind.AddExpression, VBasic.SyntaxKind.SubtractExpression)
+            && controlVarType.IsIntegralType() && _semanticModel.GetConstantValue(binary.Right).HasValue) {
+            value = binary.Left.SkipIntoParens();
+        }
+        return IsLocalUnchangedByLoop(GetLengthOwnerOrNull(value) ?? value, loop);
+    }
+
+    private VBSyntax.ExpressionSyntax GetLengthOwnerOrNull(VBSyntax.ExpressionSyntax vbValue) =>
+        vbValue is VBSyntax.MemberAccessExpressionSyntax { Expression: { } owner }
+        && _semanticModel.GetSymbolInfo(vbValue).Symbol is IPropertySymbol { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array or SpecialType.System_String }
+            ? owner : null;
 
     /// <summary>
     /// Converting to the step's C# type can't throw and is cheap for an enum to its underlying type or a widening numeric conversion, so then it's as good as the bare name

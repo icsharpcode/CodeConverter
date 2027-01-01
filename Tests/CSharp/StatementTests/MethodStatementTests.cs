@@ -934,7 +934,7 @@ internal partial class TestClass
     public static int FindTextInCol(string w, int pTitleRow, int startCol, string needle)
     {
 
-        for (int c = startCol, loopTo = w.Length; c <= loopTo; c++)
+        for (int c = startCol; c <= w.Length; c++)
         {
             if (string.IsNullOrEmpty(needle))
             {
@@ -1755,7 +1755,7 @@ internal partial class TestClass
             yield break;
         if (number < 1)
             yield break;
-        for (int i = 0, loopTo = number - 1; i <= loopTo; i++)
+        for (int i = 0; i <= number - 1; i++)
             yield return i;
         yield break;
     }
