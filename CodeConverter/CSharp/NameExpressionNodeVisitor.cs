@@ -618,14 +618,13 @@ internal class NameExpressionNodeVisitor
 
 
     private static bool IsVisualBasicChrMethod(ISymbol symbol) =>
-        symbol is not null
-        && symbol.ContainingNamespace.MetadataName == nameof(Microsoft.VisualBasic)
-        && (symbol.Name == "ChrW" || symbol.Name == "Chr");
+        symbol?.Name is "ChrW" or "Chr"
+        && symbol.ContainingType?.GetFullMetadataName() == typeof(Microsoft.VisualBasic.Strings).FullName;
 
     /// <summary>
     /// https://github.com/icsharpcode/CodeConverter/issues/745
     /// </summary>
-    private static bool IsCultureInvariant(Optional<object> constValue) =>
+    internal static bool IsCultureInvariant(Optional<object> constValue) =>
         constValue.HasValue && Convert.ToUInt64(constValue.Value, CultureInfo.InvariantCulture) <= 127;
 
     private bool EnclosingTypeImplicitlyQualifiesSymbol(SyntaxNode syntaxNodeContext, INamespaceOrTypeSymbol symbolToCheck)
